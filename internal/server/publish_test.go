@@ -267,7 +267,10 @@ func TestTheSharedCopyCantActForTheGuest(t *testing.T) {
 	t.Parallel()
 	h := newSharingHarness(t)
 	id := h.open("plan.html", "<p>x</p>")
-	_, out := h.publish(id, targetWifi)
+	status, out := h.publish(id, targetWifi)
+	if status != http.StatusOK {
+		t.Fatalf("publish answered %d: %+v", status, out)
+	}
 	visitor := newGuest(t, out.link())
 	visitor.request("GET", "", nil)
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, out.link()+"api/comments", strings.NewReader(`{"body":"from the page"}`))

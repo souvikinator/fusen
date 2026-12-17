@@ -350,7 +350,7 @@ const guestState = async ({ shell, evalIn }) => ({
   view: await shell(
     `const api = document.querySelector('script[data-fusen-api]').dataset.fusenApi; const view = await (await fetch(api)).json(); return view.threads.map((t) => ({ author: t.author, body: t.body.slice(0, 30), anchor: t.anchor }))`,
   ),
-  heard: await evalIn(null, `return window.__heard.filter((line) => /^(points|threads) /.test(line)).slice(-4)`),
+  heard: await evalIn(null, `return window.__heard.filter((line) => !/^(points|scroll) /.test(line)).slice(-12)`),
 });
 
 async function guestOnPhone({ tab, check, link }) {
