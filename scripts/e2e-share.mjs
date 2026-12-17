@@ -347,6 +347,27 @@ async function guestOpensOneTabTooMany({ tab, check, chrome, shots, home, link }
   await waitFor(() => tab.shell(`return document.visibilityState === 'visible'`));
 }
 
+// When a tap opened nothing: how old the page frame is, then tap again and list the input events it sees.
+async function lostTap({ shell, inPage, click }, at) {
+  const before = await inPage(
+    `return { age: Math.round(performance.now()), path: location.pathname + location.search }`,
+  );
+  await inPage(
+    `window.__c = []; for (const type of ['pointerdown', 'mousedown', 'click']) document.addEventListener(type, (e) => window.__c.push(type + ' ' + e.clientX + ',' + e.clientY + ' ' + e.target.tagName), true); return 1`,
+  );
+  await click(at.x, at.y);
+  await sleep(800);
+  return {
+    before,
+    events: await inPage(`return window.__c ?? 'frame reloaded'`),
+    seen: await inPage(`return [document.visibilityState, document.hasFocus(), innerWidth, innerHeight]`),
+    shell: await shell(
+      `return [document.visibilityState, document.hasFocus(), innerWidth, q('#fusen-page').getAttribute('src')]`,
+    ),
+    opened: await shell(`return !!q('.pop textarea, .sheet textarea')`),
+  };
+}
+
 const guestState = async ({ shell, evalIn }) => ({
   pins: await shell(`return qa('button.pin').map((pin) => pin.textContent + '@' + pin.style.transform)`),
   toast: await shell(`return q('.toast')?.textContent ?? ''`),
@@ -369,22 +390,7 @@ async function guestOnPhone({ tab, check, link }) {
   await click(guestPhoneLead.x, guestPhoneLead.y);
   const asked = await waitFor(() => shell(`return !!q('.sheet input.name')`));
   if (!asked) {
-    await inPage(
-      `window.__c = []; for (const t of ['pointerdown','mousedown','click','touchstart']) document.addEventListener(t, (e) => window.__c.push(t + ' ' + e.clientX + ',' + e.clientY + ' ' + e.target.tagName + ' trusted=' + e.isTrusted), true); return 1`,
-    );
-    await click(guestPhoneLead.x, guestPhoneLead.y);
-    await sleep(800);
-    console.log(
-      'PROBE2',
-      JSON.stringify({
-        events: await inPage(`return window.__c`),
-        vis: await inPage(
-          `return [document.visibilityState, document.hasFocus(), innerWidth, innerHeight, location.pathname]`,
-        ),
-        shellVis: await shell(`return [document.visibilityState, document.hasFocus(), innerWidth]`),
-        sheet: await shell(`return !!q('.sheet input.name')`),
-      }),
-    );
+    console.log('PROBE2', JSON.stringify(await lostTap(tab, guestPhoneLead)));
     console.log(
       'PHONE DEBUG',
       JSON.stringify({
@@ -417,6 +423,7 @@ async function guestComments({ tab, check, api, pageId, link }) {
   if (!guestComposer) {
     console.log(
       'GUEST DEBUG',
+      JSON.stringify(await lostTap(tab, lead2)),
       JSON.stringify(
         {
           mode: await inPage(`return document.documentElement.dataset.fusenMode ?? 'none'`),
