@@ -1,0 +1,61 @@
+const NUMBERS = 'CREATE TABLE IF NOT EXISTS numbers (name TEXT PRIMARY KEY, value INTEGER NOT NULL)';
+
+// Append only: never edit a step or drop what the previous release reads, since a rollback keeps the tables.
+const STEPS = [
+  (sql) => {
+    sql.exec(`
+      CREATE TABLE IF NOT EXISTS pages (
+        id TEXT PRIMARY KEY,
+        token TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        published_at TEXT NOT NULL,
+        expires_at INTEGER,
+        shell_policy TEXT NOT NULL,
+        content_policy TEXT NOT NULL,
+        threads TEXT NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE TABLE IF NOT EXISTS files (
+        page_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        part INTEGER NOT NULL,
+        data BLOB NOT NULL,
+        PRIMARY KEY (page_id, name, part)
+      );
+      CREATE TABLE IF NOT EXISTS inbox (
+        id TEXT PRIMARY KEY,
+        page_id TEXT NOT NULL,
+        first_rev INTEGER NOT NULL, -- the number it first came in under: its place in line
+        rev INTEGER NOT NULL, -- the number of its latest change: what fusen acknowledges
+        entry TEXT NOT NULL
+      );
+      -- A page's phone link ("Open on my phone" in fusen): the hash of its code, and the one device
+      -- (a guest id) that opened it and is the owner there.
+      CREATE TABLE IF NOT EXISTS phones (page_id TEXT PRIMARY KEY, code_hash TEXT NOT NULL, device TEXT);
+      -- Who has each page open on the owner's laptop (the owner, and guests on the wifi link), as
+      -- fusen last said. It goes when fusen hangs up.
+      CREATE TABLE IF NOT EXISTS people (page_id TEXT PRIMARY KEY, list TEXT NOT NULL);
+      -- How each page's agent session is on the laptop, as fusen last said, for the owner's phone. It
+      -- goes when fusen hangs up.
+      CREATE TABLE IF NOT EXISTS agents (page_id TEXT PRIMARY KEY, agent TEXT NOT NULL);
+    `);
+    sql.exec(
+      `INSERT OR IGNORE INTO numbers (name, value) VALUES ('instance', ?)`,
+      crypto.getRandomValues(new Uint32Array(1))[0],
+    );
+  },
+];
+
+export function migrate(sql, steps = STEPS) {
+  sql.exec(NUMBERS);
+  const [row] = sql.exec(`SELECT value FROM numbers WHERE name = 'schema'`).toArray();
+  const version = row?.value ?? 0;
+  if (version >= steps.length) {
+    return;
+  }
+  for (const step of steps.slice(version)) {
+    step(sql);
+  }
+  sql.exec(`INSERT OR REPLACE INTO numbers (name, value) VALUES ('schema', ?)`, steps.length);
+}

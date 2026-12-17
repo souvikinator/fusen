@@ -1,0 +1,454 @@
+// Keep import-free: the Worker bundles this file on its own.
+export const initialUi = {
+  mode: 'browse',
+  openId: null,
+  composer: null,
+  bubble: null,
+  panel: null,
+  listTab: 'open',
+  flashId: null,
+  isFolded: false,
+  isSheetFolded: false,
+  hasPages: false,
+};
+
+// Mirrors SHORTCUTS in probe.js, which cannot import this file.
+export const SHORTCUT_KEYS = ['c', 'v', 'p', 'escape'];
+
+const withoutPopovers = (state) => ({
+  ...state,
+  openId: null,
+  composer: null,
+  isSheetFolded: false,
+});
+
+function withMode(state, mode) {
+  return mode === 'comment' ? { ...withoutPopovers(state), mode, bubble: null } : { ...state, mode };
+}
+
+const docked = { isSheetFolded: false };
+
+const togglePanel = (state, panel) => ({ ...withoutPopovers(state), panel: state.panel === panel ? null : panel });
+
+function onKey(state, key) {
+  switch (key.toLowerCase()) {
+    case 'c': {
+      return withMode(state, state.mode === 'comment' ? 'browse' : 'comment');
+    }
+    case 'v': {
+      return withMode(state, 'browse');
+    }
+    case 'p': {
+      return state.hasPages ? togglePanel(state, 'pages') : state;
+    }
+    case 'escape': {
+      if (state.panel !== null) {
+        return { ...state, panel: null };
+      }
+      const hasPopover = state.composer !== null || state.openId !== null;
+      return hasPopover ? withoutPopovers(state) : withMode(state, 'browse');
+    }
+    default: {
+      return state;
+    }
+  }
+}
+
+const transitions = {
+  mode: (state, action) => withMode(state, action.mode),
+  key: (state, action) => onKey(state, action.key),
+  pin: (state, action) =>
+    state.mode === 'comment' ? { ...state, ...docked, composer: action.composer, openId: null, panel: null } : state,
+  comment: (state, action) => ({ ...state, ...docked, composer: action.composer, bubble: null, panel: null }),
+  selection: (state, action) => ({ ...state, bubble: action.bubble }),
+  togglePopover: (state, action) => ({
+    ...state,
+    ...docked,
+    openId: state.openId === action.id ? null : action.id,
+    composer: null,
+    panel: null,
+  }),
+  goto: (state, action) => ({
+    ...withoutPopovers(state),
+    mode: 'browse',
+    openId: action.id,
+    panel: null,
+    flashId: action.id,
+  }),
+  flashed: (state) => ({ ...state, flashId: null }),
+  closePopovers: withoutPopovers,
+  posted: (state) => ({ ...state, composer: null, mode: 'browse' }),
+  togglePanel: (state, action) => togglePanel(state, action.panel),
+  openPanel: (state, action) => ({ ...withoutPopovers(state), panel: action.panel }),
+  closePanel: (state) => ({ ...state, panel: null }),
+  pageClick: (state) => ({ ...withoutPopovers(state), panel: null }),
+  listTab: (state, action) => ({ ...state, listTab: action.tab }),
+  toggleToolbar: (state) => ({ ...withoutPopovers(state), isFolded: !state.isFolded, panel: null }),
+  toggleSheet: (state) => ({ ...state, isSheetFolded: !state.isSheetFolded }),
+};
+
+export function uiReducer(state, action) {
+  if (!Object.hasOwn(transitions, action.type)) {
+    throw new Error(`unknown action: ${action.type}`);
+  }
+  return transitions[action.type](state, action);
+}
+
+const isAsk = (comment) => Boolean(comment.sentAt);
+
+export const commentHint = (isPhone) =>
+  isPhone ? 'Tap the page to comment' : 'Click anywhere on the page to comment. Esc to stop.';
+
+export const messagesOf = (thread) => [thread, ...thread.replies];
+
+const DELETED_TEXT = 'Message deleted';
+
+export const bodyOf = (comment) => (comment.withdrawn ? DELETED_TEXT : comment.body);
+
+const isMine = (comment, viewer) => (viewer === 'guest' ? comment.mine === true : comment.author === 'user');
+
+export function agentOnThread(thread, agentState) {
+  if (thread.status === 'resolved') {
+    return null;
+  }
+  const messages = messagesOf(thread);
+  const asks = messages.filter((comment) => isAsk(comment));
+  if (asks.length === 0) {
+    return null;
+  }
+  if (asks.some((ask) => ask.status === 'sent')) {
+    return 'queued';
+  }
+  const lastAsk = asks.at(-1);
+  const isAnswered = messages.some((comment) => comment.author === 'agent' && comment.createdAt >= lastAsk.createdAt);
+  return !isAnswered && agentState === 'working' ? 'working' : null;
+}
+
+const workingOn = (threads, agentState) => threads.filter((thread) => agentOnThread(thread, agentState) === 'working');
+
+const QUEUED_TEXT = {
+  working: 'Goes to the agent next',
+  listening: 'Going to the agent',
+  offline: 'Waits for the agent',
+};
+
+const isAgentShownTo = (viewer) => viewer !== 'guest';
+
+export function threadState(thread, { agentState, viewer }) {
+  if (thread.status === 'resolved') {
+    return { tone: 'muted', text: 'Resolved' };
+  }
+  switch (isAgentShownTo(viewer) && agentOnThread(thread, agentState)) {
+    case 'working': {
+      return { tone: 'red', text: 'Agent is on it' };
+    }
+    case 'queued': {
+      return { tone: 'red', text: QUEUED_TEXT[agentState] ?? QUEUED_TEXT.offline };
+    }
+    default: {
+      return null;
+    }
+  }
+}
+
+export function pinTone(thread, { agentState, viewer }) {
+  if (thread.status === 'resolved') {
+    return 'resolved';
+  }
+  return isAgentShownTo(viewer) ? (agentOnThread(thread, agentState) ?? '') : '';
+}
+
+export function laneGroups(thread) {
+  const groups = [];
+  for (const comment of messagesOf(thread)) {
+    const last = groups.at(-1);
+    if (!comment.private) {
+      groups.push({ kind: 'message', comment });
+    } else if (last?.kind === 'lane') {
+      last.comments.push(comment);
+    } else {
+      groups.push({ kind: 'lane', comments: [comment] });
+    }
+  }
+  return groups;
+}
+
+export function typingSpot(thread, { agentState, viewer }) {
+  if (!isAgentShownTo(viewer) || agentOnThread(thread, agentState) !== 'working') {
+    return null;
+  }
+  const lastAsk = messagesOf(thread).findLast((comment) => isAsk(comment));
+  return { isInLane: lastAsk.private === true, askId: lastAsk.id };
+}
+
+export function lastRow(thread, view) {
+  const typing = typingSpot(thread, view) === null ? '' : ':typing';
+  return `${messagesOf(thread).at(-1).id}${typing}`;
+}
+
+export const MODES = {
+  reply: {
+    icon: 'comment',
+    tone: 'ink',
+    menu: (word) => word,
+    label: (word) => word,
+    placeholder: (isNew) => (isNew ? 'Comment for everyone' : 'Reply to everyone'),
+    about: 'Everyone on the link sees it. The agent doesn’t.',
+    request: {},
+  },
+  askall: {
+    icon: 'spark',
+    tone: 'red',
+    menu: () => 'Ask agent',
+    label: () => 'Ask agent',
+    placeholder: () => 'Ask the agent. Everyone sees it.',
+    about: 'Everyone sees your question and the answer.',
+    request: { ask: true },
+  },
+  askme: {
+    icon: 'lock',
+    tone: 'red',
+    menu: () => 'Ask agent privately',
+    label: () => 'Ask privately',
+    placeholder: () => 'Ask the agent. Only you see this.',
+    about: 'Only you and the agent. Others see nothing.',
+    request: { ask: true, private: true },
+  },
+};
+
+export function composerModes(viewer, thread) {
+  if (viewer === 'guest') {
+    return ['reply'];
+  }
+  return thread?.private ? ['askme'] : ['reply', 'askall', 'askme'];
+}
+
+export function latestAt(thread) {
+  let latest = '';
+  for (const { createdAt } of messagesOf(thread)) {
+    if (createdAt > latest) {
+      latest = createdAt;
+    }
+  }
+  return latest;
+}
+
+export const isNewSince = (comment, since, viewer) =>
+  !comment.withdrawn && !isMine(comment, viewer) && (since === undefined || comment.createdAt > since);
+
+export function isUnread(thread, seen, viewer) {
+  return messagesOf(thread).some((comment) => isNewSince(comment, seen[thread.id], viewer));
+}
+
+export const seenAll = (threads) => Object.fromEntries(threads.map((thread) => [thread.id, latestAt(thread)]));
+
+export function listOf(numbered, { tab, isNew }) {
+  const open = numbered.filter(({ thread }) => thread.status !== 'resolved');
+  const resolved = numbered.filter(({ thread }) => thread.status === 'resolved');
+  const counts = { open: open.length, resolved: resolved.length, all: numbered.length };
+  const items = { open, resolved, all: numbered }[tab] ?? open;
+  return {
+    counts,
+    fresh: items.filter(({ thread }) => isNew(thread)),
+    earlier: items.filter(({ thread }) => !isNew(thread)),
+  };
+}
+
+export function newsOf(numbered, known, viewer) {
+  const news = [];
+  for (const { thread, number } of numbered) {
+    for (const comment of messagesOf(thread)) {
+      if (!known.has(comment.id) && !isMine(comment, viewer) && !comment.withdrawn) {
+        news.push({ comment, thread, number });
+      }
+    }
+  }
+  return news;
+}
+
+const isShared = (thread) => !thread.private && (!thread.withdrawn || thread.replies.some((reply) => !reply.private));
+
+export function numberThreads(threads) {
+  const ordered = [...threads.filter((thread) => isShared(thread)), ...threads.filter((thread) => !isShared(thread))];
+  return ordered.map((thread, position) => ({ thread, number: position + 1 }));
+}
+
+export function newsText(news, viewer) {
+  if (news.length > 1) {
+    return `${news.length} new comments`;
+  }
+  const [{ comment, thread, number }] = news;
+  const name = authorLabel(comment, viewer);
+  if (comment.author === 'agent') {
+    return `Agent answered on ${number}`;
+  }
+  return comment === thread ? `${name} commented` : `${name} replied on ${number}`;
+}
+
+export function authorLabel(comment, viewer) {
+  if (comment.author === 'agent') {
+    return 'Agent';
+  }
+  if (comment.author === 'guest') {
+    return comment.mine ? 'You' : comment.guestName || 'Guest';
+  }
+  return viewer === 'guest' ? 'Owner' : 'You';
+}
+
+const everythingIn = (thread) => ({
+  remove: messagesOf(thread).map((message) => message.id),
+  withdraw: null,
+  wholeThread: true,
+});
+
+function without(thread, remove) {
+  const left = messagesOf(thread).filter((message) => !remove.includes(message.id));
+  const isEmptied = remove.includes(thread.id) || (left.length === 1 && thread.withdrawn === true);
+  return isEmptied ? everythingIn(thread) : { remove, withdraw: null, wholeThread: false };
+}
+
+const answersTo = (thread, id) => thread.replies.filter((reply) => reply.askId === id).map((reply) => reply.id);
+
+function ownerDeletion(thread, comment) {
+  const question = messagesOf(thread).find((message) => message.id === comment.askId) ?? comment;
+  return without(thread, [question.id, ...answersTo(thread, question.id)]);
+}
+
+function guestDeletion(thread, comment) {
+  if (comment.mine !== true) {
+    return null;
+  }
+  const isFirst = comment === thread;
+  if (comment.withdrawn) {
+    return isFirst && thread.replies.length === 0 ? everythingIn(thread) : null;
+  }
+  const isDependedOn = (isFirst && thread.replies.length > 0) || answersTo(thread, comment.id).length > 0;
+  return isDependedOn ? { remove: [], withdraw: comment.id, wholeThread: false } : without(thread, [comment.id]);
+}
+
+// Must match internal/store/deletion.go.
+export function deletionOf(thread, commentId, viewer) {
+  const comment = messagesOf(thread).find((message) => message.id === commentId);
+  if (!comment) {
+    return null;
+  }
+  return viewer === 'guest' ? guestDeletion(thread, comment) : ownerDeletion(thread, comment);
+}
+
+const DELIVERED_NOTE = 'The agent is working on this. Its answer will be dropped.';
+const UNSENT_NOTE = 'It hasn’t reached the agent yet, so it won’t.';
+
+function unansweredNote(thread, gone) {
+  const waiting = gone.filter((comment) => isAsk(comment) && answersTo(thread, comment.id).length === 0);
+  if (waiting.length === 0) {
+    return '';
+  }
+  return waiting.some((comment) => comment.deliveredAt) ? DELIVERED_NOTE : UNSENT_NOTE;
+}
+
+function removalWording(gone, plan) {
+  if (plan.withdraw !== null) {
+    return { text: `Others replied, so it shows as “${DELETED_TEXT}”.`, yes: 'Delete' };
+  }
+  if (plan.wholeThread) {
+    return { text: 'This deletes the whole thread.', yes: 'Delete thread' };
+  }
+  if (gone.length === 1) {
+    return { text: 'Delete this message?', yes: 'Delete' };
+  }
+  const answers = gone.filter((comment) => comment.author === 'agent').length;
+  return {
+    text: `This deletes the question and the agent’s ${answers === 1 ? 'answer' : 'answers'}.`,
+    yes: gone.length === 2 ? 'Delete both' : 'Delete',
+  };
+}
+
+export function removalNote(thread, plan) {
+  const gone = messagesOf(thread).filter((comment) => plan.remove.includes(comment.id));
+  const { text, yes } = removalWording(gone, plan);
+  return { text: [text, unansweredNote(thread, gone)].filter(Boolean).join(' '), yes };
+}
+
+export const markedBy = (plan) => (plan.withdraw === null ? plan.remove : [plan.withdraw]);
+
+const AGENT_TEXT = { listening: 'Agent is listening', working: 'Agent is working', offline: 'Agent isn’t connected' };
+
+export function agentStatus(agent, threads) {
+  const busy = workingOn(threads, agent.state).length;
+  const isWorking = agent.state === 'working';
+  const name = agent.label ? ` (${agent.label})` : '';
+  return {
+    state: agent.state,
+    isWorking,
+    tip:
+      isWorking && busy > 0 ? `Agent is working on ${busy}` : `${AGENT_TEXT[agent.state] ?? AGENT_TEXT.offline}${name}`,
+    canRelease: agent.mode === 'hold' && agent.state === 'listening',
+  };
+}
+
+const BAR_TOOLS = {
+  owner: ['share', 'more'],
+  phone: ['more'],
+  guest: ['more'],
+};
+
+export const barTools = (viewer, isFolded) => (isFolded ? [] : BAR_TOOLS[viewer]);
+
+export function menuRows(viewer, { canRelease, isDone, canUpdate = false, hasSite = false }) {
+  const rows = [];
+  if (viewer === 'owner' && canUpdate) {
+    rows.push('update');
+  }
+  if (viewer === 'guest') {
+    rows.push('name');
+  }
+  rows.push('theme');
+  if (viewer === 'owner' && isDone) {
+    rows.push('reopenReview');
+  } else if (viewer === 'owner' && canRelease) {
+    rows.push('finish');
+  }
+  rows.push('fold');
+  if (hasSite) {
+    rows.push('website');
+  }
+  return rows;
+}
+
+export function heardVersion(first, heard) {
+  const known = first ?? heard;
+  return { first: known, isNew: heard !== known };
+}
+
+export function updateOutcome(update, from) {
+  if (update.current !== from) {
+    return 'done';
+  }
+  return update.status?.state === 'failed' ? 'failed' : 'running';
+}
+
+const PLACES = {
+  laptop: 'On their computer',
+  phone: 'On their phone',
+  wifi: 'On the wifi link',
+  cloudflare: 'On the Cloudflare link',
+};
+
+export const personName = (person) => (person.role === 'owner' ? 'Owner' : person.name || 'Guest');
+
+export const placeOf = (person) => PLACES[person.where] ?? '';
+
+export const hereText = (people) =>
+  `${people.length + 1} here: you, ${people.map((person) => personName(person)).join(', ')}`;
+
+export const newcomers = (known, now) => now.filter((person) => !known.has(person.key));
+
+export function joinedText(came) {
+  const [first, second] = came.map((person) => personName(person));
+  if (came.length === 1) {
+    return `${first} opened the page`;
+  }
+  return came.length === 2
+    ? `${first} and ${second} opened the page`
+    : `${first} and ${came.length - 1} others opened the page`;
+}

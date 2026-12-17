@@ -1,0 +1,280 @@
+[
+  {
+    "name": "owner: the first message takes the whole thread",
+    "viewer": "owner",
+    "comment": "c_1",
+    "thread": {
+      "id": "c_1",
+      "author": "guest",
+      "guestId": "g1",
+      "replies": [
+        { "id": "c_2", "author": "user" },
+        { "id": "c_3", "author": "agent" }
+      ]
+    },
+    "expect": { "remove": ["c_1", "c_2", "c_3"], "withdraw": null, "wholeThread": true }
+  },
+  {
+    "name": "owner: a plain reply goes alone",
+    "viewer": "owner",
+    "comment": "c_2",
+    "thread": {
+      "id": "c_1",
+      "author": "guest",
+      "guestId": "g1",
+      "replies": [
+        { "id": "c_2", "author": "guest", "guestId": "g2" },
+        { "id": "c_3", "author": "user" }
+      ]
+    },
+    "expect": { "remove": ["c_2"], "withdraw": null, "wholeThread": false }
+  },
+  {
+    "name": "owner: a question goes with its answers, not with other replies",
+    "viewer": "owner",
+    "comment": "c_2",
+    "thread": {
+      "id": "c_1",
+      "author": "guest",
+      "guestId": "g1",
+      "replies": [
+        { "id": "c_2", "author": "user", "sentAt": "2026-12-03T10:00:01.000Z" },
+        { "id": "c_3", "author": "agent", "askId": "c_2" },
+        { "id": "c_4", "author": "guest", "guestId": "g2" }
+      ]
+    },
+    "expect": { "remove": ["c_2", "c_3"], "withdraw": null, "wholeThread": false }
+  },
+  {
+    "name": "owner: an answer goes with its question and the question's other answers",
+    "viewer": "owner",
+    "comment": "c_3",
+    "thread": {
+      "id": "c_1",
+      "author": "guest",
+      "guestId": "g1",
+      "replies": [
+        { "id": "c_2", "author": "user", "sentAt": "2026-12-03T10:00:01.000Z" },
+        { "id": "c_3", "author": "agent", "askId": "c_2" },
+        { "id": "c_4", "author": "agent", "askId": "c_2" },
+        { "id": "c_5", "author": "user" }
+      ]
+    },
+    "expect": { "remove": ["c_2", "c_3", "c_4"], "withdraw": null, "wholeThread": false }
+  },
+  {
+    "name": "owner: an answer to the first message's question takes the whole thread",
+    "viewer": "owner",
+    "comment": "c_2",
+    "thread": {
+      "id": "c_1",
+      "author": "user",
+      "sentAt": "2026-12-03T10:00:01.000Z",
+      "replies": [
+        { "id": "c_2", "author": "agent", "askId": "c_1" },
+        { "id": "c_3", "author": "guest", "guestId": "g1" }
+      ]
+    },
+    "expect": { "remove": ["c_1", "c_2", "c_3"], "withdraw": null, "wholeThread": true }
+  },
+  {
+    "name": "phone: a private question and its answer go together, the public thread stays",
+    "viewer": "phone",
+    "comment": "c_3",
+    "thread": {
+      "id": "c_1",
+      "author": "guest",
+      "guestId": "g1",
+      "replies": [
+        { "id": "c_2", "author": "user", "private": true, "sentAt": "2026-12-03T10:00:01.000Z" },
+        { "id": "c_3", "author": "agent", "private": true, "askId": "c_2" }
+      ]
+    },
+    "expect": { "remove": ["c_2", "c_3"], "withdraw": null, "wholeThread": false }
+  },
+  {
+    "name": "owner: an agent reply without a question goes alone",
+    "viewer": "owner",
+    "comment": "c_2",
+    "thread": {
+      "id": "c_1",
+      "author": "user",
+      "replies": [
+        { "id": "c_2", "author": "agent" },
+        { "id": "c_3", "author": "user" }
+      ]
+    },
+    "expect": { "remove": ["c_2"], "withdraw": null, "wholeThread": false }
+  },
+  {
+    "name": "owner: a queued ask can be deleted",
+    "viewer": "owner",
+    "comment": "c_2",
+    "thread": {
+      "id": "c_1",
+      "author": "guest",
+      "guestId": "g1",
+      "replies": [{ "id": "c_2", "author": "user", "status": "sent", "sentAt": "2026-12-03T10:00:01.000Z" }]
+    },
+    "expect": { "remove": ["c_2"], "withdraw": null, "wholeThread": false }
+  },
+  {
+    "name": "owner: a delivered ask goes with the answer it got",
+    "viewer": "owner",
+    "comment": "c_2",
+    "thread": {
+      "id": "c_1",
+      "author": "guest",
+      "guestId": "g1",
+      "replies": [
+        {
+          "id": "c_2",
+          "author": "user",
+          "status": "delivered",
+          "sentAt": "2026-12-03T10:00:01.000Z",
+          "deliveredAt": "2026-12-03T10:00:02.000Z"
+        },
+        { "id": "c_3", "author": "agent", "askId": "c_2" }
+      ]
+    },
+    "expect": { "remove": ["c_2", "c_3"], "withdraw": null, "wholeThread": false }
+  },
+  {
+    "name": "owner: deleting the last reply under a withdrawn first message takes the thread",
+    "viewer": "owner",
+    "comment": "c_2",
+    "thread": {
+      "id": "c_1",
+      "author": "guest",
+      "guestId": "g1",
+      "withdrawn": true,
+      "replies": [{ "id": "c_2", "author": "user" }]
+    },
+    "expect": { "remove": ["c_1", "c_2"], "withdraw": null, "wholeThread": true }
+  },
+  {
+    "name": "owner: a withdrawn first message goes as the first message does",
+    "viewer": "owner",
+    "comment": "c_1",
+    "thread": {
+      "id": "c_1",
+      "author": "guest",
+      "guestId": "g1",
+      "withdrawn": true,
+      "replies": [{ "id": "c_2", "author": "user" }]
+    },
+    "expect": { "remove": ["c_1", "c_2"], "withdraw": null, "wholeThread": true }
+  },
+  {
+    "name": "guest: their own reply goes",
+    "viewer": "guest",
+    "guestId": "g2",
+    "comment": "c_2",
+    "thread": {
+      "id": "c_1",
+      "author": "guest",
+      "guestId": "g1",
+      "replies": [{ "id": "c_2", "author": "guest", "guestId": "g2" }]
+    },
+    "expect": { "remove": ["c_2"], "withdraw": null, "wholeThread": false }
+  },
+  {
+    "name": "guest: someone else's reply is not theirs to delete",
+    "viewer": "guest",
+    "guestId": "g2",
+    "comment": "c_2",
+    "thread": {
+      "id": "c_1",
+      "author": "guest",
+      "guestId": "g2",
+      "replies": [{ "id": "c_2", "author": "guest", "guestId": "g1" }]
+    },
+    "expect": null
+  },
+  {
+    "name": "guest: their first message alone takes the thread",
+    "viewer": "guest",
+    "guestId": "g1",
+    "comment": "c_1",
+    "thread": { "id": "c_1", "author": "guest", "guestId": "g1", "replies": [] },
+    "expect": { "remove": ["c_1"], "withdraw": null, "wholeThread": true }
+  },
+  {
+    "name": "guest: their first message with a public reply stays as a placeholder",
+    "viewer": "guest",
+    "guestId": "g1",
+    "comment": "c_1",
+    "thread": {
+      "id": "c_1",
+      "author": "guest",
+      "guestId": "g1",
+      "replies": [{ "id": "c_2", "author": "guest", "guestId": "g2" }]
+    },
+    "expect": { "remove": [], "withdraw": "c_1", "wholeThread": false }
+  },
+  {
+    "name": "guest: their first message with only a private reply is a placeholder too",
+    "viewer": "guest",
+    "guestId": "g1",
+    "comment": "c_1",
+    "thread": {
+      "id": "c_1",
+      "author": "guest",
+      "guestId": "g1",
+      "replies": [{ "id": "c_2", "author": "user", "private": true }]
+    },
+    "expect": { "remove": [], "withdraw": "c_1", "wholeThread": false }
+  },
+  {
+    "name": "guest: a message the agent answered stays as a placeholder",
+    "viewer": "guest",
+    "guestId": "g2",
+    "comment": "c_2",
+    "thread": {
+      "id": "c_1",
+      "author": "guest",
+      "guestId": "g1",
+      "replies": [
+        { "id": "c_2", "author": "guest", "guestId": "g2" },
+        { "id": "c_3", "author": "agent", "askId": "c_2" }
+      ]
+    },
+    "expect": { "remove": [], "withdraw": "c_2", "wholeThread": false }
+  },
+  {
+    "name": "guest: a message already withdrawn can't be deleted again",
+    "viewer": "guest",
+    "guestId": "g1",
+    "comment": "c_1",
+    "thread": {
+      "id": "c_1",
+      "author": "guest",
+      "guestId": "g1",
+      "withdrawn": true,
+      "replies": [{ "id": "c_2", "author": "guest", "guestId": "g2" }]
+    },
+    "expect": null
+  },
+  {
+    "name": "guest: deleting the last reply under their withdrawn first message takes the thread",
+    "viewer": "guest",
+    "guestId": "g1",
+    "comment": "c_2",
+    "thread": {
+      "id": "c_1",
+      "author": "guest",
+      "guestId": "g1",
+      "withdrawn": true,
+      "replies": [{ "id": "c_2", "author": "guest", "guestId": "g1" }]
+    },
+    "expect": { "remove": ["c_1", "c_2"], "withdraw": null, "wholeThread": true }
+  },
+  {
+    "name": "guest: a withdrawn first message left alone goes",
+    "viewer": "guest",
+    "guestId": "g1",
+    "comment": "c_1",
+    "thread": { "id": "c_1", "author": "guest", "guestId": "g1", "withdrawn": true, "replies": [] },
+    "expect": { "remove": ["c_1"], "withdraw": null, "wholeThread": true }
+  }
+]

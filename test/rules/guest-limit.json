@@ -1,0 +1,37 @@
+[
+  {
+    "name": "calls up to the limit pass, the next ones are refused",
+    "perMinute": 3,
+    "calls": ["a", "a", "a", "a", "a"],
+    "expect": [true, true, true, false, false]
+  },
+  { "name": "a limit of one lets one through", "perMinute": 1, "calls": ["a", "a"], "expect": [true, false] },
+  { "name": "a limit of none lets nothing through", "perMinute": 0, "calls": ["a"], "expect": [false] },
+  {
+    "name": "each key has its own count",
+    "perMinute": 2,
+    "calls": ["a", "a", "b", "a", "b", "b"],
+    "expect": [true, true, true, false, true, false]
+  },
+  {
+    "name": "the minute starts at the first call and the next minute starts at its end",
+    "perMinute": 2,
+    "calls": ["a", "a", "a", "a", "a", "a"],
+    "seconds": [0, 30, 59, 60, 61, 62],
+    "expect": [true, true, false, true, true, false]
+  },
+  {
+    "name": "a burst across a clock minute is still one minute",
+    "perMinute": 2,
+    "calls": ["a", "a", "a", "a"],
+    "seconds": [50, 59, 61, 110],
+    "expect": [true, true, false, true]
+  },
+  {
+    "name": "each key's minute starts at its own first call",
+    "perMinute": 1,
+    "calls": ["a", "b", "a", "a", "b"],
+    "seconds": [0, 40, 50, 61, 70],
+    "expect": [true, true, false, true, false]
+  }
+]

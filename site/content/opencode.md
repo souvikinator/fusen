@@ -1,0 +1,31 @@
+---
+title: OpenCode
+group: Agents
+weight: 40
+lead: "A fusen plugin gives OpenCode your comments as a new prompt when it is idle."
+description: "Use fusen with OpenCode: a plugin sends your page comments as a new prompt once the session is idle, and the agent edits the file and replies."
+---
+
+{{< clip video="agent-opencode" alt="Left, the pricing page in the browser: you comment on the $0 price, “Add a line under this price: No card needed”, and pick Ask agent. Right, OpenCode in the terminal, idle: the comment arrives as a new prompt, OpenCode edits pricing.html and runs fusen reply. The page reloads with the new line and the answer shows in the thread." caption="You comment in the browser; the idle OpenCode session gets it as a new prompt, edits the file and answers. Real recording." >}}
+
+## Connect
+
+```bash
+fusen install opencode
+```
+
+This adds the fusen plugin to `~/.config/opencode/plugins/` (or `$XDG_CONFIG_HOME/opencode`) and a
+short note to `AGENTS.md` there. Restart OpenCode to load the plugin.
+
+## What you see
+
+The plugin listens for as long as OpenCode is running. When you send a comment, the plugin waits
+until OpenCode is idle, then gives it the comment as a new prompt. OpenCode edits the file and
+answers under your comment.
+
+## Good to know
+
+- OpenCode may ask you before it edits a file, as it does for any edit. Choose **Allow always**
+  and it stops asking.
+- OpenCode can't tell fusen which session it is. If you run two OpenCode sessions in the same
+  folder, pass `--session` to `fusen open`.

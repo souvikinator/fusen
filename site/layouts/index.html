@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>{{ partial "head.html" . }}</head>
+<body>
+{{ partial "top.html" . }}
+
+<main>
+  <section class="hero">
+    <div class="hero-grid" aria-hidden="true"></div>
+    <svg class="hero-mark" viewBox="0 0 1280 736" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+      <path transform="translate(-150 -110) scale(38)" d="{{ site.Params.logo }}" />
+    </svg>
+    <div class="frame">
+      <h1>Your team and your agent,<br>on the same page.</h1>
+      <p class="lede">fusen puts a comment layer on the reports, plans and mockups your coding agent writes. You and
+        your team point at what should change. The agent fixes the file.</p>
+      {{ partial "install.html" . }}
+      <p class="aside">Works with <a href="#agents">Claude Code, Codex, OpenCode and Pi</a>, on the plan you already
+        pay for.</p>
+    </div>
+  </section>
+
+  <section class="story-sec" id="how">
+    <div class="frame story">
+      <div class="stage-col"><div class="stage" aria-hidden="true"></div></div>
+      <div class="chapters">
+        <article class="chapter" data-scene="written">
+          <h2>Your agent writes the page.</h2>
+          <p>Ask for a report, a plan or a mockup. Your agent writes it as HTML and opens it with fusen. It is a normal
+            page in your browser, with a comment layer on top.</p>
+          <div class="small-stage" aria-hidden="true"></div>
+        </article>
+        <article class="chapter" data-scene="point">
+          <h2>Point at what's wrong.</h2>
+          <p>Select some text, or press <kbd>C</kbd> and click anything: a number, a chart, a paragraph. Write what
+            should change. You never have to describe where it is.</p>
+          <div class="small-stage" aria-hidden="true"></div>
+        </article>
+        <article class="chapter" data-scene="ask">
+          <h2>Ask your agent right there.</h2>
+          <p>Pick Ask agent and the comment goes straight to the agent session that wrote the page. Ask privately when
+            it is just for you. No new chat, no copy and paste.</p>
+          <div class="small-stage" aria-hidden="true"></div>
+        </article>
+        <article class="chapter" data-scene="fixed">
+          <h2>The agent fixes the file.</h2>
+          <p>It edits the real file in your repo and answers in the thread. The page reloads and outlines what
+            changed, so you check the fix and not the whole page. Follow up in the same thread, out loud or privately.
+            A private ask and its answer stay between you and the agent.</p>
+          <div class="small-stage" aria-hidden="true"></div>
+        </article>
+        <article class="chapter" data-scene="share">
+          <h2>Get a second opinion.</h2>
+          <p>Share the page on your wifi, publish it to your own Cloudflare account, or post it as a gist. People you
+            send it to can comment too. Your agent sees their comments only when you ask it about them.</p>
+          <div class="small-stage" aria-hidden="true"></div>
+        </article>
+        <article class="chapter" data-scene="phone">
+          <h2>Keep going from your phone.</h2>
+          <p>Open the same page on your phone from the Share panel. Tap a pin and ask your agent, privately if you
+            like. It keeps working at your desk.</p>
+          <div class="small-stage" aria-hidden="true"></div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="reach-sec" id="sharing">
+    <div class="frame">
+      <h2>Share it as far as you need.</h2>
+      <p class="sub">A shared page is a frozen copy behind a long random link that lasts 7 days by default. People you share
+        with comment without an account, and your agent sees their comments only when you ask it.</p>
+      <ul class="reach">
+        <li>
+          <svg class="reach-art" viewBox="0 0 240 120" aria-hidden="true">
+            <circle class="ring" cx="120" cy="60" r="22" />
+            <circle class="you" cx="120" cy="60" r="6" />
+          </svg>
+          <span class="tag">No collaboration</span>
+          <h3>On your laptop</h3>
+          <p>Every page opens here first, at a secret address only your laptop can reach. You comment, your agent
+            answers, and nobody else sees it.</p>
+          <span class="needs">Needs nothing</span>
+        </li>
+        <li>
+          <svg class="reach-art" viewBox="0 0 240 120" aria-hidden="true">
+            <circle class="ring" cx="120" cy="60" r="22" />
+            <circle class="ring" cx="120" cy="60" r="44" />
+            <circle class="you" cx="120" cy="60" r="6" />
+            <circle class="them" cx="84" cy="35" r="4.5" /><circle class="them" cx="161" cy="47" r="4.5" />
+            <circle class="them" cx="104" cy="100" r="4.5" />
+          </svg>
+          <span class="tag">Sandboxed</span>
+          <h3>Same wifi</h3>
+          <p>Anyone on your network opens a link or scans its QR code and comments live. The copy runs sandboxed, on
+            its own port that serves shared pages and nothing else.</p>
+          <span class="needs">Needs your laptop awake</span>
+        </li>
+        <li>
+          <svg class="reach-art" viewBox="0 0 240 120" aria-hidden="true">
+            <circle class="ring" cx="120" cy="60" r="22" />
+            <circle class="ring" cx="120" cy="60" r="44" />
+            <circle class="ring" cx="120" cy="60" r="66" />
+            <circle class="ring" cx="120" cy="60" r="88" />
+            <circle class="you" cx="120" cy="60" r="6" />
+            <circle class="them" cx="84" cy="35" r="4.5" /><circle class="them" cx="161" cy="47" r="4.5" />
+            <circle class="them" cx="104" cy="100" r="4.5" /><circle class="them" cx="40" cy="78" r="4.5" />
+            <circle class="them" cx="190" cy="22" r="4.5" /><circle class="them" cx="204" cy="92" r="4.5" />
+            <circle class="them" cx="58" cy="14" r="4.5" />
+          </svg>
+          <span class="tag">Laptop can be off</span>
+          <h3>Cloudflare</h3>
+          <p>A small Worker in your own Cloudflare account, free plan included. Anyone with the link comments from
+            anywhere, and their comments wait on the Worker until fusen picks them up.</p>
+          <span class="needs">Needs <code>fusen connect cloudflare</code> once</span>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="agents-sec" id="agents">
+    <div class="frame">
+      <h2>Uses the plan you already pay for.</h2>
+      <p class="sub">fusen never calls a model and has no API key of its own. Your comments arrive in your agent's
+        session like one more message from you, so the work runs on the subscription or key that agent is signed in
+        with.</p>
+      <ul class="agents">
+        {{ range hugo.Data.agents.agents }}
+        <li>
+          <span class="agent-logo">{{ partial (printf "agent-logo/%s.html" .install) . }}</span>
+          <b>{{ .name }}</b>
+          <span class="runs-on">{{ .runs_on }}</span>
+          <code>fusen install {{ .install }}</code>
+        </li>
+        {{ end }}
+      </ul>
+    </div>
+  </section>
+
+  <section class="facts-sec">
+    <div class="frame">
+      <h2>It runs on your laptop.</h2>
+      <div class="facts">
+        <div>
+          <h3>One small binary</h3>
+          <p>No account and no cloud. Nothing leaves your laptop until you share a page.</p>
+        </div>
+        <div>
+          <h3>Pages are kept apart</h3>
+          <p>Every page runs in a sandbox, away from your files and your agent.</p>
+        </div>
+        <div>
+          <h3>The real file</h3>
+          <p>Your agent edits the file in your repo, not a copy. The fix is already where you need it.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="cta" id="install">
+    <div class="frame">
+      <h2>Let your agent install it.</h2>
+      <p class="sub">Paste this into Claude Code, Codex, OpenCode or Pi. It installs fusen, connects itself and shows
+        you each change first.</p>
+      {{ partial "install.html" . }}
+      <p class="aside">Building it yourself needs Go 1.24 or newer. See
+        <a href="{{ "getting-started/" | relURL }}">Get started</a>.</p>
+    </div>
+  </section>
+</main>
+
+{{ partial "foot.html" . }}
+<script type="application/json" data-fusen-page="demo" data-fusen-api="/demo" data-fusen-role="owner" data-fusen-site="{{ site.BaseURL }}"></script>
+<script type="module" src="{{ "home.js" | relURL }}"></script>
+</body>
+</html>

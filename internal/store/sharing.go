@@ -1,0 +1,255 @@
+package store
+
+import (
+	"crypto/subtle"
+	"errors"
+	"slices"
+	"time"
+)
+
+// Sharing errors.
+var (
+	ErrNoShare     = errors.New("no such share")
+	ErrNoVersion   = errors.New("nothing published yet")
+	ErrShareClosed = errors.New("this link has expired or was turned off")
+)
+
+// Version is the frozen copy of a page made at its latest publish.
+type Version struct {
+	ID        string `json:"id"`
+	PageID    string `json:"pageId"`
+	Number    int    `json:"number"`
+	File      string `json:"file"`
+	Bytes     int64  `json:"bytes"`
+	Checksum  string `json:"checksum,omitempty"`
+	CreatedAt Time   `json:"createdAt"`
+}
+
+// Share is a wifi link to a page's latest version.
+type Share struct {
+	ID        string `json:"id"`
+	PageID    string `json:"pageId"`
+	Token     string `json:"token"`
+	CreatedAt Time   `json:"createdAt"`
+	ExpiresAt *Time  `json:"expiresAt,omitempty"`
+	RevokedAt *Time  `json:"revokedAt,omitempty"`
+	Network   string `json:"network,omitempty"`
+}
+
+func (s *Share) active(now time.Time) bool {
+	return s.RevokedAt == nil && (s.ExpiresAt == nil || now.Before(s.ExpiresAt.Time))
+}
+
+// Gist is where a page was last published as a GitHub gist.
+type Gist struct {
+	PageID    string `json:"pageId"`
+	GistID    string `json:"gistId"`
+	Filename  string `json:"filename"`
+	Link      string `json:"link"`
+	Version   int    `json:"version"`
+	UpdatedAt Time   `json:"updatedAt"`
+}
+
+// AddVersion records a new published copy and returns the replaced versions' files to delete.
+func (s *Store) AddVersion(v Version) (added Version, replaced []string, err error) {
+	err = s.write(func(d *state) ([]string, error) {
+		if d.Pages[v.PageID] == nil {
+			return nil, ErrNoPage
+		}
+		number := d.nextVersion(v.PageID)
+		for id, version := range d.Versions {
+			if version.PageID == v.PageID {
+				replaced = append(replaced, version.File)
+				delete(d.Versions, id)
+			}
+		}
+		added = Version{
+			ID:        newID("v", func(id string) bool { return d.Versions[id] != nil }),
+			PageID:    v.PageID,
+			Number:    number,
+			File:      v.File,
+			Bytes:     v.Bytes,
+			Checksum:  v.Checksum,
+			CreatedAt: d.now(),
+		}
+		d.Versions[added.ID] = &added
+		return []string{v.PageID}, nil
+	})
+	return added, replaced, err
+}
+
+// NextVersion is the number the page's next published version will get.
+func (s *Store) NextVersion(pageID string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.nextVersion(pageID)
+}
+
+func (d *state) nextVersion(pageID string) int {
+	latest := d.latestVersion(pageID)
+	if latest != nil {
+		return latest.Number + 1
+	}
+	return 1
+}
+
+// LatestVersion returns the page's published version.
+func (s *Store) LatestVersion(pageID string) (Version, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	latest := s.data.latestVersion(pageID)
+	if latest == nil {
+		return Version{}, ErrNoVersion
+	}
+	return *latest, nil
+}
+
+func (d *state) latestVersion(pageID string) *Version {
+	var latest *Version
+	for _, version := range d.Versions {
+		if version.PageID == pageID && (latest == nil || version.Number > latest.Number) {
+			latest = version
+		}
+	}
+	return latest
+}
+
+// CreateShare records a new link for the page, working on network.
+func (s *Store) CreateShare(pageID, token, network string, expiresAt *Time) (Share, error) {
+	var created Share
+	err := s.write(func(d *state) ([]string, error) {
+		if d.Pages[pageID] == nil {
+			return nil, ErrNoPage
+		}
+		created = Share{
+			ID:        newID("s", func(id string) bool { return d.Shares[id] != nil }),
+			PageID:    pageID,
+			Token:     token,
+			Network:   network,
+			CreatedAt: d.now(),
+			ExpiresAt: expiresAt,
+		}
+		d.Shares[created.ID] = &created
+		return []string{pageID}, nil
+	})
+	return created, err
+}
+
+// Shares returns the links that still work for a page, newest first.
+func (s *Store) Shares(pageID string) []Share {
+	return s.activeShares(func(share *Share) bool { return share.PageID == pageID })
+}
+
+// AllActiveShares returns every link that still works.
+func (s *Store) AllActiveShares() []Share {
+	return s.activeShares(func(*Share) bool { return true })
+}
+
+func (s *Store) activeShares(keep func(*Share) bool) []Share {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	var shares []Share
+	for _, share := range s.data.Shares {
+		if share.active(now) && keep(share) {
+			shares = append(shares, *share)
+		}
+	}
+	slices.SortFunc(shares, func(a, b Share) int { return b.CreatedAt.Compare(a.CreatedAt.Time) })
+	return shares
+}
+
+// ShareByToken finds the working link with this token, comparing in constant time.
+func (s *Store) ShareByToken(token string) (Share, error) {
+	if token == "" {
+		return Share{}, ErrNoShare
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var match *Share
+	for _, share := range s.data.Shares {
+		if subtle.ConstantTimeCompare([]byte(share.Token), []byte(token)) == 1 {
+			match = share
+		}
+	}
+	switch {
+	case match == nil:
+		return Share{}, ErrNoShare
+	case !match.active(time.Now()):
+		return Share{}, ErrShareClosed
+	default:
+		return *match, nil
+	}
+}
+
+// RevokeShare turns a link off for good.
+func (s *Store) RevokeShare(id string) (Share, error) {
+	var revoked Share
+	err := s.write(func(d *state) ([]string, error) {
+		share := d.Shares[id]
+		if share == nil {
+			return nil, ErrNoShare
+		}
+		if share.RevokedAt == nil {
+			at := d.now()
+			share.RevokedAt = &at
+		}
+		revoked = *share
+		return []string{share.PageID}, nil
+	})
+	return revoked, err
+}
+
+// PruneShares forgets links that stopped working (expired or turned off) before cutoff.
+func (s *Store) PruneShares(cutoff time.Time) (int, error) {
+	pruned := 0
+	err := s.write(func(d *state) ([]string, error) {
+		var touched []string
+		for id, share := range d.Shares {
+			ended := share.RevokedAt
+			if ended == nil {
+				ended = share.ExpiresAt
+			}
+			if ended != nil && ended.Before(cutoff) {
+				delete(d.Shares, id)
+				touched = append(touched, share.PageID)
+				pruned++
+			}
+		}
+		return touched, nil
+	})
+	return pruned, err
+}
+
+// SetShareExpiry changes when a live link stops working; nil means never.
+func (s *Store) SetShareExpiry(id string, expiresAt *Time) (Share, error) {
+	var updated Share
+	err := s.write(func(d *state) ([]string, error) {
+		share := d.Shares[id]
+		if share == nil {
+			return nil, ErrNoShare
+		}
+		if !share.active(time.Now()) {
+			return nil, ErrShareClosed
+		}
+		share.ExpiresAt = expiresAt
+		updated = *share
+		return []string{share.PageID}, nil
+	})
+	return updated, err
+}
+
+// ForgetGist drops the record of the page's gist.
+func (s *Store) ForgetGist(pageID string) error {
+	return forget(s, gistsOf, pageID)
+}
+
+// SetGist remembers where the page was published as a gist.
+func (s *Store) SetGist(gist Gist) error {
+	return remember(s, gistsOf, gist.PageID, &gist, func(at Time) { gist.UpdatedAt = at })
+}
+
+// GistOf returns where the page was published as a gist, if it was.
+func (s *Store) GistOf(pageID string) (Gist, bool) {
+	return lookup(s, gistsOf, pageID)
+}

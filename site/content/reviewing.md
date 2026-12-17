@@ -1,0 +1,118 @@
+---
+title: Review a page
+group: Reviewing
+weight: 10
+lead: "Comment on any part of a page, ask the agent to change it, and see what it changed."
+description: "Review an agent-written HTML page with fusen: comment on text or any element, send it to your agent, follow its progress, and use the toolbar and keyboard shortcuts."
+aliases: ["/toolbar/"]
+---
+
+{{< shot name="thread" alt="An incident report open in fusen: a comment on “2.4 s” with the agent's answer, and the toolbar at the bottom" >}}
+
+## Leave a comment
+
+<ol class="steps">
+<li>
+
+### Point at something
+
+Select some text. Or press <kbd>C</kbd> and click anything: a chart, a table cell, a button. Your
+comment stays on that spot, even when the page changes.
+
+</li>
+<li>
+
+### Write it
+
+Say what should change, or ask a question.
+
+</li>
+<li>
+
+### Choose who gets it
+
+Click the arrow on the send button:
+
+{{< shot name="ask" alt="The send button's menu: Comment, Ask agent, and Ask agent privately, each with who sees it" narrow="true" >}}
+
+| Choice                  | What happens                                                                                    |
+| ----------------------- | ----------------------------------------------------------------------------------------------- |
+| **Comment**             | It stays on the page. The agent isn't asked                                                     |
+| **Ask agent**           | Your agent gets it now                                                                          |
+| **Ask agent privately** | The agent gets it, and only you see the answer. [More](../collaborate/#ask-the-agent-privately) |
+
+Only you can ask the agent. People you share the page with can comment and reply.
+
+</li>
+</ol>
+
+## Follow the agent
+
+A label on the thread tells you where your question is:
+
+| Label                    | What it means                                   |
+| ------------------------ | ----------------------------------------------- |
+| `Going to the agent`     | The agent will pick it up in a moment           |
+| `Goes to the agent next` | The agent is busy and takes it next             |
+| `Waits for the agent`    | No agent is listening yet                       |
+| `Agent is on it`         | The agent has it. The pin pulses while it works |
+
+Stuck on `Waits for the agent`? See [Troubleshooting](../troubleshooting/#the-agent-isnt-connected).
+
+## See what changed
+
+When the agent edits the file, the page reloads by itself. Your comments stay in place. A small
+bar next to the toolbar takes you through each change, one at a time.
+
+## Close a thread
+
+Happy with the answer? Click ✓ on the thread. Only you can do this. The agent can't close threads.
+
+## The toolbar
+
+{{< shot name="toolbar" alt="The toolbar: grip, fusen mark and page name, add comment, Comments with 3 and a red dot, Share, more, a collaborator's face and the agent's green dot" >}}
+
+From left to right:
+
+| Part          | What it does                                                         |
+| ------------- | -------------------------------------------------------------------- |
+| **Grip**      | Drag it to move the toolbar to any edge. Double-click to put it back |
+| **Page name** | Opens [your pages](../pages/)                                        |
+| **+**         | Adds a comment                                                       |
+| **Comments**  | Lists every thread. A red dot means there is something new           |
+| **Share**     | Puts a copy online. See [Share a page](../sharing/)                  |
+| **⋯**         | More: dark page, hide the toolbar, update fusen                      |
+| **Faces**     | The other people who have the page open                              |
+| **Dot**       | Green when the agent is listening. **Working** while the agent edits |
+
+{{< shot name="menu" alt="The more menu above the toolbar: Dark page, Hide toolbar, and a link to the fusen website" narrow="true" >}}
+
+The **⋯** menu also shows **Finish review** for agents that wait for you, like
+[Codex when it holds its turn](../codex/#holding-the-turn).
+
+## The comments list
+
+{{< shot name="comments" alt="The Comments list: Open, Resolved and All tabs, with the thread that has news first" narrow="true" >}}
+
+Click **Comments** to see every thread. New replies are at the top. Click a thread to jump to it.
+
+## Keyboard shortcuts
+
+On a page:
+
+| Key                               | What it does                 |
+| --------------------------------- | ---------------------------- |
+| <kbd>C</kbd>                      | Comment: then click a spot   |
+| <kbd>V</kbd>                      | Stop commenting and browse   |
+| <kbd>P</kbd>                      | Open [your pages](../pages/) |
+| <kbd>Esc</kbd>                    | Close what's open            |
+| <kbd>Enter</kbd>                  | Send                         |
+| <kbd>Shift</kbd> <kbd>Enter</kbd> | Start a new line             |
+
+In [your pages](../pages/):
+
+| Key                                                              | What it does          |
+| ---------------------------------------------------------------- | --------------------- |
+| <kbd>↑</kbd> <kbd>↓</kbd>                                        | Move through the list |
+| <kbd>Enter</kbd>                                                 | Open the page         |
+| <kbd>⌘</kbd> <kbd>⌫</kbd> (<kbd>Ctrl</kbd> <kbd>Backspace</kbd>) | Remove the page       |

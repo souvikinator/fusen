@@ -1,0 +1,123 @@
+[
+  { "name": "no anchor is no anchor", "expect": { "anchor": null } },
+  { "name": "a null anchor is no anchor", "anchor": null, "expect": { "anchor": null } },
+  { "name": "an empty anchor is no anchor", "anchor": {}, "expect": { "anchor": null } },
+  {
+    "name": "a text quote keeps its four fields",
+    "anchor": { "quote": "p99", "prefix": "a ", "suffix": " b", "selector": "main p" },
+    "expect": { "anchor": { "quote": "p99", "prefix": "a ", "suffix": " b", "selector": "main p" } }
+  },
+  {
+    "name": "a quote inside a frame keeps the frame it is in",
+    "anchor": { "quote": "p99", "selector": "main p", "frame": "#f-phone" },
+    "expect": { "anchor": { "quote": "p99", "selector": "main p", "frame": "#f-phone" } }
+  },
+  {
+    "name": "an element keeps its text and its point",
+    "anchor": { "selector": "#x", "text": "chart", "x": 0.25, "y": 1 },
+    "expect": { "anchor": { "selector": "#x", "text": "chart", "x": 0.25, "y": 1 } }
+  },
+  {
+    "name": "the corners of the element are allowed",
+    "anchor": { "x": 0, "y": 1 },
+    "expect": { "anchor": { "x": 0, "y": 1 } }
+  },
+  {
+    "name": "a missing or null point is left out",
+    "anchor": { "quote": "q", "x": null },
+    "expect": { "anchor": { "quote": "q" } }
+  },
+  { "name": "a point on its own is kept", "anchor": { "x": 0.5 }, "expect": { "anchor": { "x": 0.5 } } },
+  {
+    "name": "fields it does not know are dropped",
+    "anchor": { "quote": "q", "onclick": "alert(1)", "__proto__": {} },
+    "expect": { "anchor": { "quote": "q" } }
+  },
+  { "name": "field names must match exactly", "anchor": { "Quote": "hi" }, "expect": { "anchor": null } },
+  {
+    "name": "upper case names are not known either",
+    "anchor": { "QUOTE": "hi", "X": 0.5 },
+    "expect": { "anchor": null }
+  },
+  { "name": "nothing it knows is no anchor", "anchor": { "z": 1 }, "expect": { "anchor": null } },
+  { "name": "empty text fields are dropped", "anchor": { "quote": "", "selector": "" }, "expect": { "anchor": null } },
+  {
+    "name": "quote may hold exactly 2000 characters",
+    "anchor": { "quote": { "$repeat": "a", "times": 2000 } },
+    "expect": { "anchor": { "quote": { "$repeat": "a", "times": 2000 } } }
+  },
+  {
+    "name": "quote may not hold 2001 characters",
+    "anchor": { "quote": { "$repeat": "a", "times": 2001 } },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "prefix may hold exactly 200 characters",
+    "anchor": { "prefix": { "$repeat": "a", "times": 200 } },
+    "expect": { "anchor": { "prefix": { "$repeat": "a", "times": 200 } } }
+  },
+  {
+    "name": "prefix may not hold 201 characters",
+    "anchor": { "prefix": { "$repeat": "a", "times": 201 } },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "suffix may hold exactly 200 characters",
+    "anchor": { "suffix": { "$repeat": "a", "times": 200 } },
+    "expect": { "anchor": { "suffix": { "$repeat": "a", "times": 200 } } }
+  },
+  {
+    "name": "suffix may not hold 201 characters",
+    "anchor": { "suffix": { "$repeat": "a", "times": 201 } },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "selector may hold exactly 1000 characters",
+    "anchor": { "selector": { "$repeat": "a", "times": 1000 } },
+    "expect": { "anchor": { "selector": { "$repeat": "a", "times": 1000 } } }
+  },
+  {
+    "name": "selector may not hold 1001 characters",
+    "anchor": { "selector": { "$repeat": "a", "times": 1001 } },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "text may hold exactly 200 characters",
+    "anchor": { "text": { "$repeat": "a", "times": 200 } },
+    "expect": { "anchor": { "text": { "$repeat": "a", "times": 200 } } }
+  },
+  {
+    "name": "text may not hold 201 characters",
+    "anchor": { "text": { "$repeat": "a", "times": 201 } },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "the limit counts characters, not bytes",
+    "anchor": { "text": { "$repeat": "é", "times": 200 } },
+    "expect": { "anchor": { "text": { "$repeat": "é", "times": 200 } } }
+  },
+  {
+    "name": "an emoji is one character",
+    "anchor": { "text": { "$repeat": "😀", "times": 200 } },
+    "expect": { "anchor": { "text": { "$repeat": "😀", "times": 200 } } }
+  },
+  {
+    "name": "200 emoji and one more is too long",
+    "anchor": { "text": { "$repeat": "😀", "times": 201 } },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "a field that is not text",
+    "anchor": { "quote": { "length": 1000000000.0 } },
+    "expect": { "status": 400 }
+  },
+  { "name": "a number as text", "anchor": { "quote": 5 }, "expect": { "status": 400 } },
+  { "name": "x past the element", "anchor": { "selector": "p", "x": 1.01 }, "expect": { "status": 400 } },
+  { "name": "x before the element", "anchor": { "selector": "p", "x": -0.01 }, "expect": { "status": 400 } },
+  { "name": "y past the element", "anchor": { "selector": "p", "y": 7 }, "expect": { "status": 400 } },
+  { "name": "a point that is text", "anchor": { "selector": "p", "x": "0.5" }, "expect": { "status": 400 } },
+  { "name": "an anchor that is a string", "anchor": "body", "expect": { "status": 400 } },
+  { "name": "an anchor that is a list", "anchor": [], "expect": { "status": 400 } },
+  { "name": "an anchor that is a number", "anchor": 0, "expect": { "status": 400 } },
+  { "name": "an anchor that is false", "anchor": false, "expect": { "status": 400 } }
+]

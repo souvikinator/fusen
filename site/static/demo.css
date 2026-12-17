@@ -1,0 +1,391 @@
+.review {
+  --ui: -apple-system, blinkmacsystemfont, 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --ui-mono: ui-monospace, 'SF Mono', menlo, consolas, monospace;
+  --shadow: 0 1px 2px rgb(17 19 24 / 5%), 0 10px 30px rgb(17 19 24 / 14%);
+
+  --page: #fafafa;
+  --page-ink: #1b1d22;
+  --page-muted: #666b74;
+  --page-line: #e6e7e9;
+  --page-card: #fff;
+  --bad: #c2261d;
+
+  color: var(--ink);
+  font: 13px/1.45 var(--ui);
+}
+
+@media (prefers-color-scheme: dark) {
+  .review {
+    --shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 10px 30px rgb(0 0 0 / 55%);
+    --page: #101215;
+    --page-ink: #eceef1;
+    --page-muted: #9ba2ad;
+    --page-line: #272a30;
+    --page-card: #181a1f;
+    --bad: #ff6b61;
+  }
+}
+
+.review {
+  position: relative;
+  height: 100%;
+}
+
+.review .page {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--page);
+  color: var(--page-ink);
+}
+
+.review .page {
+  container-type: inline-size;
+  scroll-behavior: smooth;
+}
+
+.review.desk .report {
+  max-width: 700px;
+  margin: 0 auto;
+  padding: 64px 28px 300px;
+  font-size: 14px;
+}
+
+.review.phone .report {
+  padding: 56px 18px 120px;
+  font-size: 12.5px;
+}
+
+.review .report > .kicker {
+  color: var(--page-muted);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.review .report > h3 {
+  width: fit-content;
+  margin: 4px 0 6px;
+  font: 700 24px/1.15 var(--ui);
+  letter-spacing: -0.01em;
+}
+
+.review.phone .report > h3 {
+  max-width: calc(100% - 28px);
+  font-size: 20px;
+}
+
+.review .report > .byline {
+  margin: 0 0 18px;
+  color: var(--page-muted);
+}
+
+.review .report > h4 {
+  margin: 0 0 4px;
+  font: 700 14px var(--ui);
+}
+
+.review .report > p {
+  margin: 0 0 16px;
+}
+
+.review .report > .stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.review.phone .report > .stats {
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.review .stat {
+  padding: 11px 13px;
+  border: 1px solid var(--page-line);
+  border-radius: 10px;
+  background: var(--page-card);
+}
+
+.review .stat > b {
+  display: block;
+  font-size: 21px;
+  letter-spacing: -0.01em;
+}
+
+.review.phone .stat > b {
+  font-size: 18px;
+}
+
+.review .stat > b.bad {
+  color: var(--bad);
+}
+
+.review .stat > span {
+  color: var(--page-muted);
+  font-size: 12px;
+}
+
+.review .report > .chart {
+  padding: 10px 12px 4px;
+  border: 1px solid var(--page-line);
+  border-radius: 10px;
+}
+
+.review .plot {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.review .plot path {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.review .plot .grid {
+  stroke: var(--page-line);
+}
+
+.review .plot .line {
+  stroke: var(--bad);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.review .plot text {
+  fill: var(--page-muted);
+  font: 5.6px var(--ui);
+}
+
+.review.phone .plot text {
+  font-size: 9px;
+}
+
+.review .part {
+  position: relative;
+  border-radius: 4px;
+}
+
+.review .part.changed {
+  box-shadow:
+    0 0 0 2px var(--green),
+    0 0 0 6px color-mix(in srgb, var(--green) 18%, transparent);
+  animation: changed 1.2s ease-out;
+}
+
+.review .pin-at {
+  position: absolute;
+  z-index: 2;
+  width: 0;
+  height: 0;
+}
+
+.review .pin {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 12px 12px 12px 3px;
+  background: var(--ink);
+  box-shadow:
+    0 0 0 2px var(--card),
+    0 3px 10px rgb(0 0 0 / 28%);
+  color: var(--card);
+  font: 600 11px/1 var(--ui-mono);
+  transition: scale 0.12s;
+}
+
+.review .pin.open {
+  scale: 1.12;
+}
+
+.review .pin.draft,
+.review .pin.queued,
+.review .pin.working {
+  background: var(--red-strong);
+  color: #fff;
+}
+
+.review .pin.draft {
+  animation: rise 0.18s ease-out;
+}
+
+.review .pin.working::after {
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  content: '';
+  animation: ring 1.4s ease-out infinite;
+}
+
+.review .pin .typing {
+  position: absolute;
+  top: -26px;
+  left: 50%;
+  display: flex;
+  gap: 3px;
+  padding: 5px 6px;
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  translate: -50% 0;
+}
+
+.review .pin .typing > i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: blink 1.2s infinite;
+}
+
+.review .pin .typing > i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.review .pin .typing > i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+.review .cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: start;
+  justify-items: start;
+  width: max-content;
+  color: var(--who);
+  font: 500 11.5px/1 var(--ui);
+  letter-spacing: normal;
+  animation: arrive 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.review .arrow {
+  width: 16px;
+  height: 18px;
+  fill: currentcolor;
+  stroke: #fff;
+  stroke-width: 1.2px;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 25%));
+}
+
+.review .cursor-name {
+  margin: 14px 0 0 -2px;
+  padding: 4px 7px;
+  border-radius: 4px 9px 9px;
+  background: var(--who);
+  color: #fff;
+}
+
+/* At most half the page wide, so a note fits on whichever side of its cursor it opens. */
+.review .cursor-says {
+  grid-column: 2;
+  max-width: min(190px, calc(50cqw - 24px));
+  margin: 4px 0 0 -2px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--who);
+  border-radius: 4px 10px 10px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-weight: 400;
+  line-height: 1.35;
+  animation: rise 0.16s ease-out;
+}
+
+/* A phone page is narrow, so a cursor on its right half opens its note to the left, ending under its name. */
+.review.phone .cursor.opens-left-on-phone .cursor-says {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: max-content;
+  border-left-width: 1px;
+  border-right: 3px solid var(--who);
+  border-radius: 10px 4px 10px 10px;
+}
+
+.review .pop-holder {
+  position: absolute;
+  z-index: 5;
+  top: 10px;
+  left: -160px;
+  width: 320px;
+  animation: rise 0.14s ease-out;
+}
+
+.review .chrome {
+  position: absolute;
+  z-index: 6;
+  inset: 0;
+  pointer-events: none;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    translate: -70px 50px;
+  }
+}
+
+@keyframes ring {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--red) 55%, transparent);
+  }
+
+  to {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+
+@keyframes blink {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+
+  40% {
+    opacity: 1;
+  }
+}
+
+@keyframes changed {
+  from {
+    background: color-mix(in srgb, var(--green) 16%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review .pop-holder,
+  .review .pin.draft,
+  .review .pin.working::after,
+  .review .pin .typing > i,
+  .review .cursor,
+  .review .cursor-says,
+  .review .part.changed {
+    animation: none;
+  }
+
+  .review .page {
+    scroll-behavior: auto;
+  }
+
+  .review .pin {
+    transition: none;
+  }
+}

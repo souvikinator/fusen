@@ -1,0 +1,617 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { newPositions } from '../web/overlay/diff.js';
+import {
+  barBox,
+  cardBox,
+  cardRoom,
+  dockSide,
+  dockStart,
+  fitCard,
+  keepClear,
+  MIN_CARD,
+  placePop,
+  resizedCard,
+  roomAt,
+  roomForBar,
+  spotOf,
+  unionOf,
+} from '../web/overlay/geometry.js';
+import { firstLine } from '../web/overlay/markdown.js';
+import deletionCases from './rules/deletions.json' with { type: 'json' };
+import {
+  agentOnThread,
+  agentStatus,
+  authorLabel,
+  barTools,
+  bodyOf,
+  composerModes,
+  deletionOf,
+  hereText,
+  heardVersion,
+  joinedText,
+  newcomers,
+  personName,
+  placeOf,
+  initialUi,
+  isUnread,
+  laneGroups,
+  listOf,
+  markedBy,
+  menuRows,
+  newsOf,
+  newsText,
+  numberThreads,
+  pinTone,
+  removalNote,
+  seenAll,
+  threadState,
+  updateOutcome,
+  typingSpot,
+  lastRow,
+  uiReducer,
+} from '../web/overlay/state.js';
+
+const press = (state, key) => uiReducer(state, { type: 'key', key });
+const composer = { anchor: null, x: 1, y: 2 };
+
+test('C toggles the Comment tool and clears open popovers when it turns on', () => {
+  const open = { ...initialUi, openId: 'c_1', composer, bubble: { anchor: null } };
+  const on = press(open, 'c');
+  assert.deepEqual([on.mode, on.openId, on.composer, on.bubble], ['comment', null, null, null]);
+  assert.equal(press(on, 'C').mode, 'browse');
+  assert.equal(press({ ...initialUi, mode: 'comment' }, 'v').mode, 'browse');
+});
+
+test('Escape closes a panel first, then a popover, and only then leaves the Comment tool', () => {
+  const state = { ...initialUi, mode: 'comment', composer, panel: 'list' };
+  const first = press(state, 'Escape');
+  assert.deepEqual([first.panel, first.composer, first.mode], [null, composer, 'comment']);
+  const second = press(first, 'Escape');
+  assert.deepEqual([second.composer, second.mode], [null, 'comment']);
+  assert.equal(press(second, 'Escape').mode, 'browse');
+});
+
+test('a panel toggles, and opening one closes the thread and composer', () => {
+  const open = uiReducer({ ...initialUi, openId: 'c_1', composer }, { type: 'togglePanel', panel: 'share' });
+  assert.deepEqual([open.panel, open.openId, open.composer], ['share', null, null]);
+  assert.equal(uiReducer(open, { type: 'togglePanel', panel: 'menu' }).panel, 'menu');
+  assert.equal(uiReducer(open, { type: 'togglePanel', panel: 'share' }).panel, null);
+  assert.equal(uiReducer(open, { type: 'openPanel', panel: 'pages' }).panel, 'pages');
+  assert.equal(uiReducer(open, { type: 'closePanel' }).panel, null);
+});
+
+test('clicking in the page closes panels and popovers but keeps the tool', () => {
+  const state = { ...initialUi, mode: 'comment', panel: 'list', openId: 'c_1' };
+  const after = uiReducer(state, { type: 'pageClick' });
+  assert.deepEqual([after.panel, after.openId, after.mode], [null, null, 'comment']);
+});
+
+test('going to a comment from the list opens it, flashes its pin, and closes the list', () => {
+  const state = { ...initialUi, mode: 'comment', panel: 'list', composer };
+  const gone = uiReducer(state, { type: 'goto', id: 'c_2' });
+  assert.deepEqual(
+    [gone.openId, gone.flashId, gone.panel, gone.composer, gone.mode],
+    ['c_2', 'c_2', null, null, 'browse'],
+  );
+  assert.equal(uiReducer(gone, { type: 'flashed' }).flashId, null);
+});
+
+test('clicking a pin toggles its popover and closes the composer and panel', () => {
+  const state = { ...initialUi, composer, panel: 'list' };
+  const opened = uiReducer(state, { type: 'togglePopover', id: 'c_1' });
+  assert.deepEqual([opened.openId, opened.composer, opened.panel], ['c_1', null, null]);
+  assert.equal(uiReducer(opened, { type: 'togglePopover', id: 'c_1' }).openId, null);
+  assert.equal(uiReducer(opened, { type: 'togglePopover', id: 'c_2' }).openId, 'c_2');
+});
+
+test('posting closes the composer and leaves the Comment tool', () => {
+  const posted = uiReducer({ ...initialUi, mode: 'comment', composer }, { type: 'posted' });
+  assert.deepEqual([posted.composer, posted.mode], [null, 'browse']);
+});
+
+test('the selection bubble hands over to the composer', () => {
+  const state = uiReducer(initialUi, { type: 'selection', bubble: { anchor: 'a' } });
+  const next = uiReducer(state, { type: 'comment', composer });
+  assert.deepEqual([next.bubble, next.composer], [null, composer]);
+});
+
+test('a page posting "pin" gets a comment box only while the Comment tool is on', () => {
+  const pin = { type: 'pin', composer };
+  assert.equal(uiReducer(initialUi, pin).composer, null);
+  assert.equal(uiReducer({ ...initialUi, mode: 'comment' }, pin).composer, composer);
+});
+
+test('folding the toolbar closes what it opened, and unfolding brings it back', () => {
+  const folded = uiReducer({ ...initialUi, panel: 'menu', openId: 'c_1' }, { type: 'toggleToolbar' });
+  assert.deepEqual([folded.isFolded, folded.panel, folded.openId], [true, null, null]);
+  assert.equal(uiReducer(folded, { type: 'toggleToolbar' }).isFolded, false);
+});
+
+test('on a phone, each thread starts unfolded', () => {
+  let state = uiReducer(initialUi, { type: 'togglePopover', id: 'a' });
+  state = uiReducer(state, { type: 'toggleSheet' });
+  assert.equal(state.isSheetFolded, true);
+  assert.equal(press(state, 'Escape').openId, null);
+  assert.equal(uiReducer(state, { type: 'togglePopover', id: 'b' }).isSheetFolded, false);
+  assert.equal(uiReducer(state, { type: 'closePopovers' }).isSheetFolded, false);
+});
+
+test('an unknown action is an error, not a silent no-op', () => {
+  assert.throws(() => uiReducer(initialUi, { type: 'nope' }), /unknown action: nope/);
+});
+
+test('P opens and closes the Pages list, only for a viewer who has one', () => {
+  const owner = { ...initialUi, hasPages: true, openId: 'c_1' };
+  const listed = press(owner, 'p');
+  assert.deepEqual([listed.panel, listed.openId], ['pages', null]);
+  assert.equal(press(listed, 'p').panel, null);
+  assert.equal(press(listed, 'escape').panel, null);
+  assert.equal(press(initialUi, 'p'), initialUi);
+});
+
+test('changes: only blocks that are new count, duplicates included', () => {
+  assert.deepEqual(newPositions(['P:a', 'P:b'], ['P:a', 'P:b']), []);
+  assert.deepEqual(newPositions(['P:a', 'P:b'], ['P:a', 'P:c', 'P:b']), [1]);
+  assert.deepEqual(newPositions(['P:a'], ['P:a', 'P:a']), [1]);
+  assert.deepEqual(newPositions([], ['H1:x']), [0]);
+});
+
+const at = (minute) => `2026-12-08T10:${String(minute).padStart(2, '0')}:00Z`;
+const say = (id, minute, fields = {}) => ({ id, author: 'user', body: id, createdAt: at(minute), ...fields });
+const ask = (id, minute, fields = {}) => say(id, minute, { sentAt: at(minute), status: 'delivered', ...fields });
+const answer = (id, minute, fields = {}) => say(id, minute, { author: 'agent', ...fields });
+const thread = (first, replies = [], status = first.status ?? 'open') => ({ ...first, status, replies });
+
+const ASKED = thread(ask('c_1', 1));
+const ANSWERED = thread(ask('c_1', 1), [answer('r_1', 2)]);
+const ASKED_AGAIN = thread(ask('c_1', 1), [answer('r_1', 2), ask('r_2', 3)]);
+const QUEUED = thread(ask('c_1', 1, { status: 'sent' }));
+const PLAIN = thread(say('c_1', 1));
+const RESOLVED = thread(say('c_1', 1), [], 'resolved');
+const RESOLVED_ASK = thread(ask('c_1', 1), [], 'resolved');
+const PRIVATE_ASK = thread(ask('c_1', 1, { private: true }));
+const ASKED_IN_REPLY = thread(say('c_1', 1), [ask('r_1', 2)]);
+const GUEST_NOTE = thread(say('c_9', 1, { author: 'guest' }));
+const ownerSees = (agentState) => ({ agentState, viewer: 'owner' });
+const GUEST_WHILE_WORKING = { agentState: 'working', viewer: 'guest' };
+
+test('the agent is on a thread only while its last ask is unanswered and it is working', () => {
+  assert.equal(agentOnThread(ASKED, 'working'), 'working');
+  assert.equal(agentOnThread(ASKED, 'listening'), null);
+  assert.equal(agentOnThread(ANSWERED, 'working'), null);
+  assert.equal(agentOnThread(ASKED_AGAIN, 'working'), 'working');
+  assert.equal(agentOnThread(QUEUED, 'working'), 'queued');
+  assert.equal(agentOnThread(PLAIN, 'working'), null, 'a plain comment never goes to the agent');
+  assert.equal(agentOnThread(RESOLVED_ASK, 'working'), null);
+});
+
+test('thread labels say what happens next, and guests never see agent states', () => {
+  assert.deepEqual(threadState(ASKED, ownerSees('working')), { tone: 'red', text: 'Agent is on it' });
+  assert.equal(threadState(QUEUED, ownerSees('working')).text, 'Goes to the agent next');
+  assert.equal(threadState(QUEUED, ownerSees('listening')).text, 'Going to the agent');
+  assert.equal(threadState(QUEUED, ownerSees('offline')).text, 'Waits for the agent');
+  assert.equal(threadState(QUEUED, GUEST_WHILE_WORKING), null);
+  assert.deepEqual(threadState(RESOLVED, ownerSees('working')), { tone: 'muted', text: 'Resolved' });
+  assert.equal(pinTone(QUEUED, ownerSees('working')), 'queued');
+  assert.equal(pinTone(QUEUED, GUEST_WHILE_WORKING), '');
+});
+
+test('private messages stay where they were said, grouped into lanes only when they are next to each other', () => {
+  const messages = thread(say('c_1', 1), [
+    ask('r_1', 2, { private: true }),
+    answer('r_2', 3, { private: true }),
+    say('r_3', 4, { author: 'guest' }),
+    ask('r_4', 5, { private: true }),
+    say('r_5', 6),
+  ]);
+  const shape = laneGroups(messages).map((group) =>
+    group.kind === 'lane' ? group.comments.map((comment) => comment.id) : group.comment.id,
+  );
+  assert.deepEqual(shape, ['c_1', ['r_1', 'r_2'], 'r_3', ['r_4'], 'r_5']);
+});
+
+test('the typing row goes into the lane when the agent works on a private ask', () => {
+  assert.deepEqual(typingSpot(PRIVATE_ASK, ownerSees('working')), { isInLane: true, askId: 'c_1' });
+  assert.deepEqual(typingSpot(ASKED_IN_REPLY, ownerSees('working')), { isInLane: false, askId: 'r_1' });
+  assert.equal(typingSpot(ASKED, ownerSees('listening')), null);
+  assert.equal(typingSpot(ASKED, GUEST_WHILE_WORKING), null);
+});
+
+test('the last row moves when the agent starts writing, when it answers, and when anyone writes', () => {
+  const working = ownerSees('working');
+  assert.equal(lastRow(ASKED, ownerSees('listening')), 'c_1');
+  assert.equal(lastRow(ASKED, working), 'c_1:typing');
+  assert.equal(lastRow(ANSWERED, working), 'r_1', 'the answer takes the typing row');
+  assert.equal(lastRow(ASKED_AGAIN, working), 'r_2:typing');
+});
+
+test('only the owner asks the agent, and a private thread only takes private asks', () => {
+  assert.deepEqual(composerModes('owner', null), ['reply', 'askall', 'askme']);
+  assert.deepEqual(composerModes('phone', PLAIN), ['reply', 'askall', 'askme']);
+  assert.deepEqual(composerModes('owner', PRIVATE_ASK), ['askme']);
+  assert.deepEqual(composerModes('guest', PLAIN), ['reply']);
+});
+
+test('a thread is unread when someone else wrote after you last looked', () => {
+  const seen = seenAll([ANSWERED]);
+  assert.equal(isUnread(ANSWERED, seen, 'owner'), false);
+  const later = thread(ask('c_1', 1), [answer('r_1', 2), say('r_2', 3, { author: 'guest' })]);
+  assert.equal(isUnread(later, seen, 'owner'), true);
+  const mine = thread(ask('c_1', 1), [answer('r_1', 2), say('r_2', 3)]);
+  assert.equal(isUnread(mine, seen, 'owner'), false, 'your own words are never news');
+  assert.equal(isUnread(GUEST_NOTE, seen, 'owner'), true, 'a thread you never saw');
+  const deleted = thread(ask('c_1', 1), [
+    answer('r_1', 2),
+    say('r_2', 3, { author: 'guest', withdrawn: true, body: '' }),
+  ]);
+  assert.equal(isUnread(deleted, seen, 'owner'), false, 'a deleted message has nothing to read');
+});
+
+const isThreadC = (item) => item.id === 'c';
+const numbers = (items) => items.map((item) => item.number);
+
+test('the comment list counts each tab and puts new threads first', () => {
+  const numbered = [
+    { thread: thread(say('a', 1)), number: 1 },
+    { thread: thread(say('b', 2), [], 'resolved'), number: 2 },
+    { thread: thread(say('c', 3)), number: 3 },
+  ];
+  const open = listOf(numbered, { tab: 'open', isNew: isThreadC });
+  assert.deepEqual(open.counts, { open: 2, resolved: 1, all: 3 });
+  assert.deepEqual([numbers(open.fresh), numbers(open.earlier)], [[3], [1]]);
+  assert.deepEqual(numbers(listOf(numbered, { tab: 'resolved', isNew: isThreadC }).earlier), [2]);
+  assert.equal(listOf(numbered, { tab: 'all', isNew: isThreadC }).earlier.length, 2);
+});
+
+test('news says who and where', () => {
+  const threads = [
+    thread(say('c_1', 1), [answer('r_1', 2)]),
+    thread(say('c_2', 3, { author: 'guest', guestName: 'Maya' })),
+  ];
+  const known = new Set(['c_1']);
+  const news = newsOf(numberThreads(threads), known, 'owner');
+  assert.deepEqual(
+    news.map((item) => [item.comment.id, item.number]),
+    [
+      ['r_1', 1],
+      ['c_2', 2],
+    ],
+  );
+  assert.equal(newsText(news, 'owner'), '2 new comments');
+  assert.equal(newsText([news[0]], 'owner'), 'Agent answered on 1');
+  assert.equal(newsText([news[1]], 'owner'), 'Maya commented');
+  const reply = { comment: say('r_9', 4, { author: 'guest', guestName: 'Maya' }), thread: threads[0], number: 1 };
+  assert.equal(newsText([reply], 'owner'), 'Maya replied on 1');
+});
+
+const numbersOf = (threads) => numberThreads(threads).map(({ thread: { id }, number }) => `${number}:${id}`);
+
+test('the owner and guests give the threads guests see the same numbers', () => {
+  const asked = thread(ask('c_1', 1, { private: true }), [answer('r_1', 2, { private: true })]);
+  const open = thread(say('c_2', 3, { author: 'guest' }));
+  const gone = thread(say('c_3', 4, { author: 'guest', withdrawn: true, body: '' }), [
+    answer('r_3', 5, { private: true }),
+  ]);
+  const kept = thread(say('c_4', 6, { author: 'guest', withdrawn: true, body: '' }), [say('r_4', 7)]);
+  const later = thread(say('c_5', 8));
+  assert.deepEqual(numbersOf([asked, open, gone, kept, later]), ['1:c_2', '2:c_4', '3:c_5', '4:c_1', '5:c_3']);
+  assert.deepEqual(numbersOf([open, kept, later]), ['1:c_2', '2:c_4', '3:c_5'], 'what a guest gets');
+});
+
+test('names on comments depend on who is looking', () => {
+  const owner = { author: 'user' };
+  const guest = { author: 'guest', guestName: 'Ana' };
+  const me = { author: 'guest', guestName: 'Ben', mine: true };
+  assert.deepEqual(
+    [owner, guest, me, { author: 'agent' }].map((comment) => authorLabel(comment, 'owner')),
+    ['You', 'Ana', 'You', 'Agent'],
+  );
+  assert.deepEqual(
+    [authorLabel(owner, 'guest'), authorLabel(guest, 'guest'), authorLabel(me, 'guest')],
+    ['Owner', 'Ana', 'You'],
+  );
+  assert.equal(authorLabel({ author: 'guest' }, 'guest'), 'Guest');
+});
+
+const sortedRemoval = (plan) => plan && { ...plan, remove: plan.remove.toSorted((a, b) => a.localeCompare(b)) };
+
+test('deleting one message follows the cases the Go store follows too', () => {
+  assert.ok(deletionCases.length > 0);
+  for (const { name, viewer, guestId, comment, thread: given, expect } of deletionCases) {
+    const told = (message) => ({ ...message, mine: guestId !== undefined && message.guestId === guestId });
+    const seen = { ...told(given), replies: given.replies.map((reply) => told(reply)) };
+    assert.deepEqual(sortedRemoval(deletionOf(seen, comment, viewer)), sortedRemoval(expect), name);
+  }
+});
+
+test('a message that is not in the thread has nothing to delete', () => {
+  assert.equal(deletionOf(GUEST_NOTE, 'c_404', 'owner'), null);
+});
+
+const noteFor = (given, commentId) => removalNote(given, deletionOf(given, commentId, 'owner'));
+
+test('the confirm says what the delete takes away, and names its button for it', () => {
+  const pair = thread(say('c_1', 1), [
+    ask('r_1', 2, { deliveredAt: at(2) }),
+    answer('r_2', 3, { askId: 'r_1' }),
+    say('r_3', 4),
+  ]);
+  assert.deepEqual(noteFor(pair, 'c_1'), { text: 'This deletes the whole thread.', yes: 'Delete thread' });
+  assert.deepEqual(noteFor(pair, 'r_1'), {
+    text: 'This deletes the question and the agent’s answer.',
+    yes: 'Delete both',
+  });
+  assert.deepEqual(noteFor(pair, 'r_2'), noteFor(pair, 'r_1'));
+  assert.deepEqual(noteFor(pair, 'r_3'), { text: 'Delete this message?', yes: 'Delete' });
+  const twice = thread(say('c_1', 1), [
+    ask('r_1', 2),
+    answer('r_2', 3, { askId: 'r_1' }),
+    answer('r_3', 4, { askId: 'r_1' }),
+  ]);
+  assert.deepEqual(noteFor(twice, 'r_1'), {
+    text: 'This deletes the question and the agent’s answers.',
+    yes: 'Delete',
+  });
+});
+
+test('a guest’s message that others depend on says it becomes a placeholder', () => {
+  const mine = thread(say('c_1', 1, { author: 'guest', mine: true }), [say('r_1', 2, { author: 'guest' })]);
+  const plan = deletionOf(mine, 'c_1', 'guest');
+  assert.deepEqual(removalNote(mine, plan), {
+    text: 'Others replied, so it shows as “Message deleted”.',
+    yes: 'Delete',
+  });
+  assert.deepEqual(markedBy(plan), ['c_1']);
+  assert.deepEqual(markedBy(deletionOf(ANSWERED, 'c_1', 'owner')), ['c_1', 'r_1']);
+});
+
+test('deleting an ask the agent has not answered warns about where it stands', () => {
+  const working = thread(say('c_1', 1), [ask('r_1', 2, { deliveredAt: at(2) })]);
+  assert.equal(
+    noteFor(working, 'r_1').text,
+    'Delete this message? The agent is working on this. Its answer will be dropped.',
+  );
+  const waiting = thread(say('c_1', 1), [ask('r_1', 2, { status: 'sent' })]);
+  assert.equal(noteFor(waiting, 'r_1').text, 'Delete this message? It hasn’t reached the agent yet, so it won’t.');
+  const first = thread(ask('c_1', 1, { deliveredAt: at(1) }));
+  assert.equal(
+    noteFor(first, 'c_1').text,
+    'This deletes the whole thread. The agent is working on this. Its answer will be dropped.',
+  );
+  const done = thread(ask('c_1', 1), [answer('r_1', 2, { askId: 'c_1' })]);
+  assert.equal(noteFor(done, 'c_1').text, 'This deletes the whole thread.');
+});
+
+test('a deleted message reads “Message deleted” wherever its body would show, and is no news', () => {
+  const gone = say('c_1', 1, { author: 'guest', guestName: 'Maya', body: '', withdrawn: true });
+  assert.equal(bodyOf(gone), 'Message deleted');
+  assert.equal(firstLine(bodyOf(gone)), 'Message deleted');
+  const twoLines = say('c_2', 1, { body: 'First line\nsecond' });
+  assert.equal(firstLine(bodyOf(twoLines)), 'First line');
+  const threads = [thread(gone, [say('r_1', 2, { author: 'guest', guestName: 'Ana' })])];
+  const news = newsOf(numberThreads(threads), new Set(), 'owner');
+  assert.deepEqual(
+    news.map((item) => item.comment.id),
+    ['r_1'],
+  );
+});
+
+test('agent status: what the dot says, and Finish only for an agent that holds its turn', () => {
+  const claude = { label: 'Claude Code', mode: 'wake' };
+  assert.deepEqual(agentStatus({ ...claude, state: 'listening' }, []), {
+    state: 'listening',
+    isWorking: false,
+    tip: 'Agent is listening (Claude Code)',
+    canRelease: false,
+  });
+  assert.equal(agentStatus({ state: 'offline' }, []).tip, 'Agent isn’t connected');
+  assert.equal(agentStatus({ ...claude, state: 'working' }, [ASKED]).tip, 'Agent is working on 1');
+  assert.equal(agentStatus({ label: 'Codex', mode: 'hold', state: 'listening' }, []).canRelease, true);
+});
+
+test('the bar and the menu per viewer', () => {
+  assert.deepEqual(barTools('owner', false), ['share', 'more']);
+  assert.deepEqual(barTools('guest', false), ['more']);
+  assert.deepEqual(barTools('owner', true), []);
+  assert.deepEqual(menuRows('owner', { canRelease: false, isDone: false }), ['theme', 'fold']);
+  assert.deepEqual(menuRows('owner', { canRelease: true, isDone: false }), ['theme', 'finish', 'fold']);
+  assert.deepEqual(menuRows('owner', { canRelease: true, isDone: true }), ['theme', 'reopenReview', 'fold']);
+  assert.deepEqual(menuRows('guest', { canRelease: true, isDone: true }), ['name', 'theme', 'fold']);
+  assert.deepEqual(menuRows('phone', { canRelease: true, isDone: false }), ['theme', 'fold']);
+});
+
+test('a build that names its website links to it last in the menu, under Hide toolbar', () => {
+  const site = { canRelease: false, isDone: false, hasSite: true };
+  assert.deepEqual(menuRows('owner', site), ['theme', 'fold', 'website']);
+  assert.deepEqual(menuRows('guest', site), ['name', 'theme', 'fold', 'website']);
+});
+
+test('an update on offer puts its row on top of the owner menu only', () => {
+  const asked = { canRelease: false, isDone: false, canUpdate: true };
+  assert.deepEqual(menuRows('owner', asked), ['update', 'theme', 'fold']);
+  assert.deepEqual(menuRows('guest', asked), ['name', 'theme', 'fold']);
+  assert.deepEqual(menuRows('phone', asked), ['theme', 'fold']);
+});
+
+test('a tab keeps the first server version it hears and notices any other', () => {
+  assert.deepEqual(heardVersion(null, 'v0.1.0'), { first: 'v0.1.0', isNew: false });
+  assert.deepEqual(heardVersion('v0.1.0', 'v0.1.0'), { first: 'v0.1.0', isNew: false });
+  assert.deepEqual(heardVersion('v0.1.0', 'v0.2.0'), { first: 'v0.1.0', isNew: true });
+});
+
+const overview = (current, status) => ({ current, latest: 'v0.2.0', available: true, status });
+const status = (state) => ({ to: 'v0.2.0', state, step: 'worker', error: 'no', at: '2026-12-11T10:00:05Z' });
+
+const outcomeOf = (current, saved) => updateOutcome(overview(current, saved), 'v0.1.0');
+
+test('an update is running until the server reports another version or the update failed', () => {
+  assert.equal(outcomeOf('v0.1.0', null), 'running');
+  assert.equal(outcomeOf('v0.1.0', status('running')), 'running');
+  assert.equal(outcomeOf('v0.2.0', status('running')), 'done');
+  assert.equal(outcomeOf('v0.1.0', status('failed')), 'failed');
+});
+
+const view = { width: 1200, height: 800 };
+const bar = { width: 300, height: 44 };
+
+test('the bar starts at the bottom centre and a dragged spot round-trips', () => {
+  assert.deepEqual(barBox(null, bar, view), { x: 450, y: 740, width: 300, height: 44 });
+  const box = barBox({ fx: 0.2, fy: 0.1 }, bar, view);
+  const spot = spotOf(box.x, box.y, bar, view);
+  assert.ok(Math.abs(spot.fx - 0.2) < 0.002 && Math.abs(spot.fy - 0.1) < 0.002, JSON.stringify(spot));
+  assert.deepEqual(
+    barBox({ fx: 5, fy: -1 }, bar, view),
+    { x: 888, y: 12, width: 300, height: 44 },
+    'spots are clamped',
+  );
+});
+
+test('pop-ups open away from the nearest edge and line up with the bar by thirds', () => {
+  const bottomLeft = barBox({ fx: 0, fy: 1 }, bar, view);
+  const topRight = barBox({ fx: 1, fy: 0 }, bar, view);
+  assert.equal(dockSide(bottomLeft, view), 'left');
+  assert.equal(dockSide(barBox(null, bar, view), view), 'center');
+  assert.equal(dockSide(topRight, view), 'right');
+  assert.deepEqual(dockStart(bottomLeft, view), { isBelow: false, side: 'left', edge: 732 });
+  assert.deepEqual(dockStart(topRight, view), { isBelow: true, side: 'right', edge: 64 });
+});
+
+test('pop-ups stack nearest first and stay on screen', () => {
+  const box = barBox(null, bar, view);
+  const start = dockStart(box, view);
+  const first = placePop(start, box, view, { width: 400, height: 200 });
+  assert.deepEqual([first.left, first.top], [400, 532]);
+  const second = placePop(first.next, box, view, { width: 200, height: 40 });
+  assert.deepEqual([second.left, second.top], [500, 484]);
+  const wide = placePop(start, box, view, { width: 1300, height: 50 });
+  assert.equal(wide.left, 12);
+  assert.equal(roomAt(start, view), 720);
+  assert.equal(roomAt({ isBelow: true, edge: 790 }, view), 160, 'never less than a usable minimum');
+});
+
+test('the page keeps clear of the bar, and of a phone sheet above it', () => {
+  const box = barBox(null, bar, view);
+  assert.deepEqual(keepClear(box, view), { top: 0, bottom: 68 });
+  const sheet = { x: 12, y: 300, width: 1176, height: 430 };
+  assert.deepEqual(keepClear({ ...box, reach: unionOf(box, sheet) }, view), { top: 0, bottom: 508 });
+  const top = barBox({ fx: 0.5, fy: 0 }, bar, view);
+  assert.deepEqual(keepClear(top, view), { top: 64, bottom: 0 });
+  assert.deepEqual(keepClear(null, view), { top: 0, bottom: 0 });
+});
+
+test('the page gets room to scroll out from under the bar, and only the bar', () => {
+  const box = barBox(null, bar, view);
+  const sheet = { x: 12, y: 300, width: 1176, height: 430 };
+  assert.deepEqual(roomForBar({ ...box, reach: unionOf(box, sheet) }, view), { top: 0, bottom: 68 });
+  assert.deepEqual(roomForBar(barBox({ fx: 0.5, fy: 0 }, bar, view), view), { top: 64, bottom: 0 });
+  assert.deepEqual(roomForBar(null, view), { top: 0, bottom: 0 });
+});
+
+const ana = { key: 'a1', name: 'Ana', role: 'guest', where: 'cloudflare' };
+const nameless = { key: 'b2', role: 'guest', where: 'wifi' };
+const owner = { key: 'owner', role: 'owner', where: 'phone' };
+
+test('people are named and placed in plain words', () => {
+  assert.deepEqual(
+    [ana, nameless, owner].map((person) => [personName(person), placeOf(person)]),
+    [
+      ['Ana', 'On the Cloudflare link'],
+      ['Guest', 'On the wifi link'],
+      ['Owner', 'On their phone'],
+    ],
+  );
+  assert.equal(hereText([ana, owner]), '3 here: you, Ana, Owner');
+});
+
+test('only people this tab has never seen are announced, together in one line', () => {
+  assert.deepEqual(newcomers(new Set(['a1']), [ana, nameless]), [nameless]);
+  assert.equal(joinedText([ana]), 'Ana opened the page');
+  assert.equal(joinedText([ana, nameless]), 'Ana and Guest opened the page');
+  assert.equal(joinedText([ana, nameless, owner]), 'Ana and 2 others opened the page');
+});
+
+const WINDOW = { width: 1280, height: 800 };
+const ROOM = cardRoom({ x: 0, y: 0 }, WINDOW, { top: 0, bottom: 0 });
+const CARD = { width: 320, height: 300 };
+
+test("a card sits on the pin's right, level with it, and grows away from it and down", () => {
+  const box = cardBox({ x: 100, y: 200 }, CARD, ROOM);
+  assert.deepEqual([box.left, box.top, box.side, box.edge], [138, 172, 'right', 'bottom']);
+  const nearRight = cardBox({ x: 1100, y: 200 }, CARD, ROOM);
+  assert.deepEqual([nearRight.left, nearRight.side], [770, 'left']);
+  const low = cardBox({ x: 100, y: 700 }, CARD, ROOM);
+  assert.deepEqual([low.top + low.height, low.edge], [ROOM.bottom, 'top']);
+});
+
+test('dragging the corner grows the card away from its pin, and the near side stays put', () => {
+  const start = cardBox({ x: 100, y: 200 }, CARD, ROOM);
+  const grown = resizedCard(start, { x: 200, y: 150 }, ROOM);
+  assert.deepEqual([grown.left, grown.top, grown.width, grown.height], [138, 172, 520, 450]);
+  const leftSide = cardBox({ x: 1100, y: 200 }, CARD, ROOM);
+  const wider = resizedCard(leftSide, { x: -100, y: 0 }, ROOM);
+  assert.equal(wider.left + wider.width, leftSide.left + leftSide.width);
+  assert.equal(wider.width, 420);
+});
+
+test('dragged past the window, the card stops at its edge; dragged in, at the smallest card', () => {
+  const start = cardBox({ x: 100, y: 200 }, CARD, ROOM);
+  const huge = resizedCard(start, { x: 5000, y: 5000 }, ROOM);
+  assert.equal(huge.left + huge.width, ROOM.right);
+  assert.equal(huge.top + huge.height, ROOM.bottom);
+  const tiny = resizedCard(start, { x: -5000, y: -5000 }, ROOM);
+  assert.deepEqual([tiny.width, tiny.height, tiny.left, tiny.top], [MIN_CARD.width, MIN_CARD.height, 138, 172]);
+  const leftSide = cardBox(
+    { x: 400, y: 200 },
+    { width: 340, height: 300 },
+    cardRoom({ x: 0, y: 0 }, { width: 760, height: 800 }, { top: 0, bottom: 0 }),
+  );
+  const toLeftEdge = resizedCard(
+    leftSide,
+    { x: -5000, y: 0 },
+    cardRoom({ x: 0, y: 0 }, { width: 760, height: 800 }, { top: 0, bottom: 0 }),
+  );
+  assert.equal(toLeftEdge.left, 8);
+});
+
+test("a card the window pushed up grows upward, its bottom on the window's bottom", () => {
+  const start = cardBox({ x: 100, y: 700 }, CARD, ROOM);
+  const taller = resizedCard(start, { x: 0, y: -200 }, ROOM);
+  assert.deepEqual([taller.top + taller.height, taller.height], [ROOM.bottom, 500]);
+  const tallest = resizedCard(start, { x: 0, y: -5000 }, ROOM);
+  assert.equal(tallest.top, ROOM.top);
+  const shrunk = resizedCard(start, { x: 0, y: 5000 }, ROOM);
+  assert.equal(shrunk.top + shrunk.height, ROOM.bottom);
+  assert.ok(shrunk.top <= start.natural, 'it never leaves the bottom to float above it');
+});
+
+test('letting go does not move the card: placing the new size puts it where the drag left it', () => {
+  const pins = [
+    { x: 100, y: 200 },
+    { x: 1100, y: 200 },
+    { x: 100, y: 700 },
+    { x: 1100, y: 760 },
+  ];
+  for (const pin of pins) {
+    const start = cardBox(pin, CARD, ROOM);
+    for (const move of [
+      { x: 150, y: 120 },
+      { x: -60, y: -80 },
+      { x: 4000, y: -4000 },
+      { x: -4000, y: 4000 },
+    ]) {
+      const dragged = resizedCard(start, move, ROOM);
+      const placed = cardBox(pin, { width: dragged.width, height: dragged.height }, ROOM, start.side);
+      assert.deepEqual([placed.left, placed.top], [dragged.left, dragged.top], JSON.stringify({ pin, move }));
+    }
+  }
+});
+
+test('a remembered size shrinks to fit a smaller window, on the roomier side of the pin', () => {
+  const small = cardRoom({ x: 0, y: 0 }, { width: 760, height: 500 }, { top: 0, bottom: 60 });
+  assert.deepEqual(fitCard({ width: 900, height: 900 }, small, { x: 300, y: 100 }), { width: 410, height: 424 });
+  assert.deepEqual(fitCard({ width: 100, height: 100 }, small, { x: 300, y: 100 }), MIN_CARD);
+  const fitted = fitCard({ width: 900, height: 300 }, small, { x: 300, y: 100 });
+  const box = cardBox({ x: 300, y: 100 }, fitted, small);
+  assert.ok(box.left >= small.left && box.left + box.width <= small.right, JSON.stringify(box));
+});

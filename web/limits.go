@@ -1,0 +1,60 @@
+package web
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"sync"
+)
+
+// AnchorLimits is how many runes each text field of a comment's anchor may hold.
+type AnchorLimits struct {
+	Quote    int `json:"quote"`
+	Prefix   int `json:"prefix"`
+	Suffix   int `json:"suffix"`
+	Selector int `json:"selector"`
+	Text     int `json:"text"`
+	Frame    int `json:"frame"`
+}
+
+// PageLimits are the default limits for one shared page and for each guest on it.
+type PageLimits struct {
+	CommentsPerMinute int `json:"commentsPerMinute"`
+	CommentsPerPage   int `json:"commentsPerPage"`
+	TabsPerPage       int `json:"tabsPerPage"`
+
+	CommentsPerGuestPerMinute int `json:"commentsPerGuestPerMinute"`
+	CommentsPerGuest          int `json:"commentsPerGuest"`
+	TabsPerGuest              int `json:"tabsPerGuest"`
+}
+
+// SharedLimits are the limits shared with the Worker and overlay through overlay/limits.js.
+type SharedLimits struct {
+	GuestNameRunes int          `json:"guestNameRunes"`
+	CommentRunes   int          `json:"commentRunes"`
+	Anchor         AnchorLimits `json:"anchor"`
+	Page           PageLimits   `json:"page"`
+}
+
+// Limits is SharedLimits, read once from the embedded limits.js.
+var Limits = sync.OnceValue(func() SharedLimits {
+	var limits SharedLimits
+	readData("overlay/limits.js", &limits)
+	return limits
+})
+
+func readData(name string, out any) {
+	data, err := Overlay.ReadFile(name)
+	if err != nil {
+		panic(fmt.Sprintf("web: %s: %v", name, err))
+	}
+	_, value, found := bytes.Cut(data, []byte("\nexport default "))
+	value = bytes.TrimSuffix(bytes.TrimSpace(value), []byte(";"))
+	if !found {
+		panic(fmt.Sprintf("web: %s doesn't say `export default`", name))
+	}
+	err = json.Unmarshal(value, out)
+	if err != nil {
+		panic(fmt.Sprintf("web: %s: %v", name, err))
+	}
+}

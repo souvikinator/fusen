@@ -1,0 +1,148 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+
+	"github.com/souvikinator/fusen/internal/plain"
+	"github.com/souvikinator/fusen/internal/store"
+	"github.com/souvikinator/fusen/web"
+)
+
+const (
+	maxBodyBytes    = 2 << 20
+	maxCommentRunes = 20_000
+)
+
+const (
+	pageKey         = "page"
+	commentKey      = "comment"
+	versionKey      = "version"
+	fusenVersionKey = "version"
+)
+
+type httpError struct {
+	status  int
+	message string
+}
+
+func (e *httpError) Error() string { return e.message }
+
+func errorf(status int, format string, args ...any) error {
+	return &httpError{status: status, message: fmt.Sprintf(format, args...)}
+}
+
+func badGateway(err error) error { return errorf(http.StatusBadGateway, "%v", err) }
+
+func statusOf(err error) int {
+	var withStatus *httpError
+	switch {
+	case errors.As(err, &withStatus):
+		return withStatus.status
+	case errors.Is(err, store.ErrNoPage), errors.Is(err, store.ErrNoComment), errors.Is(err, store.ErrNoShare):
+		return http.StatusNotFound
+	case errors.Is(err, store.ErrBadParent):
+		return http.StatusBadRequest
+	case errors.Is(err, store.ErrNotYours), errors.Is(err, store.ErrNotAsker):
+		return http.StatusForbidden
+	case errors.Is(err, store.ErrWithdrawn), errors.Is(err, store.ErrNoVersion),
+		errors.Is(err, store.ErrOnline), errors.Is(err, store.ErrCommentExists):
+		return http.StatusConflict
+	case errors.Is(err, store.ErrShareClosed):
+		return http.StatusGone
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+func isUnexpected(err error) bool { return statusOf(err) == http.StatusInternalServerError }
+
+func fail(log *slog.Logger, w http.ResponseWriter, r *http.Request, err error) {
+	status := statusOf(err)
+	message := err.Error()
+	if isUnexpected(err) {
+		log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+		message = "internal error; see the fusen log"
+	}
+	writeError(w, status, message)
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	data, err := json.Marshal(body)
+	if err != nil {
+		status = http.StatusInternalServerError
+		data = []byte(`{"error":"could not encode the response"}`)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_, _ = w.Write(data)
+}
+
+func writeHTML(w http.ResponseWriter, status int, html []byte) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_, _ = w.Write(html)
+}
+
+func smallPage(style, body string) []byte {
+	return []byte(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
+		`<title>fusen</title><link rel="icon" href="/favicon.svg"><style>` + web.Palette() +
+		`body{font:16px/1.5 system-ui;background:var(--card);color:var(--ink)}` + style + `</style>` + body)
+}
+
+func writeShell(w http.ResponseWriter, status int, body []byte, policy string) {
+	w.Header().Set("Content-Security-Policy", policy)
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	writeHTML(w, status, body)
+}
+
+type apiFunc func(r *http.Request) (any, error)
+
+func api(log *slog.Logger, fn apiFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		result, err := fn(r)
+		if err != nil {
+			fail(log, w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+	}
+}
+
+func decode(r *http.Request, v any) error {
+	body := http.MaxBytesReader(nil, r.Body, maxBodyBytes)
+	err := json.NewDecoder(body).Decode(v)
+	var tooBig *http.MaxBytesError
+	switch {
+	case err == nil, errors.Is(err, io.EOF):
+		return nil
+	case errors.As(err, &tooBig):
+		return errorf(http.StatusRequestEntityTooLarge, "body too large")
+	default:
+		return errorf(http.StatusBadRequest, "invalid json")
+	}
+}
+
+func commentText(body string) (string, error) {
+	text := strings.TrimFunc(body, plain.IsSpace)
+	switch {
+	case text == "":
+		return "", errorf(http.StatusBadRequest, "body is required")
+	case len([]rune(text)) > maxCommentRunes:
+		return "", errorf(http.StatusRequestEntityTooLarge, "comment is too long")
+	default:
+		return text, nil
+	}
+}

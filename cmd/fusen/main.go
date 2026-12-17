@@ -1,0 +1,105 @@
+// Command fusen puts a comment layer on agent-made HTML and sends comments back to the agent.
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime/debug"
+
+	"github.com/souvikinator/fusen/internal/cli"
+	"github.com/souvikinator/fusen/internal/login"
+	"github.com/souvikinator/fusen/internal/proc"
+)
+
+var (
+	version          = ""
+	site             = ""
+	cloudflareClient = ""
+	githubClient     = ""
+	releaseKey       = ""
+)
+
+func main() {
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = "."
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		executable = os.Args[0]
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = ""
+	}
+	env := cli.Env{
+		Stdin:            os.Stdin,
+		StdinIsTerminal:  isTerminal(os.Stdin),
+		Stdout:           os.Stdout,
+		StdoutIsTerminal: isTerminal(os.Stdout),
+		Stderr:           os.Stderr,
+		StderrIsTerminal: isTerminal(os.Stderr),
+		Getenv:           os.Getenv,
+		Cwd:              cwd,
+		Home:             home,
+		Executable:       executable,
+		Version:          currentVersion(),
+		Detach:           detach(executable),
+		Site:             site,
+		Clients:          map[string]string{login.Cloudflare.Name: cloudflareClient, login.GitHub.Name: githubClient},
+		ReleaseKey:       releaseKey,
+	}
+	os.Exit(cli.Run(context.Background(), os.Args[1:], env))
+}
+
+func detach(executable string) func(dir, logFile string, args ...string) error {
+	return func(dir, logFile string, args ...string) error {
+		cmd := exec.CommandContext(context.Background(), executable, args...)
+		cmd.Dir = dir
+		err := proc.Start(cmd, logFile)
+		if err != nil {
+			return fmt.Errorf("start fusen %v: %w", args, err)
+		}
+		err = cmd.Process.Release()
+		if err != nil {
+			return fmt.Errorf("start fusen %v: %w", args, err)
+		}
+		return nil
+	}
+}
+
+func isTerminal(f *os.File) bool {
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+func currentVersion() string {
+	if version != "" {
+		return version
+	}
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "dev"
+	}
+	revision, modified := "", false
+	for _, setting := range info.Settings {
+		switch setting.Key {
+		case "vcs.revision":
+			revision = setting.Value
+		case "vcs.modified":
+			modified = setting.Value == "true"
+		}
+	}
+	if revision == "" {
+		return "dev"
+	}
+	if len(revision) > 12 {
+		revision = revision[:12]
+	}
+	if modified {
+		revision += "-dirty"
+	}
+	return "dev-" + revision
+}

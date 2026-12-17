@@ -1,0 +1,24 @@
+[[agents]]
+name = 'Claude Code'
+runs_on = 'Your Claude plan, or an API key'
+install = 'claude'
+
+[[agents]]
+name = 'Codex'
+runs_on = 'Your ChatGPT plan, or an API key'
+install = 'codex'
+
+[[agents]]
+name = 'OpenCode'
+runs_on = 'Any provider you have set up'
+install = 'opencode'
+
+[[agents]]
+name = 'Pi'
+runs_on = 'Any provider you have set up'
+install = 'pi'
+
+[[agents]]
+name = 'omp'
+runs_on = 'Any provider you have set up'
+install = 'omp'

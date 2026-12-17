@@ -1,0 +1,7 @@
+{{- /* A dark twin, img/<name>-dark.png, is used when it exists. Screenshots of other sites have none. */ -}}
+<picture>
+  {{- if os.FileExists (printf "static/img/%s-dark.png" .name) }}
+  <source srcset="{{ printf "img/%s-dark.png" .name | relURL }}" media="(prefers-color-scheme: dark)">
+  {{- end }}
+  <img src="{{ printf "img/%s.png" .name | relURL }}" alt="{{ .alt }}" loading="lazy">
+</picture>

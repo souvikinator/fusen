@@ -1,0 +1,161 @@
+[
+  {
+    "name": "no parent makes a new thread",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "g2",
+        "replies": [
+          { "id": "c_2", "author": "guest" },
+          { "id": "c_3", "author": "user", "private": true }
+        ]
+      },
+      { "id": "c_4", "author": "user", "private": true, "replies": [{ "id": "c_5", "author": "guest" }] }
+    ],
+    "parent": "",
+    "expect": { "allowed": true }
+  },
+  {
+    "name": "a guest may reply to a first message",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "g2",
+        "replies": [
+          { "id": "c_2", "author": "guest" },
+          { "id": "c_3", "author": "user", "private": true }
+        ]
+      },
+      { "id": "c_4", "author": "user", "private": true, "replies": [{ "id": "c_5", "author": "guest" }] }
+    ],
+    "parent": "c_1",
+    "expect": { "allowed": true }
+  },
+  {
+    "name": "a guest may reply to a reply",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "g2",
+        "replies": [
+          { "id": "c_2", "author": "guest" },
+          { "id": "c_3", "author": "user", "private": true }
+        ]
+      },
+      { "id": "c_4", "author": "user", "private": true, "replies": [{ "id": "c_5", "author": "guest" }] }
+    ],
+    "parent": "c_2",
+    "expect": { "allowed": true }
+  },
+  {
+    "name": "a comment that does not exist is not found",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "g2",
+        "replies": [
+          { "id": "c_2", "author": "guest" },
+          { "id": "c_3", "author": "user", "private": true }
+        ]
+      },
+      { "id": "c_4", "author": "user", "private": true, "replies": [{ "id": "c_5", "author": "guest" }] }
+    ],
+    "parent": "c_9",
+    "expect": { "status": 404 }
+  },
+  {
+    "name": "a private reply is not found",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "g2",
+        "replies": [
+          { "id": "c_2", "author": "guest" },
+          { "id": "c_3", "author": "user", "private": true }
+        ]
+      },
+      { "id": "c_4", "author": "user", "private": true, "replies": [{ "id": "c_5", "author": "guest" }] }
+    ],
+    "parent": "c_3",
+    "expect": { "status": 404 }
+  },
+  {
+    "name": "a private thread is not found",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "g2",
+        "replies": [
+          { "id": "c_2", "author": "guest" },
+          { "id": "c_3", "author": "user", "private": true }
+        ]
+      },
+      { "id": "c_4", "author": "user", "private": true, "replies": [{ "id": "c_5", "author": "guest" }] }
+    ],
+    "parent": "c_4",
+    "expect": { "status": 404 }
+  },
+  {
+    "name": "a reply in a private thread is not found",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "g2",
+        "replies": [
+          { "id": "c_2", "author": "guest" },
+          { "id": "c_3", "author": "user", "private": true }
+        ]
+      },
+      { "id": "c_4", "author": "user", "private": true, "replies": [{ "id": "c_5", "author": "guest" }] }
+    ],
+    "parent": "c_5",
+    "expect": { "status": 404 }
+  },
+  {
+    "name": "a resolved thread takes replies",
+    "threads": [{ "id": "c_1", "author": "guest", "guestId": "g2", "status": "resolved", "replies": [] }],
+    "parent": "c_1",
+    "expect": { "allowed": true }
+  },
+  {
+    "name": "a deleted first message with public replies takes replies",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "g2",
+        "withdrawn": true,
+        "replies": [{ "id": "c_2", "author": "guest" }]
+      }
+    ],
+    "parent": "c_1",
+    "expect": { "allowed": true }
+  },
+  {
+    "name": "a deleted first message with nothing under it is not found",
+    "threads": [{ "id": "c_1", "author": "guest", "guestId": "g2", "withdrawn": true, "replies": [] }],
+    "parent": "c_1",
+    "expect": { "status": 404 }
+  },
+  {
+    "name": "a deleted first message with only private replies is not found",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "g2",
+        "withdrawn": true,
+        "replies": [{ "id": "c_2", "author": "user", "private": true }]
+      }
+    ],
+    "parent": "c_1",
+    "expect": { "status": 404 }
+  }
+]

@@ -1,0 +1,39 @@
+[
+  {
+    "name": "a guest over their own limit is refused while others still write",
+    "perMinute": 10,
+    "perGuestPerMinute": 2,
+    "calls": ["ana", "ana", "ana", "ben", "ana", "ben", "ben"],
+    "expect": [true, true, false, true, false, true, false]
+  },
+  {
+    "name": "a refused write does not use up the page's minute",
+    "perMinute": 3,
+    "perGuestPerMinute": 1,
+    "calls": ["ana", "ana", "ana", "ana", "ben", "cy", "dee"],
+    "expect": [true, false, false, false, true, true, false]
+  },
+  {
+    "name": "a full page refuses a guest with room, and that does not use up their own minute",
+    "perMinute": 2,
+    "perGuestPerMinute": 2,
+    "calls": ["ana", "ben", "cy", "cy", "cy", "cy", "cy"],
+    "seconds": [0, 0, 10, 20, 60, 61, 62],
+    "expect": [true, true, false, false, true, true, false]
+  },
+  {
+    "name": "a guest's minute starts at their own first write",
+    "perMinute": 10,
+    "perGuestPerMinute": 1,
+    "calls": ["ana", "ben", "ana", "ana", "ben", "ben"],
+    "seconds": [0, 40, 50, 61, 70, 101],
+    "expect": [true, true, false, true, false, true]
+  },
+  {
+    "name": "a guest's limit of none lets nothing through",
+    "perMinute": 10,
+    "perGuestPerMinute": 0,
+    "calls": ["ana"],
+    "expect": [false]
+  }
+]

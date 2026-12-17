@@ -1,0 +1,154 @@
+// Package store keeps pages and their comment threads, persisted to one JSON file.
+package store
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"time"
+)
+
+// PageStatus says whether a page is still being reviewed.
+type PageStatus string
+
+// Page statuses.
+const (
+	PageReview PageStatus = "review"
+	PageDone   PageStatus = "done"
+)
+
+// CommentStatus is where a comment stands.
+type CommentStatus string
+
+// Comment statuses.
+const (
+	CommentPosted    CommentStatus = "posted"
+	CommentSent      CommentStatus = "sent"
+	CommentDelivered CommentStatus = "delivered"
+	CommentResolved  CommentStatus = "resolved"
+
+	commentDraft CommentStatus = "draft"
+)
+
+// Author is who wrote a comment.
+type Author string
+
+// Authors. What a guest writes is untrusted.
+const (
+	AuthorUser  Author = "user"
+	AuthorAgent Author = "agent"
+	AuthorGuest Author = "guest"
+)
+
+const timeLayout = "2006-01-02T15:04:05.000Z07:00"
+
+// Time is a UTC timestamp that reads and writes like JavaScript's toISOString().
+type Time struct{ time.Time }
+
+// Now is the current time, at millisecond precision like the JSON it becomes.
+func Now() Time { return Time{time.Now().UTC().Truncate(time.Millisecond)} }
+
+// MarshalJSON writes the timestamp in toISOString() form.
+func (t Time) MarshalJSON() ([]byte, error) {
+	return []byte(`"` + t.UTC().Format(timeLayout) + `"`), nil
+}
+
+// UnmarshalJSON reads any RFC 3339 timestamp.
+func (t *Time) UnmarshalJSON(data []byte) error {
+	var text string
+	err := json.Unmarshal(data, &text)
+	if err != nil {
+		return fmt.Errorf("timestamp: %w", err)
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, text)
+	if err != nil {
+		return fmt.Errorf("timestamp: %w", err)
+	}
+	t.Time = parsed.UTC()
+	return nil
+}
+
+// Optional is a string that is JSON null when empty.
+type Optional string
+
+// MarshalJSON writes null for the empty string.
+func (o Optional) MarshalJSON() ([]byte, error) {
+	if o == "" {
+		return []byte("null"), nil
+	}
+	raw, err := json.Marshal(string(o))
+	if err != nil {
+		return nil, fmt.Errorf("optional string: %w", err)
+	}
+	return raw, nil
+}
+
+// UnmarshalJSON reads a string or null.
+func (o *Optional) UnmarshalJSON(data []byte) error {
+	if bytes.Equal(data, []byte("null")) {
+		*o = ""
+		return nil
+	}
+	var text string
+	err := json.Unmarshal(data, &text)
+	if err != nil {
+		return fmt.Errorf("optional string: %w", err)
+	}
+	*o = Optional(text)
+	return nil
+}
+
+// Page is one HTML file under review.
+type Page struct {
+	ID         string     `json:"id"`
+	File       string     `json:"file"`
+	Cwd        string     `json:"cwd"`
+	Session    Optional   `json:"session"`
+	Agent      Optional   `json:"agent"`
+	Title      string     `json:"title"`
+	Status     PageStatus `json:"status"`
+	CreatedAt  Time       `json:"createdAt"`
+	UpdatedAt  Time       `json:"updatedAt"`
+	ContentKey string     `json:"contentKey,omitempty"`
+}
+
+// Anchor is where on the page a comment points, in the overlay's shape.
+type Anchor = json.RawMessage
+
+// Comment is a thread's opening comment or one of its replies.
+type Comment struct {
+	ID          string        `json:"id"`
+	PageID      string        `json:"pageId"`
+	ParentID    Optional      `json:"parentId"`
+	Author      Author        `json:"author"`
+	Body        string        `json:"body"`
+	Anchor      Anchor        `json:"anchor"`
+	Status      CommentStatus `json:"status"`
+	Private     bool          `json:"private,omitempty"`
+	AskID       string        `json:"askId,omitempty"`
+	GuestName   string        `json:"guestName,omitempty"`
+	GuestID     string        `json:"guestId,omitempty"`
+	Withdrawn   bool          `json:"withdrawn,omitempty"`
+	HandoffID   string        `json:"handoffId,omitempty"`
+	HandedAt    *Time         `json:"handedAt,omitempty"`
+	CreatedAt   Time          `json:"createdAt"`
+	SentAt      *Time         `json:"sentAt,omitempty"`
+	DeliveredAt *Time         `json:"deliveredAt,omitempty"`
+	ResolvedAt  *Time         `json:"resolvedAt,omitempty"`
+}
+
+// IsReply reports whether the comment answers another one.
+func (c *Comment) IsReply() bool { return c.ParentID != "" }
+
+// IsAsk reports whether the comment went to the agent.
+func (c *Comment) IsAsk() bool { return c.SentAt != nil }
+
+// Thread is a top-level comment with its replies, oldest first.
+type Thread struct {
+	Comment
+
+	Replies []Comment `json:"replies"`
+}
+
+// Messages is the thread's first comment followed by its replies.
+func (t *Thread) Messages() []Comment { return append([]Comment{t.Comment}, t.Replies...) }

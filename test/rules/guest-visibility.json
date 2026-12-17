@@ -1,0 +1,192 @@
+[
+  {
+    "name": "a plain thread shows with its replies",
+    "viewer": "g1",
+    "threads": [{ "id": "c_1", "author": "guest", "guestId": "g2", "replies": [{ "id": "c_2", "author": "user" }] }],
+    "expect": [
+      {
+        "id": "c_1",
+        "mine": false,
+        "status": "posted",
+        "replies": [{ "id": "c_2", "mine": false, "status": "posted" }]
+      }
+    ]
+  },
+  {
+    "name": "a thread whose first message is private is hidden with everything under it",
+    "viewer": "g1",
+    "threads": [
+      { "id": "c_1", "author": "user", "private": true, "replies": [{ "id": "c_2", "author": "user" }] },
+      { "id": "c_3", "author": "user", "replies": [] }
+    ],
+    "expect": [{ "id": "c_3", "mine": false, "status": "posted", "replies": [] }]
+  },
+  {
+    "name": "a private reply is hidden, the others stay",
+    "viewer": "g1",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "g2",
+        "replies": [
+          { "id": "c_2", "author": "user", "private": true },
+          { "id": "c_3", "author": "guest" }
+        ]
+      }
+    ],
+    "expect": [
+      {
+        "id": "c_1",
+        "mine": false,
+        "status": "posted",
+        "replies": [{ "id": "c_3", "mine": false, "status": "posted" }]
+      }
+    ]
+  },
+  {
+    "name": "a private question is hidden",
+    "viewer": "g1",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "g2",
+        "replies": [
+          { "id": "c_2", "author": "user", "private": true, "status": "sent", "sentAt": "2026-12-03T10:00:00.000Z" }
+        ]
+      }
+    ],
+    "expect": [{ "id": "c_1", "mine": false, "status": "posted", "replies": [] }]
+  },
+  {
+    "name": "a question that is not private shows as a plain comment, without the agent's details",
+    "viewer": "g1",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "user",
+        "status": "sent",
+        "sentAt": "2026-12-03T10:00:00.000Z",
+        "replies": [
+          {
+            "id": "c_2",
+            "author": "agent",
+            "status": "delivered",
+            "askId": "c_1",
+            "deliveredAt": "2026-12-03T10:00:00.000Z"
+          }
+        ]
+      }
+    ],
+    "expect": [
+      {
+        "id": "c_1",
+        "mine": false,
+        "status": "posted",
+        "replies": [{ "id": "c_2", "mine": false, "status": "posted" }]
+      }
+    ]
+  },
+  {
+    "name": "own comments are marked mine",
+    "viewer": "g1",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "g1",
+        "replies": [
+          { "id": "c_2", "author": "guest", "guestId": "g1" },
+          { "id": "c_3", "author": "guest", "guestId": "g2" }
+        ]
+      }
+    ],
+    "expect": [
+      {
+        "id": "c_1",
+        "mine": true,
+        "status": "posted",
+        "replies": [
+          { "id": "c_2", "mine": true, "status": "posted" },
+          { "id": "c_3", "mine": false, "status": "posted" }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "nothing is mine without a guest id",
+    "viewer": "",
+    "threads": [{ "id": "c_1", "author": "user", "replies": [{ "id": "c_2", "author": "guest", "guestId": "g1" }] }],
+    "expect": [
+      {
+        "id": "c_1",
+        "mine": false,
+        "status": "posted",
+        "replies": [{ "id": "c_2", "mine": false, "status": "posted" }]
+      }
+    ]
+  },
+  {
+    "name": "a resolved thread stays resolved",
+    "viewer": "g1",
+    "threads": [{ "id": "c_1", "author": "guest", "guestId": "g2", "status": "resolved", "replies": [] }],
+    "expect": [{ "id": "c_1", "mine": false, "status": "resolved", "replies": [] }]
+  },
+  {
+    "name": "a deleted first message with public replies stays as a place for them",
+    "viewer": "g1",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "g2",
+        "withdrawn": true,
+        "replies": [{ "id": "c_2", "author": "guest", "guestId": "g1" }]
+      }
+    ],
+    "expect": [
+      { "id": "c_1", "mine": false, "status": "posted", "replies": [{ "id": "c_2", "mine": true, "status": "posted" }] }
+    ]
+  },
+  {
+    "name": "a deleted first message with nothing under it is hidden",
+    "viewer": "g1",
+    "threads": [{ "id": "c_1", "author": "guest", "guestId": "g2", "withdrawn": true, "replies": [] }],
+    "expect": []
+  },
+  {
+    "name": "a deleted first message with only private replies under it is hidden too",
+    "viewer": "g1",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "g2",
+        "withdrawn": true,
+        "replies": [{ "id": "c_2", "author": "user", "private": true }]
+      }
+    ],
+    "expect": []
+  },
+  {
+    "name": "a deleted reply stays as a place",
+    "viewer": "g1",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "g2",
+        "replies": [{ "id": "c_2", "author": "guest", "guestId": "g2", "withdrawn": true }]
+      }
+    ],
+    "expect": [
+      {
+        "id": "c_1",
+        "mine": false,
+        "status": "posted",
+        "replies": [{ "id": "c_2", "mine": false, "status": "posted" }]
+      }
+    ]
+  }
+]

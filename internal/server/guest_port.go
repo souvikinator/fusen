@@ -1,0 +1,160 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+)
+
+const (
+	recheck   = 30 * time.Second
+	retryOpen = time.Second
+)
+
+type guestListener struct {
+	port     int
+	log      *slog.Logger
+	handler  http.Handler
+	isWanted func(ip net.IP) bool
+	address  func() (net.IP, error)
+	listen   func(ctx context.Context, address string) (net.Listener, error)
+	kick     chan struct{}
+	retry    time.Duration
+
+	mu      sync.Mutex
+	srv     *http.Server
+	current string
+	done    chan struct{}
+	closed  bool
+}
+
+func newGuestListener(port int, log *slog.Logger, handler http.Handler, isWanted func(ip net.IP) bool) *guestListener {
+	return &guestListener{
+		port:     port,
+		log:      log,
+		handler:  handler,
+		isWanted: isWanted,
+		address:  LANAddress,
+		listen: func(ctx context.Context, address string) (net.Listener, error) {
+			return (&net.ListenConfig{}).Listen(ctx, "tcp", address)
+		},
+		kick:  make(chan struct{}, 1),
+		retry: retryOpen,
+	}
+}
+
+func (g *guestListener) changed() {
+	select {
+	case g.kick <- struct{}{}:
+	default:
+	}
+}
+
+func (g *guestListener) run(ctx context.Context) {
+	defer g.close(ctx)
+	failed := time.Duration(0)
+	for ctx.Err() == nil {
+		next := recheck
+		_, err := g.reconcile(ctx)
+		if err != nil {
+			g.log.Warn("guest port", "err", err)
+			failed = min(max(2*failed, g.retry), recheck)
+			next = failed
+		} else {
+			failed = 0
+		}
+		g.wait(ctx, next)
+	}
+}
+
+func (g *guestListener) wait(ctx context.Context, d time.Duration) {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-g.kick:
+	case <-timer.C:
+	}
+}
+
+func (g *guestListener) reconcile(ctx context.Context) (string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed || !g.isWanted(nil) {
+		g.stopLocked(ctx)
+		return "", nil
+	}
+	ip, err := g.address()
+	if err != nil {
+		g.stopLocked(ctx)
+		return "", err
+	}
+	if !g.isWanted(ip) {
+		g.stopLocked(ctx)
+		return "", nil
+	}
+	want := net.JoinHostPort(ip.String(), strconv.Itoa(g.port))
+	if g.current == want && g.running() {
+		return "http://" + want, nil
+	}
+	g.stopLocked(ctx)
+	listener, err := g.listen(ctx, want)
+	if err != nil {
+		return "", fmt.Errorf("open the guest port %s: %w", want, err)
+	}
+	srv, done := newHTTPServer(g.log, g.handler), make(chan struct{})
+	go func() {
+		err := srv.Serve(listener)
+		close(done)
+		if !errors.Is(err, http.ErrServerClosed) {
+			g.log.Warn("guest port stopped", "err", err)
+			g.changed()
+		}
+	}()
+	g.srv, g.current, g.done = srv, want, done
+	g.log.Info("guest port open", "address", "http://"+want)
+	return "http://" + want, nil
+}
+
+func (g *guestListener) base(ctx context.Context) (string, error) {
+	base, err := g.reconcile(ctx)
+	if err != nil {
+		return "", err
+	}
+	if base == "" {
+		return "", ErrNoWifi
+	}
+	return base, nil
+}
+
+func (g *guestListener) running() bool {
+	select {
+	case <-g.done:
+		return false
+	default:
+		return true
+	}
+}
+
+func (g *guestListener) close(ctx context.Context) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.closed = true
+	g.stopLocked(ctx)
+}
+
+func (g *guestListener) stopLocked(ctx context.Context) {
+	if g.srv == nil {
+		return
+	}
+	shutdown(ctx, g.srv)
+	<-g.done
+	g.log.Info("guest port closed", "address", "http://"+g.current)
+	g.srv, g.current = nil, ""
+}

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{{heading}} · fusen</title>
+    <link rel="icon" href="/favicon.svg" />
+    <style>
+      {{palette}}
+      :root { --stage: color-mix(in srgb, var(--wash) 50%, var(--card)); --grid: color-mix(in srgb, var(--line) 70%, transparent); --lift: 0 1px 2px rgb(17 19 24 / 5%), 0 18px 50px rgb(17 19 24 / 12%); }
+      @media (prefers-color-scheme: dark) { :root { --stage: color-mix(in srgb, var(--card) 80%, #000); --lift: 0 1px 2px rgb(0 0 0 / 40%), 0 18px 50px rgb(0 0 0 / 55%); } }
+      * { box-sizing: border-box; }
+      body { position: relative; display: flex; flex-direction: column; min-height: 100vh; margin: 0; overflow-x: hidden; background: var(--stage); color: var(--ink); font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+      svg.mark path { fill: var(--red); }
+      .grid, .big { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+      .grid { background: linear-gradient(var(--grid) 1px, transparent 1px) center -1px / 32px 32px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) center -1px / 32px 32px; mask-image: radial-gradient(60% 70% at 50% 35%, #000 30%, transparent 100%); }
+      .big { mask-image: radial-gradient(42% 52% at 50% 40%, transparent 62%, #000 100%), linear-gradient(#000 55%, transparent 95%); mask-composite: intersect; }
+      .big path { fill: var(--red); opacity: .07; }
+      header { position: relative; padding: 22px 28px; }
+      .brand { display: inline-flex; align-items: center; gap: 7px; font-size: 19px; font-weight: 650; letter-spacing: -.03em; }
+      .brand svg { width: 19px; height: 19px; }
+      main { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; padding: 9vh 22px 48px; text-align: center; }
+      .sheet { position: relative; width: min(560px, 100%); height: 300px; padding: 34px 36px; overflow: hidden; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--lift); }
+      .lines i { display: block; height: 10px; margin-bottom: 14px; border-radius: 5px; background: var(--wash); }
+      .lines i:first-child { width: 46%; height: 16px; margin-bottom: 24px; background: color-mix(in srgb, var(--line) 80%, var(--wash)); }
+      .lines i:nth-child(2) { width: 92%; } .lines i:nth-child(3) { width: 84%; } .lines i:nth-child(4) { width: 88%; } .lines i:nth-child(5) { width: 52%; }
+      .lines i:nth-child(6) { width: 90%; margin-top: 26px; } .lines i:nth-child(7) { width: 76%; } .lines i:nth-child(8) { width: 83%; } .lines i:nth-child(9) { width: 40%; }
+      .pin { position: absolute; left: 33%; top: 116px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 14px 14px 14px 3px; background: var(--red); color: #fff; font: 600 12px/1 ui-monospace, "SF Mono", Menlo, monospace; box-shadow: 0 0 0 2px var(--card), 0 3px 10px rgb(0 0 0 / 28%); }
+      .note { position: absolute; left: calc(33% + 40px); top: 96px; width: min(300px, calc(67% - 56px)); padding: 14px 16px 15px; background: var(--card); border: 1px solid var(--line); border-radius: 13px; box-shadow: var(--lift); }
+      .who { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
+      .who svg { width: 14px; height: 14px; }
+      h1 { margin: 8px 0 4px; font-size: 21px; line-height: 1.2; letter-spacing: -.025em; text-wrap: balance; }
+      .note p { margin: 0; color: var(--muted); font-size: 14px; }
+      .about { max-width: 31em; margin: 30px 0 18px; color: var(--muted); text-wrap: balance; }
+      .about b { color: var(--ink); font-weight: 600; }
+      .go { display: inline-flex; align-items: center; height: 38px; padding: 0 16px; border-radius: 9px; background: var(--ink); color: var(--card); font-size: 14.5px; font-weight: 600; text-decoration: none; }
+      .go:hover { opacity: .88; }
+      .go:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; }
+      @media (max-width: 560px) {
+        header { padding: 18px 20px; }
+        main { padding-top: 7vh; }
+        .sheet { height: 290px; padding: 26px 22px; }
+        .pin { left: 22px; top: 92px; }
+        .note { left: 22px; right: 22px; top: 130px; width: auto; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="grid"></div>
+    <svg class="big" viewBox="0 0 1280 736" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+      <path transform="translate(-150 -110) scale(38)" d="M2 2H22A20 20 0 0 1 2 22V16A8 8 0 0 0 10 8H2Z" />
+    </svg>
+    <header>
+      <span class="brand"
+        ><svg class="mark" viewBox="-0.4 -1 24 24" aria-hidden="true">
+          <path d="M2 2H22A20 20 0 0 1 2 22V16A8 8 0 0 0 10 8H2Z" /></svg
+        >fusen</span
+      >
+    </header>
+    <main>
+      <div class="sheet">
+        <div class="lines" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <span class="pin" aria-hidden="true">1</span>
+        <div class="note">
+          <div class="who">
+            <svg class="mark" viewBox="-0.4 -1 24 24" aria-hidden="true">
+              <path d="M2 2H22A20 20 0 0 1 2 22V16A8 8 0 0 0 10 8H2Z" /></svg
+            >fusen
+          </div>
+          <h1>{{heading}}</h1>
+          <p>{{line}}</p>
+        </div>
+      </div>
+      <!--site-->
+      <p class="about">
+        <b>fusen</b> lets you and your team comment on the pages your coding agent writes. The agent makes the fixes.
+      </p>
+      <a class="go" href="{{site}}">See how fusen works</a>
+      <!--/site-->
+    </main>
+  </body>
+</html>

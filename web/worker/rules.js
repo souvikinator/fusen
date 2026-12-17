@@ -1,0 +1,504 @@
+import limits from '../overlay/limits.js';
+import { deletionOf } from '../overlay/state.js';
+
+export const LIMITS = {
+  requestBytes: 2 * 1024 * 1024,
+  ownerRequestBytes: 32 * 1024 * 1024,
+};
+
+export const PAGE_LIMITS = limits.page;
+
+export function pageLimits(sent) {
+  const given = Object.keys(PAGE_LIMITS).map((name) => [name, sent?.[name]]);
+  return Object.fromEntries(given.filter(([, value]) => Number.isSafeInteger(value) && value > 0));
+}
+
+export class HttpError extends Error {
+  constructor(status, message, options) {
+    super(message, options);
+    this.name = 'HttpError';
+    this.status = status;
+  }
+}
+
+const runes = (text) => [...text].length;
+
+export async function readJson(request, limit = LIMITS.requestBytes) {
+  const text = await readText(request, limit);
+  let body;
+  try {
+    body = JSON.parse(text);
+  } catch (error) {
+    throw new HttpError(400, 'invalid json', { cause: error });
+  }
+  if (typeof body !== 'object' || body === null) {
+    throw new HttpError(400, 'invalid json');
+  }
+  return body;
+}
+
+async function readText(request, limit) {
+  if (request.body === null) {
+    return '';
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request.body) {
+    size += chunk.byteLength;
+    if (size > limit) {
+      throw new HttpError(413, 'body too large');
+    }
+    chunks.push(chunk);
+  }
+  return new Blob(chunks).text();
+}
+
+// Guest rules here must match internal/server/guest_api.go (shared cases: test/rules/guest-*.json).
+
+// Matches Go's plain.IsSpace: \s plus U+0085.
+const SPACE = /[\s\u{85}]/u;
+
+function trimSpace(text) {
+  let start = 0;
+  let end = text.length;
+  while (start < end && SPACE.test(text[start])) {
+    start += 1;
+  }
+  while (end > start && SPACE.test(text[end - 1])) {
+    end -= 1;
+  }
+  return text.slice(start, end);
+}
+
+export function cleanBody(body) {
+  const text = typeof body === 'string' ? trimSpace(body) : '';
+  if (text === '') {
+    throw new HttpError(400, 'body is required');
+  }
+  if (runes(text) > limits.commentRunes) {
+    throw new HttpError(413, 'comment is too long');
+  }
+  return text;
+}
+
+export function cleanName(name) {
+  const text = typeof name === 'string' ? name : '';
+  const clean = text.replaceAll(/[\p{Cc}\p{Bidi_Control}]/gu, '');
+  const words = clean.split(SPACE).filter(Boolean).join(' ');
+  return [...words].slice(0, limits.guestNameRunes).join('') || 'Guest';
+}
+
+const isAbsent = (value) => value === undefined || value === null;
+const isFraction = (value) => isAbsent(value) || (typeof value === 'number' && value >= 0 && value <= 1);
+
+export function cleanAnchor(anchor) {
+  if (anchor === undefined || anchor === null) {
+    return null;
+  }
+  if (typeof anchor !== 'object' || Array.isArray(anchor)) {
+    throw new HttpError(400, 'anchor must be an object of text fields');
+  }
+  const clean = { ...anchorText(anchor), ...anchorPoint(anchor) };
+  return Object.keys(clean).length > 0 ? clean : null;
+}
+
+function anchorText(anchor) {
+  const clean = {};
+  for (const [field, limit] of Object.entries(limits.anchor)) {
+    const value = anchor[field] ?? '';
+    if (typeof value !== 'string' || runes(value) > limit) {
+      throw new HttpError(400, 'anchor is too long');
+    }
+    if (value !== '') {
+      clean[field] = value;
+    }
+  }
+  return clean;
+}
+
+function anchorPoint({ x, y }) {
+  if (!isFraction(x) || !isFraction(y)) {
+    throw new HttpError(400, 'anchor x and y must be between 0 and 1');
+  }
+  return { ...(!isAbsent(x) && { x }), ...(!isAbsent(y) && { y }) };
+}
+
+const hex = (bytes) => [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+
+export const newId = (prefix = 'c') => `${prefix}_${hex(crypto.getRandomValues(new Uint8Array(4)))}`;
+
+const byCreated = (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+
+export const asGuest = ({ guestId, replies: _replies, ...comment }, viewer) => ({
+  ...comment,
+  mine: viewer !== '' && guestId === viewer,
+});
+
+const asMine = (thread, viewer) => ({
+  ...asGuest(thread, viewer),
+  replies: thread.replies.map((reply) => asGuest(reply, viewer)),
+});
+
+export function merge(threads, inbox) {
+  const merged = threads.map((thread) => ({ ...thread, replies: [...(thread.replies ?? [])] }));
+  for (const entry of inbox) {
+    if (entry.kind) {
+      act(merged, entry);
+    } else if (entry.deleted) {
+      deleteBy(merged, entry);
+    } else if (!find(merged, entry.id)) {
+      add(merged, entry);
+    }
+  }
+  for (const thread of merged) {
+    thread.replies.sort(byCreated);
+  }
+  return merged.toSorted(byCreated);
+}
+
+function applyDeletion(merged, found, plan) {
+  const { comment, thread } = found;
+  if (plan.wholeThread) {
+    merged.splice(merged.indexOf(thread), 1);
+  } else if (plan.withdraw) {
+    Object.assign(comment, { body: '', withdrawn: true });
+  } else {
+    thread.replies = thread.replies.filter((reply) => !plan.remove.includes(reply.id));
+  }
+}
+
+function deleteBy(merged, entry) {
+  const found = find(merged, entry.id);
+  const plan = found && deletionOf(asMine(found.thread, entry.guestId), entry.id, 'guest');
+  if (plan) {
+    applyDeletion(merged, found, plan);
+  }
+}
+
+function reopened(thread) {
+  if (thread.deliveredAt) {
+    return 'delivered';
+  }
+  return thread.sentAt ? 'sent' : 'posted';
+}
+
+function reveal(found) {
+  const { comment, thread } = found;
+  const ask =
+    thread.replies.find((reply) => reply.id === comment.askId) ?? (thread.id === comment.askId ? thread : null);
+  for (const shown of [comment, thread, ask]) {
+    if (shown) {
+      shown.private = false;
+    }
+  }
+}
+
+function act(merged, entry) {
+  const found = find(merged, entry.target);
+  if (!found) {
+    return;
+  }
+  const { thread } = found;
+  switch (entry.kind) {
+    case 'resolve': {
+      thread.status = 'resolved';
+      break;
+    }
+    case 'reopen': {
+      thread.status = thread.status === 'resolved' ? reopened(thread) : thread.status;
+      break;
+    }
+    case 'public': {
+      reveal(found);
+      break;
+    }
+    case 'delete': {
+      applyDeletion(merged, found, deletionOf(thread, found.comment.id, 'owner'));
+      break;
+    }
+    default: {
+      break;
+    }
+  }
+}
+
+function add(merged, { deleted: _deleted, ...comment }) {
+  if (!comment.parentId) {
+    merged.push({ ...comment, replies: [] });
+    return;
+  }
+  const parent = find(merged, comment.parentId);
+  if (parent) {
+    parent.thread.replies.push({ ...comment, parentId: parent.thread.id });
+  }
+}
+
+export function find(threads, id) {
+  for (const thread of threads) {
+    if (thread.id === id) {
+      return { comment: thread, thread };
+    }
+    const reply = thread.replies.find((candidate) => candidate.id === id);
+    if (reply) {
+      return { comment: reply, thread };
+    }
+  }
+  return null;
+}
+
+const isPrivateIn = (comment, thread) => Boolean(comment.private || thread.private);
+
+// Hidden when nothing public is left, so guests never learn a private reply exists.
+function sharedPart(thread) {
+  const replies = thread.replies.filter((reply) => !isPrivateIn(reply, thread));
+  const isShown = !isPrivateIn(thread, thread) && (!thread.withdrawn || replies.length > 0);
+  return isShown ? { ...thread, replies } : null;
+}
+
+const withoutAgent = ({ askId: _askId, sentAt: _sentAt, deliveredAt: _deliveredAt, ...comment }) => ({
+  ...comment,
+  status: comment.status === 'resolved' ? 'resolved' : 'posted',
+});
+
+function forGuest(thread, viewer) {
+  const mine = asMine(thread, viewer);
+  return { ...withoutAgent(mine), replies: mine.replies.map((reply) => withoutAgent(reply)) };
+}
+
+export const forViewer = (threads, viewer, isOwner) =>
+  isOwner
+    ? threads.map((thread) => asMine(thread, viewer))
+    : threads
+        .map((thread) => sharedPart(thread))
+        .filter(Boolean)
+        .map((thread) => forGuest(thread, viewer));
+
+export function visible(threads, id, isOwner) {
+  const found = find(threads, id);
+  if (!found || isOwner) {
+    return found;
+  }
+  const shared = sharedPart(found.thread);
+  return shared && find([shared], id);
+}
+
+export function askOf(input, isOwner) {
+  const isAsked = input.ask === true;
+  const isPrivate = input.private === true;
+  if (!isOwner && (isAsked || isPrivate)) {
+    throw new HttpError(403, 'only the owner asks the agent');
+  }
+  if (isPrivate && !isAsked) {
+    throw new HttpError(400, 'only questions for the agent can be private');
+  }
+  return { isAsked, isPrivate };
+}
+
+export function parentOf(threads, parentId, isOwner) {
+  if (!parentId) {
+    return null;
+  }
+  const parent = visible(threads, parentId, isOwner);
+  if (!parent) {
+    throw new HttpError(404, 'no such comment');
+  }
+  return parent;
+}
+
+export function countGuest(threads, guestId) {
+  const all = threads.flatMap((thread) => [thread, ...thread.replies]).filter((comment) => comment.author === 'guest');
+  return { all: all.length, own: all.filter((comment) => comment.guestId === guestId).length };
+}
+
+export function mayAdd(threads, guestId, { commentsPerPage, commentsPerGuest }) {
+  const { all, own } = countGuest(threads, guestId);
+  if (all >= commentsPerPage) {
+    throw new HttpError(429, 'this page has too many comments to take more');
+  }
+  if (own >= commentsPerGuest) {
+    throw new HttpError(429, 'you have too many comments on this page to add more');
+  }
+}
+
+export function mayJoin(open, guest, { tabsPerPage, tabsPerGuest }) {
+  if (open.length >= tabsPerPage) {
+    throw new HttpError(429, 'This page is busy; refresh to see new comments');
+  }
+  if (guest !== null && open.filter((other) => other === guest).length >= tabsPerGuest) {
+    throw new HttpError(429, 'Too many tabs open on this page. Close one and try again.');
+  }
+}
+
+export function guestDeletion(threads, id, viewer) {
+  if (!visible(threads, id, false)) {
+    throw new HttpError(404, 'no such comment');
+  }
+  const { comment, thread } = find(threads, id);
+  if (comment.guestId !== viewer) {
+    throw new HttpError(403, 'not your comment');
+  }
+  const plan = deletionOf(asMine(thread, viewer), id, 'guest');
+  if (!plan) {
+    throw new HttpError(409, 'this comment was deleted already');
+  }
+  return { comment, thread, plan };
+}
+
+const encoder = new TextEncoder();
+
+const base64url = (bytes) =>
+  btoa(String.fromCodePoint(...new Uint8Array(bytes)))
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replaceAll('=', '');
+
+async function sign(secret, value) {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(`fusen guest cookie\0${secret}`),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(value));
+  return base64url(signature.slice(0, 16));
+}
+
+export async function hashOf(text) {
+  return hex(await crypto.subtle.digest('SHA-256', encoder.encode(text)));
+}
+
+export async function isSameText(a, b) {
+  const [left, right] = await Promise.all(
+    [a, b].map(async (text) => new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(text)))),
+  );
+  let difference = 0;
+  for (const [index, byte] of left.entries()) {
+    difference |= byte ^ right[index];
+  }
+  return difference === 0;
+}
+
+export async function newCookie(secret) {
+  const value = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  return `${value}.${await sign(secret, value)}`;
+}
+
+export async function guestIdOf(secret, cookie) {
+  const parts = /^([\w-]{20,})\.([\w-]+)$/.exec(cookie);
+  if (!parts || !(await isSameText(parts[2], await sign(secret, parts[1])))) {
+    return '';
+  }
+  const digest = await crypto.subtle.digest('SHA-256', encoder.encode(parts[1]));
+  return hex(digest).slice(0, 16);
+}
+
+const WINDOW_MS = 60_000;
+
+// A null guest is the owner, whom the per-guest limits leave alone.
+export function writeBuckets(pageId, guestId, { commentsPerMinute, commentsPerGuestPerMinute }) {
+  const page = { key: `page/${pageId}`, perMinute: commentsPerMinute };
+  return guestId === null
+    ? [page]
+    : [page, { key: `guest/${pageId}/${guestId}`, perMinute: commentsPerGuestPerMinute }];
+}
+
+// Mirrors internal/server/limiter.go.
+export class RateLimiter {
+  #windows = new Map();
+
+  #windowOf(key, now) {
+    const window = this.#windows.get(key) ?? { start: now, count: 0 };
+    this.#windows.set(key, window);
+    return window;
+  }
+
+  #forgetOld(now) {
+    for (const [key, window] of this.#windows) {
+      if (now - window.start >= WINDOW_MS) {
+        this.#windows.delete(key);
+      }
+    }
+  }
+
+  get size() {
+    return this.#windows.size;
+  }
+
+  allow(now, ...buckets) {
+    this.#forgetOld(now);
+    const windows = buckets.map(({ key }) => this.#windowOf(key, now));
+    if (buckets.some(({ perMinute }, at) => windows[at].count >= perMinute)) {
+      return false;
+    }
+    for (const window of windows) {
+      window.count += 1;
+    }
+    return true;
+  }
+}
+
+export const refusedCode = (status) => 4000 + status;
+
+export const stampOf = (version, revision) => `${version}.${revision}`;
+
+export function changeSince(last, version, stamp) {
+  if (last === stamp) {
+    return '';
+  }
+  return !last || last.startsWith(`${version}.`) ? 'threads' : 'reload';
+}
+
+export function firstMessage(last, page, version) {
+  const stamp = stampOf(page.version, page.revision);
+  return { event: changeSince(last, page.version, stamp), stamp, version };
+}
+
+export const shouldHearVersion = (seat, version) => seat !== null && seat.version !== version;
+
+export const OWNER_KEY = 'owner';
+const PLACES = new Set(['laptop', 'phone', 'wifi', 'cloudflare']);
+
+export async function personKey(viewer) {
+  const digest = await hashOf(`fusen person\0${viewer}`);
+  return digest.slice(0, 12);
+}
+
+export function cleanPeople(list) {
+  if (!Array.isArray(list)) {
+    throw new HttpError(400, 'people is a list');
+  }
+  return list.slice(0, PAGE_LIMITS.tabsPerPage).map((person) => {
+    if (typeof person?.key !== 'string' || !PLACES.has(person.where)) {
+      throw new HttpError(400, 'bad person');
+    }
+    const isOwner = person.key === OWNER_KEY;
+    return {
+      key: person.key.slice(0, 64),
+      ...(!isOwner && { name: cleanName(person.name) }),
+      role: isOwner ? 'owner' : 'guest',
+      where: person.where,
+    };
+  });
+}
+
+const AGENT_STATES = new Set(['listening', 'working', 'offline']);
+const AGENT_LABEL_LENGTH = 40;
+
+export function cleanAgent(agent) {
+  if (!AGENT_STATES.has(agent?.state) || (agent.label !== undefined && typeof agent.label !== 'string')) {
+    throw new HttpError(400, 'bad agent');
+  }
+  return { state: agent.state, ...(agent.label && { label: agent.label.slice(0, AGENT_LABEL_LENGTH) }) };
+}
+
+export const agentOnPhone = (isLaptopOn, agent) => (isLaptopOn && agent) || { state: 'offline' };
+
+export function seenBy(key, ...lists) {
+  const met = new Set([key]);
+  return lists.flat().filter((person) => {
+    const isNew = !met.has(person.key);
+    met.add(person.key);
+    return isNew;
+  });
+}

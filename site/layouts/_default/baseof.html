@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>{{ partial "head.html" . }}</head>
+<body>
+  {{ partial "top.html" . }}
+  <div class="frame layout">
+    <nav class="side" id="side" aria-label="Docs">
+      {{ $current := . }}
+      {{ range site.Params.groups }}
+        {{ $group := . }}
+        <div class="group">
+          <h6>{{ $group }}</h6>
+          {{ range where site.RegularPages.ByWeight "Params.group" $group }}
+            <a href="{{ .RelPermalink }}"{{ if eq .RelPermalink $current.RelPermalink }} class="here" aria-current="page"{{ end }}>{{ .LinkTitle }}</a>
+          {{ end }}
+        </div>
+      {{ end }}
+    </nav>
+    <main class="doc">{{ block "main" . }}{{ end }}</main>
+    <aside class="toc">
+      {{ $topics := slice }}
+      {{ range .Fragments.HeadingsMap }}{{ if eq .Level 2 }}{{ $topics = $topics | append . }}{{ end }}{{ end }}
+      {{ if $topics }}<h6>On this page</h6>{{ .TableOfContents }}{{ end }}
+    </aside>
+  </div>
+  {{ partial "foot.html" . }}
+  <script>
+    const menu = document.querySelector('.menu');
+    menu?.addEventListener('click', () => {
+      const open = document.getElementById('side').classList.toggle('open');
+      menu.setAttribute('aria-expanded', String(open));
+    });
+  </script>
+</body>
+</html>

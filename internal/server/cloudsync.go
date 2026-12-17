@@ -1,0 +1,370 @@
+package server
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/souvikinator/fusen/internal/cloudflare"
+	"github.com/souvikinator/fusen/internal/config"
+	"github.com/souvikinator/fusen/internal/people"
+	"github.com/souvikinator/fusen/internal/store"
+)
+
+const (
+	retryAfter      = time.Second
+	retryMax        = 5 * time.Minute
+	lookAgain       = 5 * time.Minute
+	syncSettle      = time.Second
+	syncAfterExpiry = 24 * time.Hour
+)
+
+type cloudSync struct {
+	s       *Server
+	failing bool
+	changes chan struct{}
+
+	mu         sync.Mutex
+	instance   int64
+	pushed     map[string][sha256.Size]byte
+	toldPeople map[string][]people.Person
+	toldAgents map[string]cloudflare.Agent
+	ack        int64
+	told       told
+
+	goneMu sync.Mutex
+	gone   map[string]bool
+	lost   cloudflare.Connection
+
+	awayMu sync.Mutex
+	away   map[string][]people.Person
+}
+
+type told struct {
+	ack    int64
+	limits config.Limits
+}
+
+func newCloudSync(s *Server) *cloudSync {
+	return &cloudSync{
+		s: s, changes: make(chan struct{}, 1), pushed: map[string][sha256.Size]byte{},
+		toldPeople: map[string][]people.Person{}, toldAgents: map[string]cloudflare.Agent{}, gone: map[string]bool{},
+	}
+}
+
+func (c *cloudSync) changed() { poke(c.changes) }
+
+func poke(news chan<- struct{}) {
+	select {
+	case news <- struct{}{}:
+	default:
+	}
+}
+
+func (c *cloudSync) awayOn(pageID string) []people.Person {
+	c.awayMu.Lock()
+	defer c.awayMu.Unlock()
+	return c.away[pageID]
+}
+
+func (c *cloudSync) setAway(away map[string][]people.Person) {
+	c.awayMu.Lock()
+	before := c.away
+	c.away = away
+	c.awayMu.Unlock()
+	for _, pageID := range slices.Collect(maps.Keys(before)) {
+		_, isStill := away[pageID]
+		if !isStill {
+			c.s.tellPeople(pageID, nil)
+		}
+	}
+	for pageID, list := range away {
+		if !slices.Equal(list, before[pageID]) {
+			c.s.tellPeople(pageID, nil)
+		}
+	}
+}
+
+func (c *cloudSync) run(ctx context.Context) {
+	wait := retryAfter
+	for ctx.Err() == nil {
+		changed := c.s.store.Changed()
+		client, err := c.s.worker()
+		if err != nil && !errors.Is(err, cloudflare.ErrNotConnected) {
+			c.report(err)
+		}
+		if err != nil || !c.hasPages(client) || c.isLost(client) {
+			pause(ctx, lookAgain, changed)
+			continue
+		}
+		started := time.Now()
+		err = c.s.renewShells(ctx, client)
+		if err != nil {
+			c.s.log.Warn("renew pages on the Worker", "err", err)
+		}
+		err = c.connected(ctx, client)
+		if err == nil {
+			wait = retryAfter
+			continue
+		}
+		if c.checkLost(ctx, client) {
+			continue
+		}
+		c.report(err)
+		if time.Since(started) > retryMax {
+			wait = retryAfter
+		}
+		pause(ctx, wait, nil)
+		wait = min(2*wait, retryMax)
+	}
+}
+
+func (c *cloudSync) connected(ctx context.Context, client *cloudflare.Client) error {
+	c.mu.Lock()
+	c.toldPeople, c.toldAgents = map[string][]people.Person{}, map[string]cloudflare.Agent{}
+	c.mu.Unlock()
+	defer c.setAway(nil)
+	nudges, lost, hangUp := watchWorker(ctx, client)
+	defer hangUp()
+
+	look := time.NewTicker(lookAgain)
+	defer look.Stop()
+	for {
+		changed := c.s.store.Changed()
+		isAsked := false
+		select {
+		case <-ctx.Done():
+			return nil
+		case err := <-lost:
+			return err
+		case <-look.C:
+			if !c.isCurrent(client) {
+				return nil
+			}
+			continue
+		case <-nudges:
+			isAsked = true
+		case <-c.changes:
+		case <-changed:
+			pause(ctx, syncSettle, nil)
+		}
+		if !c.isCurrent(client) {
+			return nil
+		}
+		err := c.sync(ctx, isAsked)
+		if err != nil {
+			return err
+		}
+		c.report(nil)
+	}
+}
+
+func watchWorker(ctx context.Context, client *cloudflare.Client) (nudges <-chan struct{}, lost <-chan error, hangUp func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	news := make(chan struct{}, 1)
+	ended := make(chan error, 1)
+	var listening sync.WaitGroup
+	listening.Go(func() { ended <- client.Watch(ctx, func() { poke(news) }) })
+	return news, ended, func() {
+		cancel()
+		listening.Wait()
+	}
+}
+
+func (c *cloudSync) checkLost(ctx context.Context, client *cloudflare.Client) bool {
+	_, err := client.Info(ctx)
+	if !errors.Is(err, cloudflare.ErrLost) {
+		return false
+	}
+	c.goneMu.Lock()
+	defer c.goneMu.Unlock()
+	c.lost = client.Connection()
+	c.s.log.Warn("cloudflare", "err", err)
+	return true
+}
+
+func (c *cloudSync) isLost(client *cloudflare.Client) bool {
+	c.goneMu.Lock()
+	defer c.goneMu.Unlock()
+	return c.lost == client.Connection()
+}
+
+func (c *cloudSync) found(client *cloudflare.Client) {
+	c.goneMu.Lock()
+	defer c.goneMu.Unlock()
+	if c.lost == client.Connection() {
+		c.lost = cloudflare.Connection{}
+	}
+}
+
+func (c *cloudSync) stillLost(ctx context.Context, client *cloudflare.Client) bool {
+	if !c.isLost(client) {
+		return false
+	}
+	_, err := client.Info(ctx)
+	if err != nil {
+		return true
+	}
+	c.found(client)
+	return false
+}
+
+func (c *cloudSync) hasPages(client *cloudflare.Client) bool {
+	conn := client.Connection()
+	return len(c.s.pagesToSync(time.Now(), &conn)) > 0
+}
+
+func (c *cloudSync) isCurrent(client *cloudflare.Client) bool {
+	now, err := c.s.worker()
+	return err == nil && now.Connection() == client.Connection() && c.hasPages(now)
+}
+
+func pause(ctx context.Context, d time.Duration, wake <-chan struct{}) {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-wake:
+	case <-timer.C:
+	}
+}
+
+func (c *cloudSync) isGone(pageID string) bool {
+	c.goneMu.Lock()
+	defer c.goneMu.Unlock()
+	return c.gone[pageID]
+}
+
+func (s *Server) pagesToSync(now time.Time, conn *cloudflare.Connection) []string {
+	var pages []string
+	for _, record := range s.store.CloudflarePages() {
+		if onWorker(&record, conn) && (record.ExpiresAt == nil || now.Before(record.ExpiresAt.Add(syncAfterExpiry))) {
+			pages = append(pages, record.PageID)
+		}
+	}
+	return pages
+}
+
+func (c *cloudSync) uploaded(pageID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.pushed, pageID)
+	delete(c.toldPeople, pageID)
+	delete(c.toldAgents, pageID)
+	c.goneMu.Lock()
+	defer c.goneMu.Unlock()
+	delete(c.gone, pageID)
+}
+
+func (c *cloudSync) sync(ctx context.Context, isAsked bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	client, err := c.s.worker()
+	if errors.Is(err, cloudflare.ErrNotConnected) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	conn := client.Connection()
+	pages := c.s.pagesToSync(time.Now(), &conn)
+	if len(pages) == 0 {
+		return nil
+	}
+	return c.trade(ctx, client, pages, isAsked)
+}
+
+func (c *cloudSync) report(err error) {
+	switch {
+	case err == nil && c.failing:
+		c.s.log.Info("cloudflare sync works again")
+		c.failing = false
+	case err != nil && !c.failing:
+		c.s.log.Warn("cloudflare sync", "err", err)
+		c.failing = true
+	case err != nil:
+		c.s.log.Debug("cloudflare sync", "err", err)
+	}
+}
+
+func (c *cloudSync) trade(ctx context.Context, client *cloudflare.Client, pages []string, isAsked bool) error {
+	limits, err := c.s.pageLimits()
+	if err != nil {
+		return err
+	}
+	req, sums, err := c.news(pages, limits)
+	if err != nil {
+		return err
+	}
+	now := told{ack: req.Ack, limits: limits}
+	if !isAsked && len(req.Threads) == 0 && len(req.People) == 0 && len(req.Agents) == 0 && now == c.told {
+		return nil
+	}
+	answer, err := client.Sync(ctx, req)
+	if err != nil {
+		return err
+	}
+	c.told = now
+	if answer.Instance != c.instance {
+		c.instance, c.pushed = answer.Instance, map[string][sha256.Size]byte{}
+	}
+	maps.Copy(c.pushed, sums)
+	maps.Copy(c.toldPeople, req.People)
+	maps.Copy(c.toldAgents, req.Agents)
+	c.setAway(answer.People)
+	c.noteGone(pages, answer.Pages)
+	err = c.s.takeGuestComments(answer.Entries)
+	if err != nil {
+		return err
+	}
+	c.ack = answer.Rev
+	return nil
+}
+
+func (c *cloudSync) news(pages []string, limits config.Limits) (*cloudflare.SyncRequest, map[string][sha256.Size]byte, error) {
+	req := &cloudflare.SyncRequest{
+		Instance: c.instance, Ack: c.ack, Threads: map[string][]store.Thread{},
+		People: map[string][]people.Person{}, Agents: map[string]cloudflare.Agent{}, Limits: limits,
+	}
+	sums := map[string][sha256.Size]byte{}
+	for _, pageID := range pages {
+		here := c.s.peopleHere(pageID)
+		if !slices.Equal(here, c.toldPeople[pageID]) {
+			req.People[pageID] = here
+		}
+		agent := c.s.workerAgent(pageID)
+		told, isTold := c.toldAgents[pageID]
+		if !isTold || agent != told {
+			req.Agents[pageID] = agent
+		}
+		threads := c.s.workerThreads(pageID)
+		raw, err := json.Marshal(threads)
+		if err != nil {
+			return nil, nil, fmt.Errorf("cloudflare sync: %w", err)
+		}
+		sum := sha256.Sum256(raw)
+		if sum != c.pushed[pageID] {
+			req.Threads[pageID], sums[pageID] = threads, sum
+		}
+	}
+	return req, sums, nil
+}
+
+func (c *cloudSync) noteGone(pages, there []string) {
+	if there == nil {
+		return
+	}
+	now := time.Now()
+	c.goneMu.Lock()
+	defer c.goneMu.Unlock()
+	for _, pageID := range pages {
+		record, ok := c.s.store.CloudflareOf(pageID)
+		c.gone[pageID] = ok && !isExpired(record.ExpiresAt, now) && !slices.Contains(there, pageID)
+	}
+}

@@ -1,0 +1,97 @@
+[
+  {
+    "name": "the first tab gets in",
+    "open": [],
+    "guest": "ana",
+    "tabsPerPage": 10,
+    "tabsPerGuest": 2,
+    "expect": {
+      "status": 0
+    }
+  },
+  {
+    "name": "a guest under their limit gets in",
+    "open": ["ana", "ben"],
+    "guest": "ana",
+    "tabsPerPage": 10,
+    "tabsPerGuest": 2,
+    "expect": {
+      "status": 0
+    }
+  },
+  {
+    "name": "a guest at their limit is refused",
+    "open": ["ana", "ben", "ana"],
+    "guest": "ana",
+    "tabsPerPage": 10,
+    "tabsPerGuest": 2,
+    "expect": {
+      "status": 429,
+      "message": "Too many tabs open on this page. Close one and try again."
+    }
+  },
+  {
+    "name": "another guest still gets in",
+    "open": ["ana", "ben", "ana"],
+    "guest": "ben",
+    "tabsPerPage": 10,
+    "tabsPerGuest": 2,
+    "expect": {
+      "status": 0
+    }
+  },
+  {
+    "name": "tabs with no cookie count as one guest",
+    "open": ["", "ana", ""],
+    "guest": "",
+    "tabsPerPage": 10,
+    "tabsPerGuest": 2,
+    "expect": {
+      "status": 429,
+      "message": "Too many tabs open on this page. Close one and try again."
+    }
+  },
+  {
+    "name": "tabs with no cookie do not use up a guest's limit",
+    "open": ["", "", ""],
+    "guest": "ana",
+    "tabsPerPage": 10,
+    "tabsPerGuest": 2,
+    "expect": {
+      "status": 0
+    }
+  },
+  {
+    "name": "a full page refuses a guest with room of their own",
+    "open": ["ana", "ben", "cy"],
+    "guest": "dee",
+    "tabsPerPage": 3,
+    "tabsPerGuest": 2,
+    "expect": {
+      "status": 429,
+      "message": "This page is busy; refresh to see new comments"
+    }
+  },
+  {
+    "name": "a full page is said before a guest's own limit",
+    "open": ["ana", "ana", "ben"],
+    "guest": "ana",
+    "tabsPerPage": 3,
+    "tabsPerGuest": 2,
+    "expect": {
+      "status": 429,
+      "message": "This page is busy; refresh to see new comments"
+    }
+  },
+  {
+    "name": "a limit of one allows one tab",
+    "open": ["ana"],
+    "guest": "ana",
+    "tabsPerPage": 10,
+    "tabsPerGuest": 1,
+    "expect": {
+      "status": 429,
+      "message": "Too many tabs open on this page. Close one and try again."
+    }
+  }
+]

@@ -1,0 +1,34 @@
+[
+  { "name": "a plain name is kept", "input": "Ana", "expect": "Ana" },
+  { "name": "spaces around and between words are squeezed", "input": "  Ana    Lee ", "expect": "Ana Lee" },
+  { "name": "other kinds of space count as space", "input": "Ana　Lee Q", "expect": "Ana Lee Q" },
+  { "name": "control characters are removed", "input": "A\u0007n\u0000a", "expect": "Ana" },
+  { "name": "U+FEFF counts as space between words", "input": "a\ufeffb", "expect": "a b" },
+  { "name": "only U+FEFF becomes Guest", "input": "\ufeff", "expect": "Guest" },
+  { "name": "a line break is a control character, so it joins the words", "input": "Ana\nLee", "expect": "AnaLee" },
+  { "name": "text direction marks are removed", "input": "Ana‮⁦", "expect": "Ana" },
+  { "name": "no name becomes Guest", "input": "", "expect": "Guest" },
+  { "name": "a missing name becomes Guest", "input": null, "expect": "Guest" },
+  { "name": "only spaces becomes Guest", "input": "   ", "expect": "Guest" },
+  { "name": "only control characters becomes Guest", "input": "\u0007\n‮", "expect": "Guest" },
+  {
+    "name": "exactly 40 characters are kept",
+    "input": { "$repeat": "a", "times": 40 },
+    "expect": { "$repeat": "a", "times": 40 }
+  },
+  {
+    "name": "41 characters are cut to 40",
+    "input": { "$repeat": "a", "times": 41 },
+    "expect": { "$repeat": "a", "times": 40 }
+  },
+  {
+    "name": "the limit counts characters: 41 emoji are cut to 40",
+    "input": { "$repeat": "😀", "times": 41 },
+    "expect": { "$repeat": "😀", "times": 40 }
+  },
+  {
+    "name": "spaces are squeezed before the cut",
+    "input": { "$join": [{ "$repeat": "a", "times": 38 }, "   ", "b"] },
+    "expect": { "$join": [{ "$repeat": "a", "times": 38 }, " b"] }
+  }
+]

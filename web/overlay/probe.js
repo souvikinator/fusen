@@ -1,0 +1,339 @@
+import { anchorFromPoint, anchorFromSelection, besideText, lastLineRect, placeThreads } from './anchors.js';
+import { blockKeys, changed, drift, readBlocks, rememberPage, takeChanges } from './changes.js';
+import { FRAME as FRAME_CSS, PAGE as PAGE_CSS } from './styles.js';
+import { surfaceColor, themePlan } from './theme.js';
+import { allViews, viewFor, viewOf, watchFrames } from './views.js';
+
+const script = document.querySelector('script[data-fusen-probe]');
+const PAGE_ID = script.dataset.fusenProbe;
+const SHELLS = new Set((script.dataset.fusenShell ?? '').split(' ').filter(Boolean));
+const SCROLL_KEY = `fusen:scroll:${PAGE_ID}`;
+// Mirrors SHORTCUT_KEYS in state.js; the probe loads alone and cannot import it.
+const SHORTCUTS = new Set(['c', 'v', 'p', 'escape']);
+const FLASH_MS = 1200;
+const UPDATE_GLOW_MS = 4500;
+
+const storage = (() => {
+  try {
+    return sessionStorage;
+  } catch (error) {
+    if (error.name !== 'SecurityError') {
+      throw error;
+    }
+    return null;
+  }
+})();
+
+const state = {
+  shellOrigin: null,
+  threads: [],
+  openId: null,
+  mode: 'browse',
+  placed: [],
+  changes: [],
+  edited: null,
+  position: -1,
+  isUpdate: false,
+  published: null,
+  unpublished: null,
+  isScrollQueued: false,
+};
+
+function send(type, data = {}) {
+  const origins = state.shellOrigin ? [state.shellOrigin] : SHELLS;
+  for (const origin of origins) {
+    parent.postMessage({ fusen: type, ...data }, origin);
+  }
+}
+
+function place() {
+  state.placed = placeThreads(state.threads, viewFor);
+  const points = state.placed.map(({ thread, point }) => ({ id: thread.id, x: point.x, y: point.y }));
+  send('points', { points, scroll: { x: scrollX, y: scrollY } });
+  highlight();
+}
+
+function highlight() {
+  const marks = new Map();
+  for (const { doc } of allViews()) {
+    const win = doc.defaultView;
+    if (win?.Highlight && win.CSS.highlights) {
+      marks.set(doc, { win, others: new win.Highlight(), focused: new win.Highlight() });
+    }
+  }
+  for (const { thread, point } of state.placed) {
+    const mark = point.range ? marks.get(point.range.startContainer.ownerDocument) : null;
+    if (mark && thread.status !== 'resolved') {
+      (thread.id === state.openId ? mark.focused : mark.others).add(point.range);
+    }
+  }
+  for (const { win, others, focused } of marks.values()) {
+    win.CSS.highlights.set('fusen', others);
+    win.CSS.highlights.set('fusen-focus', focused);
+  }
+}
+
+function onScroll() {
+  if (state.isScrollQueued) {
+    return;
+  }
+  state.isScrollQueued = true;
+  requestAnimationFrame(() => {
+    state.isScrollQueued = false;
+    send('scroll', { x: scrollX, y: scrollY });
+  });
+}
+
+const isTyping = (event) =>
+  event.composedPath().some((node) => ['TEXTAREA', 'INPUT', 'SELECT'].includes(node.tagName) || node.isContentEditable);
+
+function onClick(event) {
+  if (state.mode !== 'comment') {
+    send('click');
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  const view = viewOf(event.currentTarget);
+  const offset = view.offset();
+  const anchor = anchorFromPoint(event.target, event.clientX, event.clientY, view);
+  send('pin', { anchor, x: event.clientX + offset.x + scrollX, y: event.clientY + offset.y + scrollY });
+}
+
+function selectionBubble(view) {
+  const selection = view.doc.defaultView.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
+    return null;
+  }
+  const anchor = anchorFromSelection(selection, view);
+  if (!anchor) {
+    return null;
+  }
+  const offset = view.offset();
+  const range = selection.getRangeAt(0);
+  const box = range.getBoundingClientRect();
+  const x = box.left + box.width / 2 + offset.x + scrollX;
+  return { anchor, x, y: box.top + offset.y + scrollY, pin: besideText(lastLineRect(range), offset) };
+}
+
+function onMouseUp(event) {
+  if (state.mode === 'comment') {
+    return;
+  }
+  const view = viewOf(event.currentTarget);
+  setTimeout(() => send('selection', { bubble: selectionBubble(view) }), 0);
+}
+
+function onKeyDown(event) {
+  const key = event.key.toLowerCase();
+  const isPlain = !event.metaKey && !event.ctrlKey && !event.altKey;
+  if (isPlain && !event.defaultPrevented && SHORTCUTS.has(key) && !isTyping(event)) {
+    send('key', { key });
+  }
+}
+
+const pageSurface = () =>
+  surfaceColor([document.body, document.documentElement].map((element) => getComputedStyle(element).backgroundColor));
+
+function applyTheme(isDark) {
+  const { invert } = themePlan({ wantsDark: isDark, surface: pageSurface() });
+  document.documentElement.toggleAttribute('data-fusen-invert', invert);
+  send('theme', { invert });
+}
+
+function reportChanges() {
+  send('changes', {
+    count: state.changes.length,
+    position: state.position,
+    isUpdate: state.isUpdate,
+    unpublished: state.unpublished,
+  });
+  state.isUpdate = false;
+}
+
+function setMarks(elements) {
+  for (const element of state.changes) {
+    if (!elements.includes(element)) {
+      delete element.dataset.fusenChanged;
+    }
+  }
+  for (const element of elements) {
+    element.dataset.fusenChanged = '';
+  }
+  state.changes = elements;
+  state.position = Math.min(state.position, elements.length - 1);
+}
+
+function glow(elements, attribute, ms) {
+  for (const element of elements) {
+    element.dataset[attribute] = '';
+    setTimeout(() => delete element.dataset[attribute], ms);
+  }
+}
+
+function refreshChanges() {
+  const baseline = state.published ?? state.edited;
+  const page = baseline ? readBlocks(document) : null;
+  setMarks(page ? changed(baseline, page) : []);
+  state.unpublished = state.published ? drift(state.published, page.keys) : null;
+  reportChanges();
+  return page;
+}
+
+function nextChange() {
+  if (state.changes.length === 0) {
+    return;
+  }
+  state.position = (state.position + 1) % state.changes.length;
+  const element = state.changes[state.position];
+  element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  glow([element], 'fusenFlash', FLASH_MS);
+  reportChanges();
+}
+
+function dismissChanges() {
+  state.edited = null;
+  state.position = -1;
+  refreshChanges();
+}
+
+// Mirrors cleanKeys in clean.js; the probe loads alone and cannot import it.
+const isKeys = (keys) => Array.isArray(keys) && keys.every((key) => typeof key === 'string');
+
+function reloadForEdit() {
+  storage?.setItem(SCROLL_KEY, JSON.stringify([scrollX, scrollY]));
+  rememberPage(PAGE_ID, storage);
+  location.reload();
+}
+
+function restoreScroll() {
+  const saved = storage?.getItem(SCROLL_KEY);
+  if (!saved) {
+    return;
+  }
+  storage.removeItem(SCROLL_KEY);
+  const scrollBack = () => scrollTo(...JSON.parse(saved));
+  if (document.readyState === 'complete') {
+    scrollBack();
+  } else {
+    addEventListener('load', scrollBack, { once: true });
+  }
+}
+
+const isId = (value) => typeof value === 'string' && value.length <= 40;
+
+const handlers = {
+  threads({ threads }) {
+    if (!Array.isArray(threads)) {
+      return;
+    }
+    state.threads = threads.filter((thread) => isId(thread?.id));
+    place();
+  },
+  open({ id }) {
+    state.openId = isId(id) ? id : null;
+    highlight();
+  },
+  mode({ mode }) {
+    state.mode = mode === 'comment' ? 'comment' : 'browse';
+    for (const { doc } of allViews()) {
+      showMode(doc);
+    }
+  },
+  theme({ isDark }) {
+    applyTheme(isDark === true);
+  },
+  clearSelection() {
+    for (const { doc } of allViews()) {
+      doc.defaultView.getSelection()?.removeAllRanges();
+    }
+  },
+  hello() {
+    send('ready', { title: document.title });
+    reportChanges();
+  },
+  reveal({ y, offset }) {
+    if (Number.isFinite(y) && Number.isFinite(offset)) {
+      scrollTo({ top: y - offset, behavior: 'smooth' });
+    }
+  },
+  reload: reloadForEdit,
+  nextChange,
+  dismissChanges,
+  compare({ keys }) {
+    state.published = isKeys(keys) ? keys : null;
+    refreshChanges();
+  },
+  remember() {
+    send('blocks', { keys: blockKeys(document) });
+  },
+  mark({ keys }) {
+    if (!isKeys(keys)) {
+      return;
+    }
+    state.edited = keys;
+    state.isUpdate = true;
+    state.position = -1;
+    const page = refreshChanges();
+    glow(changed(keys, page), 'fusenUpdated', UPDATE_GLOW_MS);
+  },
+};
+
+function onMessage(event) {
+  if (event.source !== parent || !SHELLS.has(event.origin)) {
+    return;
+  }
+  state.shellOrigin = event.origin;
+  const handler = handlers[event.data?.fusen];
+  if (typeof handler === 'function' && Object.hasOwn(handlers, event.data.fusen)) {
+    handler(event.data);
+  }
+}
+
+function showMode(doc) {
+  if (state.mode === 'comment') {
+    doc.documentElement.dataset.fusenMode = 'comment';
+  } else {
+    delete doc.documentElement.dataset.fusenMode;
+  }
+}
+
+function listenIn(doc, css) {
+  const style = doc.createElement('style');
+  style.textContent = css;
+  doc.head.append(style);
+  showMode(doc);
+  doc.addEventListener('click', onClick, { capture: true });
+  doc.addEventListener('mouseup', onMouseUp);
+  doc.addEventListener('mousedown', () => send('selection', { bubble: null }));
+  doc.addEventListener('click', () => requestAnimationFrame(place));
+  doc.defaultView.addEventListener('keydown', onKeyDown);
+  new ResizeObserver(() => place()).observe(doc.body);
+}
+
+function listenInFrame(doc) {
+  listenIn(doc, FRAME_CSS);
+  doc.defaultView.addEventListener('scroll', place, { passive: true });
+  place();
+}
+
+function start() {
+  listenIn(document, PAGE_CSS);
+  watchFrames(listenInFrame);
+  addEventListener('message', onMessage);
+  addEventListener('scroll', onScroll, { passive: true });
+  addEventListener('resize', place);
+  addEventListener('load', place);
+  addEventListener('load', refreshChanges);
+  addEventListener('pagehide', () => send('leave'));
+
+  restoreScroll();
+  send('ready', { title: document.title });
+  state.edited = takeChanges(PAGE_ID, storage);
+  const page = refreshChanges();
+  if (state.edited) {
+    glow(changed(state.edited, page), 'fusenFlash', FLASH_MS);
+  }
+}
+
+start();

@@ -1,0 +1,239 @@
+[
+  {
+    "name": "a guest under both limits may comment",
+    "viewer": "ana",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "ana",
+        "replies": [
+          {
+            "id": "c_2",
+            "author": "guest",
+            "guestId": "ben"
+          },
+          {
+            "id": "c_3",
+            "author": "guest",
+            "guestId": "ana"
+          }
+        ]
+      },
+      {
+        "id": "c_4",
+        "author": "user",
+        "replies": [
+          {
+            "id": "c_5",
+            "author": "guest",
+            "guestId": "ana"
+          }
+        ]
+      }
+    ],
+    "commentsPerPage": 5,
+    "commentsPerGuest": 4,
+    "expect": {
+      "status": 0
+    }
+  },
+  {
+    "name": "a guest at their own limit is refused",
+    "viewer": "ana",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "ana",
+        "replies": [
+          {
+            "id": "c_2",
+            "author": "guest",
+            "guestId": "ben"
+          },
+          {
+            "id": "c_3",
+            "author": "guest",
+            "guestId": "ana"
+          }
+        ]
+      },
+      {
+        "id": "c_4",
+        "author": "user",
+        "replies": [
+          {
+            "id": "c_5",
+            "author": "guest",
+            "guestId": "ana"
+          }
+        ]
+      }
+    ],
+    "commentsPerPage": 100,
+    "commentsPerGuest": 3,
+    "expect": {
+      "status": 429,
+      "message": "you have too many comments on this page to add more"
+    }
+  },
+  {
+    "name": "another guest on the same page still has room",
+    "viewer": "ben",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "ana",
+        "replies": [
+          {
+            "id": "c_2",
+            "author": "guest",
+            "guestId": "ben"
+          },
+          {
+            "id": "c_3",
+            "author": "guest",
+            "guestId": "ana"
+          }
+        ]
+      },
+      {
+        "id": "c_4",
+        "author": "user",
+        "replies": [
+          {
+            "id": "c_5",
+            "author": "guest",
+            "guestId": "ana"
+          }
+        ]
+      }
+    ],
+    "commentsPerPage": 100,
+    "commentsPerGuest": 3,
+    "expect": {
+      "status": 0
+    }
+  },
+  {
+    "name": "a guest who has not commented yet has room",
+    "viewer": "cy",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "ana",
+        "replies": [
+          {
+            "id": "c_2",
+            "author": "guest",
+            "guestId": "ben"
+          },
+          {
+            "id": "c_3",
+            "author": "guest",
+            "guestId": "ana"
+          }
+        ]
+      },
+      {
+        "id": "c_4",
+        "author": "user",
+        "replies": [
+          {
+            "id": "c_5",
+            "author": "guest",
+            "guestId": "ana"
+          }
+        ]
+      }
+    ],
+    "commentsPerPage": 100,
+    "commentsPerGuest": 1,
+    "expect": {
+      "status": 0
+    }
+  },
+  {
+    "name": "a full page refuses a guest with room of their own",
+    "viewer": "ben",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "ana",
+        "replies": [
+          {
+            "id": "c_2",
+            "author": "guest",
+            "guestId": "ben"
+          },
+          {
+            "id": "c_3",
+            "author": "guest",
+            "guestId": "ana"
+          }
+        ]
+      },
+      {
+        "id": "c_4",
+        "author": "user",
+        "replies": [
+          {
+            "id": "c_5",
+            "author": "guest",
+            "guestId": "ana"
+          }
+        ]
+      }
+    ],
+    "commentsPerPage": 4,
+    "commentsPerGuest": 100,
+    "expect": {
+      "status": 429,
+      "message": "this page has too many comments to take more"
+    }
+  },
+  {
+    "name": "a full page is said before a guest's own limit",
+    "viewer": "ana",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "ana",
+        "replies": [
+          {
+            "id": "c_2",
+            "author": "guest",
+            "guestId": "ben"
+          },
+          {
+            "id": "c_3",
+            "author": "guest",
+            "guestId": "ana"
+          }
+        ]
+      },
+      {
+        "id": "c_4",
+        "author": "user",
+        "replies": [
+          {
+            "id": "c_5",
+            "author": "guest",
+            "guestId": "ana"
+          }
+        ]
+      }
+    ],
+    "commentsPerPage": 4,
+    "commentsPerGuest": 3,
+    "expect": {
+      "status": 429,
+      "message": "this page has too many comments to take more"
+    }
+  }
+]

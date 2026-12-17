@@ -1,0 +1,108 @@
+[
+  {
+    "name": "an empty page has none",
+    "viewer": "ana",
+    "threads": [],
+    "expect": {
+      "count": 0,
+      "mine": 0
+    }
+  },
+  {
+    "name": "guest first messages and replies count, and a guest's own are theirs",
+    "viewer": "ana",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "ana",
+        "replies": [
+          {
+            "id": "c_2",
+            "author": "guest",
+            "guestId": "ben"
+          },
+          {
+            "id": "c_3",
+            "author": "guest",
+            "guestId": "ana"
+          }
+        ]
+      },
+      {
+        "id": "c_4",
+        "author": "guest",
+        "guestId": "ben",
+        "replies": []
+      }
+    ],
+    "expect": {
+      "count": 4,
+      "mine": 2
+    }
+  },
+  {
+    "name": "the owner's and the agent's comments do not count",
+    "viewer": "ana",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "user",
+        "replies": [
+          {
+            "id": "c_2",
+            "author": "agent"
+          },
+          {
+            "id": "c_3",
+            "author": "guest",
+            "guestId": "ana"
+          }
+        ]
+      }
+    ],
+    "expect": {
+      "count": 1,
+      "mine": 1
+    }
+  },
+  {
+    "name": "a deleted comment that stays as a place still counts",
+    "viewer": "ana",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "ana",
+        "withdrawn": true,
+        "replies": []
+      }
+    ],
+    "expect": {
+      "count": 1,
+      "mine": 1
+    }
+  },
+  {
+    "name": "someone else's comments are not this guest's",
+    "viewer": "cy",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "ana",
+        "replies": [
+          {
+            "id": "c_2",
+            "author": "guest",
+            "guestId": "ben"
+          }
+        ]
+      }
+    ],
+    "expect": {
+      "count": 2,
+      "mine": 0
+    }
+  }
+]

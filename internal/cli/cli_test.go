@@ -1,0 +1,526 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"maps"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/souvikinator/fusen/internal/client"
+	"github.com/souvikinator/fusen/internal/config"
+	"github.com/souvikinator/fusen/internal/server"
+	"github.com/souvikinator/fusen/internal/store"
+)
+
+type world struct {
+	t          *testing.T
+	project    string
+	home       string
+	vars       map[string]string
+	cfg        config.Config
+	client     *client.Client
+	stop       context.CancelFunc
+	stopped    chan struct{}
+	onTerminal bool
+	detached   chan ran
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, ok := listener.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("listening on %v, not TCP", listener.Addr())
+	}
+	port := addr.Port
+	project, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &world{
+		t:        t,
+		project:  project,
+		home:     t.TempDir(),
+		detached: make(chan ran, 4),
+		vars: map[string]string{
+			"FUSEN_PORT":         strconv.Itoa(port),
+			"FUSEN_GUEST_PORT":   "1",
+			"FUSEN_CONTENT_PORT": "1",
+			"FUSEN_HOME":         t.TempDir(),
+			"FUSEN_NO_BROWSER":   "1",
+		},
+	}
+	w.cfg, err = config.FromEnv(w.getenv, w.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.client = client.New(w.cfg)
+	w.serve(listener)
+	t.Cleanup(w.shutdown)
+	return w
+}
+
+func (w *world) getenv(name string) string { return w.vars[name] }
+
+func (w *world) serve(listener net.Listener) {
+	w.t.Helper()
+	s, err := server.New(server.Options{Config: w.cfg, Version: "test", Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	content, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	w.stop, w.stopped = cancel, make(chan struct{})
+	go func() {
+		defer close(w.stopped)
+		_ = s.Serve(ctx, listener, content)
+	}()
+}
+
+func (w *world) shutdown() {
+	w.stop()
+	<-w.stopped
+}
+
+func (w *world) restart() {
+	w.t.Helper()
+	w.shutdown()
+	listener, err := net.Listen("tcp", "127.0.0.1:"+w.vars["FUSEN_PORT"])
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.serve(listener)
+}
+
+type ran struct {
+	code        int
+	out, errOut string
+}
+
+func (w *world) run(stdin string, args ...string) ran {
+	var out, errOut bytes.Buffer
+	env := Env{
+		Stdin:            strings.NewReader(stdin),
+		Stdout:           &out,
+		StdoutIsTerminal: w.onTerminal,
+		Stderr:           &errOut,
+		Getenv:           w.getenv,
+		Cwd:              w.project,
+		Home:             w.home,
+		Executable:       "/usr/local/bin/fusen",
+		Version:          "test",
+		Detach: func(_, _ string, args ...string) error {
+			go func() { w.detached <- w.run("", args...) }()
+			return nil
+		},
+	}
+	code := Run(context.Background(), args, env)
+	return ran{code: code, out: out.String(), errOut: errOut.String()}
+}
+
+func (w *world) hook(event, session string, flags ...string) ran {
+	input := fmt.Sprintf(`{"session_id":%q,"cwd":%q}`, session, w.project)
+	return w.run(input, append([]string{"hook", event}, flags...)...)
+}
+
+func (w *world) holdStopAsync(session string, flags ...string) <-chan ran {
+	done := make(chan ran, 1)
+	go func() { done <- w.hook("stop", session, flags...) }()
+	time.Sleep(300 * time.Millisecond)
+	return done
+}
+
+var pageIDLine = regexp.MustCompile(`page id: (p_\w+)`)
+
+func (w *world) openPage(name, html string, args ...string) string {
+	w.t.Helper()
+	err := os.WriteFile(filepath.Join(w.project, name), []byte(html), 0o644)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	opened := w.run("", append([]string{"open", name}, args...)...)
+	match := pageIDLine.FindStringSubmatch(opened.out)
+	if opened.code != 0 || match == nil {
+		w.t.Fatalf("open: %+v", opened)
+	}
+	return match[1]
+}
+
+func (w *world) api(method, path string, body, out any) {
+	w.t.Helper()
+	err := w.client.Do(context.Background(), method, path, body, out)
+	if err != nil {
+		w.t.Fatalf("%s %s: %v", method, path, err)
+	}
+}
+
+func (w *world) comment(pageID, body string, extra map[string]any) store.Comment {
+	w.t.Helper()
+	request := map[string]any{"body": body, "ask": true}
+	maps.Copy(request, extra)
+	var added struct{ Comment store.Comment }
+	w.api(http.MethodPost, "/api/pages/"+pageID+"/comments", request, &added)
+	return added.Comment
+}
+
+func receive(t *testing.T, done <-chan ran) ran {
+	t.Helper()
+	select {
+	case got := <-done:
+		return got
+	case <-time.After(15 * time.Second):
+		t.Fatal("hook never returned")
+		return ran{}
+	}
+}
+
+func TestTheFullReviewLoop(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	id := w.openPage("report.html", "<h1>Latency RCA</h1><p>p99 spiked to 2.4s after the deploy.</p>", "--title", "RCA")
+
+	quiet := w.hook("stop", "s1", "--timeout", "1s")
+	if quiet.code != 0 || quiet.out != "" {
+		t.Fatalf("nothing sent yet, the stop hook must let the agent stop: %+v", quiet)
+	}
+	var view struct{ Page store.Page }
+	w.api(http.MethodGet, "/api/pages/"+id, nil, &view)
+	if view.Page.Session != "s1" || view.Page.Title != "RCA" {
+		t.Fatalf("the page wasn't claimed by its session: %+v", view.Page)
+	}
+
+	first := w.comment(id, "Show p95 too", map[string]any{"anchor": map[string]string{"quote": "p99 spiked to 2.4s"}})
+	w.comment(id, "Why only one region?", nil)
+	w.comment(id, "Just a note for the team", map[string]any{"ask": false})
+	holding := w.holdStopAsync("s1")
+	delivered := receive(t, holding)
+	var decision struct {
+		Decision string `json:"decision"`
+		Reason   string `json:"reason"`
+	}
+	err := json.Unmarshal([]byte(delivered.out), &decision)
+	if err != nil || decision.Decision != "block" {
+		t.Fatalf("stop hook output: %+v", delivered)
+	}
+	for _, want := range []string{"2 new comments", "p99 spiked to 2.4s", first.ID} {
+		if !strings.Contains(decision.Reason, want) {
+			t.Errorf("reason lacks %q", want)
+		}
+	}
+	var afterHook struct{ Threads []store.Thread }
+	w.api(http.MethodGet, "/api/pages/"+id, nil, &afterHook)
+	for _, thread := range afterHook.Threads {
+		if thread.IsAsk() && (thread.Status != store.CommentDelivered || thread.HandoffID != "") {
+			t.Errorf("thread %s after the hook: %s %q", thread.ID, thread.Status, thread.HandoffID)
+		}
+	}
+
+	stranger := w.run(`{"session_id":"s2","cwd":"/elsewhere"}`, "hook", "prompt")
+	if stranger.out != "" {
+		t.Errorf("another session saw the comments: %q", stranger.out)
+	}
+	replied := w.run("", "reply", first.ID, "Added", "p95")
+	if replied.code != 0 {
+		t.Fatalf("reply: %+v", replied)
+	}
+	resolve := w.run("", "resolve", first.ID)
+	if resolve.code != 1 {
+		t.Error("resolve must not be a command: only the user resolves")
+	}
+
+	w.api(http.MethodPost, "/api/pages/"+id+"/comments/"+first.ID+"/resolve", struct{}{}, nil)
+	w.comment(id, "Use ms not s", map[string]any{"parentId": first.ID})
+	followUp := w.hook("prompt", "s1")
+	var prompt struct {
+		HookSpecificOutput struct {
+			AdditionalContext string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	err = json.Unmarshal([]byte(followUp.out), &prompt)
+	if err != nil {
+		t.Fatalf("prompt hook: %+v", followUp)
+	}
+	text := prompt.HookSpecificOutput.AdditionalContext
+	if !strings.Contains(text, "Follow-up") || !strings.Contains(text, "agent:\n  | Added p95") {
+		t.Errorf("follow-up text:\n%s", text)
+	}
+
+	holding = w.holdStopAsync("s1")
+	done := w.run("", "done", id)
+	if done.code != 0 {
+		t.Fatalf("done: %+v", done)
+	}
+	released := receive(t, holding)
+	if released.out != "" || released.code != 0 {
+		t.Errorf("done should release the holding hook quietly: %+v", released)
+	}
+}
+
+func TestTheBackgroundListenerWakesTheAgent(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	id := w.openPage("listen.html", "<p>x</p>")
+	listening := w.holdStopAsync("s4", "--agent", "claude")
+	w.comment(id, "make the title shorter", nil)
+	woke := receive(t, listening)
+	if woke.code != wakeExitCode || !strings.Contains(woke.errOut, "make the title shorter") || woke.out != "" {
+		t.Fatalf("listener: %+v", woke)
+	}
+}
+
+func TestAListenerReconnectsAfterARestart(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	id := w.openPage("restart.html", "<p>x</p>")
+	listening := w.holdStopAsync("s7", "--agent", "claude")
+	w.restart()
+	time.Sleep(2500 * time.Millisecond)
+
+	var view struct{ Agent struct{ State string } }
+	w.api(http.MethodGet, "/api/pages/"+id, nil, &view)
+	if view.Agent.State != "listening" {
+		t.Fatalf("after a restart the open session should be back by itself, got %q", view.Agent.State)
+	}
+	w.comment(id, "after the restart", nil)
+	woke := receive(t, listening)
+	if woke.code != wakeExitCode || !strings.Contains(woke.errOut, "after the restart") {
+		t.Fatalf("listener: %+v", woke)
+	}
+}
+
+func TestOpenRecordsTheAgentSessionFromTheEnvironment(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.vars["CLAUDE_CODE_SESSION_ID"] = "claude-123"
+	id := w.openPage("owned.html", "<p>hi</p>")
+	var view struct{ Page store.Page }
+	w.api(http.MethodGet, "/api/pages/"+id, nil, &view)
+	if view.Page.Session != "claude-123" || view.Page.Agent != "claude" {
+		t.Fatalf("page = %+v", view.Page)
+	}
+}
+
+func TestHooksStayOutOfTheWayWhenFusenIsDown(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.shutdown()
+	for _, event := range []string{"stop --agent claude", "stop --agent codex", "stop", "prompt"} {
+		got := w.hook(strings.Fields(event)[0], "s1", strings.Fields(event)[1:]...)
+		if got.code != 0 || got.out != "" || got.errOut != "" {
+			t.Errorf("%s with fusen down: %+v", event, got)
+		}
+	}
+	pulled := w.run("", "pull")
+	if !strings.Contains(pulled.out, "not running") {
+		t.Errorf("pull: %+v", pulled)
+	}
+	w.serve(mustListen(t, w.vars["FUSEN_PORT"]))
+}
+
+func mustListen(t *testing.T, port string) net.Listener {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:"+port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return listener
+}
+
+func TestUsageMistakes(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	for _, args := range [][]string{{"reply"}, {"reply", "not-an-id", "x"}, {"done", "../etc"}, {"open"}, {"install", "vim"}, {"nope"}} {
+		got := w.run("", args...)
+		if got.code != 1 {
+			t.Errorf("%v: %+v", args, got)
+		}
+	}
+	got := w.run("", "hook", "bogus")
+	if got.code != 0 {
+		t.Errorf("a broken hook call must never fail the agent: %+v", got)
+	}
+	got = w.run("", "help")
+	if got.code != 0 || !strings.Contains(got.out, "Open a page for review") || !strings.Contains(got.out, "FUSEN_LISTEN_WAIT") {
+		t.Errorf("help: %+v", got)
+	}
+	for _, args := range [][]string{{}, {"--help"}, {"-h"}} {
+		bare := w.run("", args...)
+		if bare.code != 0 || bare.out != got.out {
+			t.Errorf("%v: %+v", args, bare)
+		}
+	}
+	got = w.run("", "help", "connect")
+	if got.code != 0 || !strings.Contains(got.out, "fusen connect [command]") || !strings.Contains(got.out, "cloudflare") {
+		t.Errorf("help connect: %+v", got)
+	}
+}
+
+func TestAWrongCallSaysHowToCallIt(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	got := w.run("", "open")
+	if got.code != 1 || got.errOut != "fusen: wrong arguments\nusage: fusen open <file.html> [flags]\n" {
+		t.Errorf("open with no file: %+v", got)
+	}
+	got = w.run("", "open", "--nope", "x.html")
+	if got.code != 1 || !strings.Contains(got.errOut, "-nope") {
+		t.Errorf("a flag fusen doesn't have isn't named: %+v", got)
+	}
+	got = w.run("", "open", "--help")
+	if got.code != 0 || !strings.Contains(got.out, "fusen open <file.html> [flags]") || !strings.Contains(got.out, "--no-browser") {
+		t.Errorf("open --help: %+v", got)
+	}
+	got = w.run("", "connect")
+	if got.code != 1 || !strings.HasPrefix(got.errOut, "fusen: wrong arguments\nusage: fusen connect") {
+		t.Errorf("connect with no target: %+v", got)
+	}
+	got = w.run("", "connect", "aws")
+	if got.code != 1 {
+		t.Errorf("connect to somewhere else: %+v", got)
+	}
+	got = w.run("", "disconnect", "cloudflare", "--keep", "--turn-off")
+	if got.code != 1 {
+		t.Errorf("disconnect with both flags: %+v", got)
+	}
+	got = w.run("", "nope")
+	if got.code != 1 || !strings.Contains(got.errOut, `unknown command "nope"`) {
+		t.Errorf("an unknown command isn't named: %+v", got)
+	}
+	got = w.run("", "install", "vim")
+	if !strings.Contains(got.errOut, `"vim"`) {
+		t.Errorf("an agent fusen doesn't know isn't named: %+v", got)
+	}
+	w.shutdown()
+	got = w.run("", "shares", "bogus")
+	if got.code != 1 {
+		t.Errorf("a wrong call must fail whether or not fusen runs: %+v", got)
+	}
+}
+
+func TestDoctorTellsNotInstalledFromOutOfDate(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	settings := filepath.Join(w.home, ".claude", "settings.json")
+	err := os.MkdirAll(filepath.Dir(settings), 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}}`
+	err = os.WriteFile(settings, []byte(mine), 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := w.run("", "doctor")
+	if !strings.Contains(got.out, "Claude Code: not installed") || strings.Contains(got.out, "out of date") {
+		t.Errorf("before any install:\n%s", got.out)
+	}
+	got = w.run("", "install", "claude")
+	if got.code != 0 {
+		t.Fatalf("install: %+v", got)
+	}
+	got = w.run("", "doctor")
+	if !strings.Contains(got.out, "Claude Code: installed\n") || !strings.Contains(got.out, "Codex: not installed") {
+		t.Errorf("after installing for Claude Code:\n%s", got.out)
+	}
+	stale := strings.ReplaceAll(mine, "say done", "/old/place/fusen hook stop --agent claude")
+	err = os.WriteFile(settings, []byte(stale), 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = w.run("", "doctor")
+	if !strings.Contains(got.out, "Claude Code: installed, but out of date") {
+		t.Errorf("with hooks for another fusen binary:\n%s", got.out)
+	}
+}
+
+func TestInstallAllSkipsAgentsThatAreNotHere(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	err := os.MkdirAll(filepath.Join(w.home, ".claude"), 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := w.run("", "install", "all")
+	if got.code != 0 || !strings.Contains(got.out, "Claude Code:\n") || !strings.Contains(got.out, "Codex: not found, skipped") {
+		t.Fatalf("install all: %+v", got)
+	}
+	_, err = os.Stat(filepath.Join(w.home, ".codex"))
+	if !os.IsNotExist(err) {
+		t.Errorf("a folder was made for an agent that isn't here: %v", err)
+	}
+}
+
+func TestInstallIsIdempotent(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	err := os.MkdirAll(filepath.Join(w.home, ".claude"), 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := w.run("", "install", "all")
+	if first.code != 0 || !strings.Contains(first.out, "created") {
+		t.Fatalf("install: %+v", first)
+	}
+	second := w.run("", "install", "all")
+	if second.code != 0 || strings.Contains(second.out, "created") || strings.Contains(second.out, "updated") {
+		t.Fatalf("second install changed something: %s", second.out)
+	}
+	settings, err := os.ReadFile(filepath.Join(w.home, ".claude", "settings.json"))
+	if err != nil || !strings.Contains(string(settings), `/usr/local/bin/fusen hook stop --agent claude`) {
+		t.Fatalf("settings: %s %v", settings, err)
+	}
+}
+
+func TestVersionAndCompletion(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	for _, args := range [][]string{{"version"}, {"--version"}} {
+		got := w.run("", args...)
+		if got.code != 0 || got.out != "fusen test\n" {
+			t.Errorf("%v: %+v", args, got)
+		}
+	}
+	got := w.run("", "completion", "zsh")
+	if got.code != 0 || !strings.Contains(got.out, "#compdef fusen") {
+		t.Errorf("completion: %+v", got)
+	}
+}
+
+func TestReplyTextMayLookLikeFlags(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	id := w.openPage("p.html", "<p>hi</p>")
+	var view struct{ Page store.Page }
+	w.api(http.MethodGet, "/api/pages/"+id, nil, &view)
+	got := w.run("", "reply", "c_abc", "--not-a-flag", "done")
+	if strings.Contains(got.errOut, "wrong arguments") {
+		t.Errorf("reply read its text as flags: %+v", got)
+	}
+}
+
+func TestListGivesFusenLocalhostLinks(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	id := w.openPage("plan.html", "<p>x</p>")
+	listed := w.run("", "list")
+	if !strings.Contains(listed.out, "http://fusen.localhost:"+w.vars["FUSEN_PORT"]+"/p/"+id+"/") {
+		t.Errorf("list gives the address the browser opens: %q", listed.out)
+	}
+}

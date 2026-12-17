@@ -1,0 +1,40 @@
+[
+  { "name": "plain text is kept", "body": "Why not SQLite?", "expect": { "text": "Why not SQLite?" } },
+  { "name": "spaces and line breaks around it are trimmed", "body": "  \n hi \t\n", "expect": { "text": "hi" } },
+  { "name": "line breaks and tabs inside stay", "body": "a\n\n b\tc", "expect": { "text": "a\n\n b\tc" } },
+  { "name": "control characters inside are not removed", "body": "a\u0007b", "expect": { "text": "a\u0007b" } },
+  { "name": "U+0085 around it is trimmed", "body": "\u0085hi\u0085", "expect": { "text": "hi" } },
+  { "name": "U+FEFF around it is trimmed", "body": "\ufeffhi\ufeff", "expect": { "text": "hi" } },
+  { "name": "only U+0085 is refused", "body": "\u0085", "expect": { "status": 400 } },
+  { "name": "only U+FEFF is refused", "body": "\ufeff", "expect": { "status": 400 } },
+  { "name": "nothing is refused", "body": "", "expect": { "status": 400 } },
+  { "name": "only spaces and line breaks is refused", "body": " \n\t ", "expect": { "status": 400 } },
+  {
+    "name": "exactly 5000 characters are taken",
+    "body": { "$repeat": "a", "times": 5000 },
+    "expect": { "text": { "$repeat": "a", "times": 5000 } }
+  },
+  { "name": "5001 characters are too long", "body": { "$repeat": "a", "times": 5001 }, "expect": { "status": 413 } },
+  {
+    "name": "spaces around 5000 characters do not count",
+    "body": { "$join": ["  ", { "$repeat": "a", "times": 5000 }, "  "] },
+    "expect": { "text": { "$repeat": "a", "times": 5000 } }
+  },
+  {
+    "name": "spaces inside count",
+    "body": { "$join": [{ "$repeat": "a", "times": 2500 }, " ", { "$repeat": "a", "times": 2500 }] },
+    "expect": { "status": 413 }
+  },
+  {
+    "name": "5000 accented letters are taken: characters, not bytes",
+    "body": { "$repeat": "é", "times": 5000 },
+    "expect": { "text": { "$repeat": "é", "times": 5000 } }
+  },
+  {
+    "name": "5000 emoji are taken: one emoji is one character",
+    "body": { "$repeat": "😀", "times": 5000 },
+    "expect": { "text": { "$repeat": "😀", "times": 5000 } }
+  },
+  { "name": "5001 emoji are too long", "body": { "$repeat": "😀", "times": 5001 }, "expect": { "status": 413 } },
+  { "name": "far past the limit is too long", "body": { "$repeat": "a", "times": 20001 }, "expect": { "status": 413 } }
+]

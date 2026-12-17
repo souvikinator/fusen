@@ -1,0 +1,11 @@
+<figure class="clip">
+  {{- with .Get "video" }}
+  <video src="{{ printf "video/%s.mp4" . | relURL }}" poster="{{ printf "video/%s.jpg" . | relURL }}" aria-label="{{ $.Get "alt" }}" autoplay loop muted playsinline controls preload="metadata"></video>
+  {{- end }}
+  {{- with .Get "image" }}
+  <img src="{{ printf "img/%s.png" . | relURL }}" alt="{{ $.Get "alt" }}" loading="lazy">
+  {{- end }}
+  {{- with .Get "caption" }}
+  <figcaption>{{ . }}</figcaption>
+  {{- end }}
+</figure>

@@ -1,0 +1,93 @@
+package cli
+
+import (
+	"bytes"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const oldClaudeSettings = `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "%s hook listen --agent claude"}]}]}}`
+
+type refreshCase struct {
+	home, binary, settings string
+	log                    bytes.Buffer
+}
+
+func newRefreshCase(t *testing.T) *refreshCase {
+	t.Helper()
+	c := &refreshCase{home: t.TempDir(), binary: filepath.Join(t.TempDir(), "fusen")}
+	c.settings = filepath.Join(c.home, ".claude", "settings.json")
+	for _, dir := range []string{filepath.Dir(c.settings), filepath.Join(c.home, ".codex")} {
+		err := os.MkdirAll(dir, 0o755)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := os.WriteFile(c.binary, []byte("#!/bin/sh\n"), 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = os.WriteFile(c.settings, fmt.Appendf(nil, oldClaudeSettings, c.binary), 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func (c *refreshCase) refresh(path string) {
+	a := &app{env: Env{
+		Getenv:     func(key string) string { return map[string]string{"PATH": path}[key] },
+		Home:       c.home,
+		Executable: c.binary,
+		Version:    "new",
+	}}
+	refreshAgents(a, slog.New(slog.NewTextHandler(&c.log, nil)))
+}
+
+func (c *refreshCase) read(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile(c.settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestServeUpdatesTheAgentsFusenIsIn(t *testing.T) {
+	t.Parallel()
+	c := newRefreshCase(t)
+	c.refresh("/nowhere" + string(filepath.ListSeparator) + filepath.Dir(c.binary))
+	settings := c.read(t)
+	if !strings.Contains(settings, `"asyncRewake": true`) || !strings.Contains(settings, c.binary+" hook prompt") {
+		t.Errorf("the old hooks were not brought up to date:\n%s", settings)
+	}
+	if strings.Contains(settings, "hook listen") || strings.Count(settings, "hook stop --agent claude") != 1 {
+		t.Errorf("the old listen hook is still there next to the new one:\n%s", settings)
+	}
+	_, err := os.Stat(filepath.Join(c.home, ".claude", "skills", "fusen", "SKILL.md"))
+	if err != nil {
+		t.Errorf("the skill was not written: %v", err)
+	}
+	_, err = os.Stat(filepath.Join(c.home, ".codex", "hooks.json"))
+	if !os.IsNotExist(err) {
+		t.Errorf("fusen was wired into Codex, which it was never installed into: %v", err)
+	}
+	if !strings.Contains(c.log.String(), "updated agent") || strings.Contains(c.log.String(), "Codex") {
+		t.Errorf("log: %s", c.log.String())
+	}
+}
+
+func TestServeLeavesAgentsAloneWhenNotTheFusenOnPath(t *testing.T) {
+	t.Parallel()
+	c := newRefreshCase(t)
+	before := c.read(t)
+	c.refresh(t.TempDir())
+	after := c.read(t)
+	if after != before {
+		t.Errorf("a fusen that is not on PATH changed the settings:\n%s", after)
+	}
+}

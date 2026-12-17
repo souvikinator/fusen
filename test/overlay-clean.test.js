@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { cleanAnchor, cleanBubble, cleanChanges, cleanKeys, cleanPoints } from '../web/overlay/clean.js';
+
+test('an anchor keeps only the fields fusen uses, at the sizes it allows', () => {
+  const anchor = cleanAnchor({ quote: 'q'.repeat(3000), selector: 'p', x: 4, y: -1, text: 7, onclick: 'evil()' });
+  assert.deepEqual(new Set(Object.keys(anchor)), new Set(['quote', 'selector', 'x', 'y']));
+  assert.equal(anchor.quote.length, 2000);
+  assert.deepEqual([anchor.x, anchor.y], [1, 0], 'positions are fractions of the element');
+  for (const notAnAnchor of [null, undefined, 'p', 7]) {
+    assert.equal(cleanAnchor(notAnAnchor), null);
+  }
+});
+
+test('points are kept only with an id and two real numbers', () => {
+  const points = cleanPoints([
+    { id: 'c_1', x: 10, y: 20, extra: true },
+    { id: 'c_2', x: NaN, y: 1 },
+    { id: 3, x: 1, y: 1 },
+    { x: 1, y: 1 },
+    null,
+  ]);
+  assert.deepEqual({ ...points }, { c_1: { x: 10, y: 20 } });
+  assert.deepEqual(Object.keys(cleanPoints('nope')), []);
+});
+
+test('a selection bubble needs a place, a pin and an anchor', () => {
+  const bubble = { x: 1, y: 2, pin: { x: 3, y: 4 }, anchor: { quote: 'text' } };
+  assert.deepEqual(cleanBubble(bubble), { x: 1, y: 2, pin: { x: 3, y: 4 }, anchor: { quote: 'text' } });
+  assert.equal(cleanBubble({ ...bubble, pin: null }), null);
+  assert.equal(cleanBubble({ ...bubble, anchor: 'text' }), null);
+  assert.equal(cleanBubble(null), null);
+});
+
+const NONE = { count: 0, position: -1, isUpdate: false, unpublished: null };
+
+test('change counts are whole numbers, never negative', () => {
+  assert.deepEqual(cleanChanges({ count: 2.7, position: 1 }), { ...NONE, count: 2, position: 1 });
+  assert.deepEqual(cleanChanges({ count: -3, position: 'first' }), NONE);
+  assert.deepEqual(cleanChanges({}), NONE);
+  assert.deepEqual(cleanChanges({ unpublished: 3.9, isUpdate: true }), { ...NONE, unpublished: 3, isUpdate: true });
+  assert.equal(cleanChanges({ unpublished: 'many', isUpdate: 'yes' }).unpublished, null);
+  assert.equal(cleanChanges({ isUpdate: 'yes' }).isUpdate, false, 'only a real true counts as an update');
+});
+
+test('block keys from the page are short strings, and never too many', () => {
+  assert.deepEqual(cleanKeys(['abc', 7, 'x'.repeat(40)]), ['abc', '', 'x'.repeat(16)]);
+  assert.equal(cleanKeys(Array.from({ length: 60_000 }, () => 'k')).length, 50_000);
+  assert.deepEqual(cleanKeys('nope'), []);
+});
+
+test('a pin for a thread called __proto__ is an ordinary pin', () => {
+  const points = cleanPoints([{ id: '__proto__', x: 1, y: 2 }]);
+  assert.deepEqual(Object.entries(points), [['__proto__', { x: 1, y: 2 }]]);
+  assert.equal(Object.getPrototypeOf(points), null);
+});

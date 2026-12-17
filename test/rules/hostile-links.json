@@ -1,0 +1,16 @@
+[
+  "javascript:alert(1)",
+  "JaVaScRiPt:alert(1)",
+  "javascript://example.com/%0aalert(1)",
+  "java\tscript:alert(1)",
+  "&#106;avascript:alert(1)",
+  "\u0001javascript:alert(1)",
+  "vbscript:msgbox(1)",
+  "data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg==",
+  "blob:https://example.com/1",
+  "file:///etc/passwd",
+  "//example.com/x",
+  "/api/pages",
+  "https:javascript:alert(1)",
+  "mailto"
+]

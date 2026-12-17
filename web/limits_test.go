@@ -1,0 +1,17 @@
+package web
+
+import "testing"
+
+func TestLimitsAreTheSharedOnes(t *testing.T) {
+	t.Parallel()
+	limits := Limits()
+	if limits.GuestNameRunes != 40 || limits.CommentRunes != 5_000 {
+		t.Errorf("name and comment limits: %+v", limits)
+	}
+	if limits.Anchor != (AnchorLimits{Quote: 2_000, Prefix: 200, Suffix: 200, Selector: 1_000, Text: 200, Frame: 1_000}) {
+		t.Errorf("anchor limits: %+v", limits.Anchor)
+	}
+	if limits.Page != (PageLimits{CommentsPerMinute: 120, CommentsPerPage: 2_000, TabsPerPage: 1_000, CommentsPerGuestPerMinute: 20, CommentsPerGuest: 200, TabsPerGuest: 10}) {
+		t.Errorf("page limits: %+v", limits.Page)
+	}
+}

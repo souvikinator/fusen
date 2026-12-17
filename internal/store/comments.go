@@ -1,0 +1,381 @@
+package store
+
+import (
+	"cmp"
+	"slices"
+	"time"
+)
+
+// NewComment is a comment about to be added.
+type NewComment struct {
+	ID        string
+	CreatedAt Time
+
+	Body      string
+	Anchor    Anchor
+	ParentID  string
+	Author    Author
+	GuestName string
+	GuestID   string
+	Ask       bool
+	Private   bool
+	Withdrawn bool
+}
+
+// Comment returns the comment with this id.
+func (s *Store) Comment(id string) (Comment, bool) {
+	return lookup(s, commentsOf, id)
+}
+
+// Threads returns a page's top-level comments with their replies, oldest first.
+func (s *Store) Threads(pageID string) []Thread {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.threads(pageID)
+}
+
+// Thread returns the thread a top-level comment opens.
+func (s *Store) Thread(rootID string) (Thread, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	root := s.data.Comments[rootID]
+	if root == nil || root.IsReply() {
+		return Thread{}, false
+	}
+	return s.data.threadOf(root), true
+}
+
+func (d *state) threads(pageID string) []Thread {
+	all := d.commentsOn(pageID)
+	replies := map[string][]Comment{}
+	for _, comment := range all {
+		if comment.IsReply() {
+			parent := string(comment.ParentID)
+			replies[parent] = append(replies[parent], comment)
+		}
+	}
+	threads := []Thread{}
+	for _, comment := range all {
+		if !comment.IsReply() {
+			threads = append(threads, Thread{Comment: comment, Replies: append([]Comment{}, replies[comment.ID]...)})
+		}
+	}
+	return threads
+}
+
+func (d *state) commentsOn(pageID string) []Comment {
+	var comments []Comment
+	for _, comment := range d.Comments {
+		if comment.PageID == pageID {
+			comments = append(comments, *comment)
+		}
+	}
+	sortByCreated(comments)
+	return comments
+}
+
+func compareCreated(a, b Comment) int {
+	return cmp.Or(a.CreatedAt.Compare(b.CreatedAt.Time), cmp.Compare(a.ID, b.ID))
+}
+
+func sortByCreated(comments []Comment) { slices.SortFunc(comments, compareCreated) }
+
+// AddComment adds a comment, or a reply to a thread's root.
+func (s *Store) AddComment(pageID string, input NewComment) (Comment, error) {
+	var added Comment
+	err := s.write(func(d *state) ([]string, error) {
+		if d.Pages[pageID] == nil {
+			return nil, ErrNoPage
+		}
+		if input.Ask && input.Author != AuthorUser {
+			return nil, ErrNotAsker
+		}
+		id, err := d.commentID(input.ID)
+		if err != nil {
+			return nil, err
+		}
+		comment := &Comment{
+			ID:        id,
+			PageID:    pageID,
+			Author:    input.Author,
+			Body:      input.Body,
+			Anchor:    input.Anchor,
+			Status:    CommentPosted,
+			Private:   input.Private,
+			GuestName: input.GuestName,
+			GuestID:   input.GuestID,
+			Withdrawn: input.Withdrawn,
+			CreatedAt: d.writtenAt(input.CreatedAt),
+		}
+		if input.Ask {
+			sentAt := d.now()
+			comment.Status, comment.SentAt = CommentSent, &sentAt
+		}
+		if input.ParentID != "" {
+			err := d.attachReply(comment, input.ParentID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		d.Comments[comment.ID] = comment
+		added = *comment
+		return []string{pageID}, nil
+	})
+	return added, err
+}
+
+func (d *state) writtenAt(given Time) Time {
+	now := d.now()
+	if given.IsZero() || given.After(now.Time) {
+		return now
+	}
+	return Time{given.UTC().Truncate(time.Millisecond)}
+}
+
+func (d *state) commentID(given string) (string, error) {
+	switch {
+	case given == "":
+		return newID("c", func(id string) bool { return d.Comments[id] != nil }), nil
+	case d.Comments[given] != nil:
+		return "", ErrCommentExists
+	default:
+		return given, nil
+	}
+}
+
+func (d *state) attachReply(reply *Comment, parentID string) error {
+	root := d.rootOf(parentID)
+	if root == nil || root.PageID != reply.PageID {
+		return ErrBadParent
+	}
+	reply.ParentID = Optional(root.ID)
+	reply.Anchor = nil
+	reply.Private = reply.Private || root.Private
+	if reply.Author == AuthorAgent {
+		ask := d.askAnswered(root, parentID)
+		if ask != nil {
+			reply.AskID = ask.ID
+			reply.Private = reply.Private || ask.Private
+		}
+	}
+	if reply.Author == AuthorUser && root.Status == CommentResolved {
+		root.reopen()
+	}
+	return nil
+}
+
+func (d *state) askAnswered(root *Comment, parentID string) *Comment {
+	parent := d.Comments[parentID]
+	if parent.IsAsk() {
+		return parent
+	}
+	var latest *Comment
+	for _, comment := range d.Comments {
+		inThread := comment == root || string(comment.ParentID) == root.ID
+		if inThread && comment.IsAsk() && (latest == nil || compareCreated(*comment, *latest) > 0) {
+			latest = comment
+		}
+	}
+	return latest
+}
+
+func (c *Comment) reopen() {
+	c.ResolvedAt = nil
+	switch {
+	case c.DeliveredAt != nil:
+		c.Status = CommentDelivered
+	case c.SentAt != nil:
+		c.Status = CommentSent
+	default:
+		c.Status = CommentPosted
+	}
+}
+
+func (d *state) rootOf(commentID string) *Comment {
+	comment := d.Comments[commentID]
+	if comment != nil && comment.IsReply() {
+		return d.Comments[string(comment.ParentID)]
+	}
+	return comment
+}
+
+// DeleteComment deletes a message, its question-answer pair, or a whole thread from its root.
+func (s *Store) DeleteComment(pageID, id string) error {
+	return s.delete(pageID, id, "", true)
+}
+
+// DeleteCommentBy deletes a guest's own message, withdrawing it if others depend on it.
+func (s *Store) DeleteCommentBy(pageID, guestID, id string) error {
+	return s.delete(pageID, id, guestID, false)
+}
+
+func (s *Store) delete(pageID, id, guestID string, isOwner bool) error {
+	return s.write(func(d *state) ([]string, error) {
+		comment := d.Comments[id]
+		if comment == nil || comment.PageID != pageID {
+			return nil, ErrNoComment
+		}
+		thread := d.threadOf(d.rootOf(id))
+		plan, err := thread.planDeletion(id, guestID, isOwner)
+		if err != nil {
+			return nil, err
+		}
+		if plan.withdraw != "" {
+			placeholder := d.Comments[plan.withdraw]
+			placeholder.Body, placeholder.Withdrawn = "", true
+		}
+		for _, goneID := range plan.remove {
+			delete(d.Comments, goneID)
+		}
+		return []string{comment.PageID}, nil
+	})
+}
+
+func (d *state) threadOf(root *Comment) Thread {
+	thread := Thread{Comment: *root, Replies: []Comment{}}
+	for _, comment := range d.Comments {
+		if string(comment.ParentID) == root.ID {
+			thread.Replies = append(thread.Replies, *comment)
+		}
+	}
+	sortByCreated(thread.Replies)
+	return thread
+}
+
+// Reveal makes a private comment, its question and its thread's root public.
+func (s *Store) Reveal(pageID, commentID string) (Comment, error) {
+	var revealed Comment
+	err := s.write(func(d *state) ([]string, error) {
+		comment := d.Comments[commentID]
+		root := d.rootOf(commentID)
+		if comment == nil || root == nil || comment.PageID != pageID {
+			return nil, ErrNoComment
+		}
+		comment.Private, root.Private = false, false
+		ask := d.Comments[comment.AskID]
+		if ask != nil {
+			ask.Private = false
+		}
+		revealed = *comment
+		return []string{comment.PageID}, nil
+	})
+	return revealed, err
+}
+
+// Reopen opens the resolved thread a comment belongs to again.
+func (s *Store) Reopen(pageID, commentID string) (Comment, error) {
+	var reopened Comment
+	err := s.write(func(d *state) ([]string, error) {
+		root := d.rootOf(commentID)
+		if root == nil || root.PageID != pageID {
+			return nil, ErrNoComment
+		}
+		if root.Status == CommentResolved {
+			root.reopen()
+		}
+		reopened = *root
+		return []string{root.PageID}, nil
+	})
+	return reopened, err
+}
+
+// Resolve closes the thread a comment belongs to.
+func (s *Store) Resolve(pageID, commentID string) (Comment, error) {
+	var resolved Comment
+	err := s.write(func(d *state) ([]string, error) {
+		root := d.rootOf(commentID)
+		if root == nil || root.PageID != pageID {
+			return nil, ErrNoComment
+		}
+		at := d.now()
+		root.Status = CommentResolved
+		root.ResolvedAt = &at
+		root.HandoffID, root.HandedAt = "", nil
+		resolved = *root
+		return []string{root.PageID}, nil
+	})
+	return resolved, err
+}
+
+// TakePending hands every waiting sent comment on these pages to one listener, oldest first.
+func (s *Store) TakePending(pageIDs []string) (handoffID string, taken []Comment, err error) {
+	err = s.write(func(d *state) ([]string, error) {
+		at := d.now()
+		waiting := d.waitingOn(pageIDs, at)
+		if len(waiting) == 0 {
+			return nil, nil
+		}
+		handoffID = newID("h", d.handoffExists)
+		touched := make([]string, 0, len(waiting))
+		for _, comment := range waiting {
+			comment.HandoffID, comment.HandedAt = handoffID, &at
+			taken = append(taken, *comment)
+			touched = append(touched, comment.PageID)
+		}
+		sortByCreated(taken)
+		return touched, nil
+	})
+	return handoffID, taken, err
+}
+
+func (d *state) waitingOn(pageIDs []string, now Time) []*Comment {
+	var waiting []*Comment
+	for _, comment := range d.Comments {
+		if slices.Contains(pageIDs, comment.PageID) && comment.waiting(now.Time) {
+			waiting = append(waiting, comment)
+		}
+	}
+	return waiting
+}
+
+func (c *Comment) waiting(now time.Time) bool {
+	return c.Status == CommentSent && (c.HandedAt == nil || now.Sub(c.HandedAt.Time) >= HandoffLease)
+}
+
+func (c *Comment) deliver(at Time) {
+	c.Status = CommentDelivered
+	c.DeliveredAt = &at
+	c.HandoffID, c.HandedAt = "", nil
+}
+
+// HandoffLease is how long a hand-over may go unconfirmed before its comments go to the next listener.
+const HandoffLease = time.Minute
+
+func (d *state) handoffExists(id string) bool {
+	for _, comment := range d.Comments {
+		if comment.HandoffID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// Confirm marks a hand-over's comments delivered and returns how many.
+func (s *Store) Confirm(handoffID string) (int, error) {
+	return s.settle(handoffID, func(c *Comment, at Time) { c.deliver(at) })
+}
+
+// Release puts a hand-over's comments back in the queue at once.
+func (s *Store) Release(handoffID string) (int, error) {
+	return s.settle(handoffID, func(c *Comment, _ Time) { c.HandoffID, c.HandedAt = "", nil })
+}
+
+func (s *Store) settle(handoffID string, apply func(*Comment, Time)) (int, error) {
+	count := 0
+	err := s.write(func(d *state) ([]string, error) {
+		if handoffID == "" {
+			return nil, nil
+		}
+		at := d.now()
+		var touched []string
+		for _, comment := range d.Comments {
+			if comment.HandoffID == handoffID && comment.Status == CommentSent {
+				apply(comment, at)
+				count++
+				touched = append(touched, comment.PageID)
+			}
+		}
+		return touched, nil
+	})
+	return count, err
+}

@@ -1,0 +1,51 @@
+import limits from './limits.js';
+
+export const GUEST_NAME_LENGTH = limits.guestNameRunes;
+
+export const NOBODY = [];
+
+export const ERROR_TOAST_MS = 5000;
+
+const SECOND = 1;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+export const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
+
+export function timeAgo(iso) {
+  const seconds = (Date.now() - new Date(iso)) / 1000;
+  if (seconds < MINUTE) {
+    return 'just now';
+  }
+  if (seconds < HOUR) {
+    return `${Math.floor(seconds / MINUTE)}m ago`;
+  }
+  if (seconds < DAY) {
+    return `${Math.floor(seconds / HOUR)}h ago`;
+  }
+  return new Date(iso).toLocaleDateString();
+}
+
+const PLACE_TITLES = { cloudflare: 'Cloudflare', wifi: 'Same wifi', gist: 'GitHub gist' };
+
+export const placeTitle = (name) => PLACE_TITLES[name] ?? name;
+
+export function trackPointer(event, { onMove, onEnd }) {
+  const element = event.currentTarget;
+  element.setPointerCapture(event.pointerId);
+  element.addEventListener('pointermove', onMove);
+  element.addEventListener(
+    'lostpointercapture',
+    () => {
+      element.removeEventListener('pointermove', onMove);
+      onEnd();
+    },
+    { once: true },
+  );
+}
+
+export const placeAt = (x, y) => `left:${x}px; top:${y}px`;
+
+export const isTypingEvent = (event) =>
+  event.composedPath().some((node) => ['TEXTAREA', 'INPUT', 'SELECT'].includes(node.tagName) || node.isContentEditable);

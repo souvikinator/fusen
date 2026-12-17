@@ -1,0 +1,143 @@
+const BAR_MARGIN = 12;
+const BAR_BOTTOM = 16;
+const POP_GAP = 8;
+
+export function barBox(spot, bar, view) {
+  const freeX = Math.max(0, view.width - bar.width - 2 * BAR_MARGIN);
+  const freeY = Math.max(0, view.height - bar.height - BAR_MARGIN - BAR_BOTTOM);
+  const fx = spot ? spot.fx : 0.5;
+  const fy = spot ? spot.fy : 1;
+  return {
+    x: BAR_MARGIN + Math.round(freeX * Math.min(1, Math.max(0, fx))),
+    y: BAR_MARGIN + Math.round(freeY * Math.min(1, Math.max(0, fy))),
+    width: bar.width,
+    height: bar.height,
+  };
+}
+
+export function spotOf(x, y, bar, view) {
+  const freeX = view.width - bar.width - 2 * BAR_MARGIN;
+  const freeY = view.height - bar.height - BAR_MARGIN - BAR_BOTTOM;
+  return {
+    fx: freeX > 0 ? Math.min(1, Math.max(0, (x - BAR_MARGIN) / freeX)) : 0.5,
+    fy: freeY > 0 ? Math.min(1, Math.max(0, (y - BAR_MARGIN) / freeY)) : 1,
+  };
+}
+
+export function dockSide(box, view) {
+  const middle = box.x + box.width / 2;
+  if (middle < view.width / 3) {
+    return 'left';
+  }
+  return middle > (2 * view.width) / 3 ? 'right' : 'center';
+}
+
+const isInTopHalf = (box, view) => box.y + box.height / 2 < view.height / 2;
+
+export function dockStart(box, view) {
+  const isBelow = isInTopHalf(box, view);
+  return { isBelow, side: dockSide(box, view), edge: isBelow ? box.y + box.height + POP_GAP : box.y - POP_GAP };
+}
+
+const MIN_ROOM = 160;
+
+export const roomAt = (dock, view) =>
+  Math.max(MIN_ROOM, (dock.isBelow ? view.height - dock.edge : dock.edge) - BAR_MARGIN);
+
+export function placePop(dock, box, view, size) {
+  const wanted = {
+    left: box.x,
+    right: box.x + box.width - size.width,
+    center: box.x + box.width / 2 - size.width / 2,
+  }[dock.side];
+  const left = Math.min(Math.max(BAR_MARGIN, wanted), Math.max(BAR_MARGIN, view.width - size.width - BAR_MARGIN));
+  const top = dock.edge - (dock.isBelow ? 0 : size.height);
+  const edge = dock.edge + (dock.isBelow ? 1 : -1) * (size.height + POP_GAP);
+  return { left, top, next: { ...dock, edge } };
+}
+
+const PIN_SIZE = 28;
+const CARD_GAP = 10;
+const EDGE_GAP = 8;
+const RIGHT_EDGE_GAP = 12;
+export const CARD_WIDTH = 320;
+export const MIN_CARD = { width: 280, height: 220 };
+
+export const cardRoom = (scroll, view, clear) => ({
+  left: scroll.x + EDGE_GAP,
+  right: scroll.x + view.width - RIGHT_EDGE_GAP,
+  top: scroll.y + clear.top + EDGE_GAP,
+  bottom: scroll.y + view.height - clear.bottom - EDGE_GAP,
+});
+
+export function cardBox(pin, size, room, side) {
+  const right = pin.x + PIN_SIZE + CARD_GAP;
+  const isRight = side ? side === 'right' : right + size.width <= room.right;
+  const natural = pin.y - PIN_SIZE;
+  const top = Math.max(room.top, Math.min(natural, room.bottom - size.height));
+  return {
+    left: Math.max(room.left, isRight ? right : pin.x - size.width - CARD_GAP),
+    top,
+    width: size.width,
+    height: size.height,
+    natural,
+    side: isRight ? 'right' : 'left',
+    edge: top < natural ? 'top' : 'bottom',
+  };
+}
+
+export function fitCard(size, room, pin) {
+  const widest = Math.max(room.right - (pin.x + PIN_SIZE + CARD_GAP), pin.x - CARD_GAP - room.left);
+  return {
+    width: Math.max(MIN_CARD.width, Math.min(size.width, widest)),
+    height: Math.max(MIN_CARD.height, Math.min(size.height, room.bottom - room.top)),
+  };
+}
+
+const within = (value, least, most) => Math.min(Math.max(value, least), Math.max(least, most));
+
+export function resizedCard(start, move, room) {
+  const isRightFree = start.side === 'right';
+  const isBottomFree = start.edge === 'bottom';
+  const right = start.left + start.width;
+  const bottom = start.top + start.height;
+  const width = within(
+    start.width + (isRightFree ? move.x : -move.x),
+    MIN_CARD.width,
+    isRightFree ? room.right - start.left : right - room.left,
+  );
+  const height = isBottomFree
+    ? within(start.height + move.y, MIN_CARD.height, room.bottom - start.top)
+    : within(start.height - move.y, Math.max(MIN_CARD.height, bottom - start.natural), bottom - room.top);
+  return {
+    ...start,
+    width,
+    height,
+    left: isRightFree ? start.left : right - width,
+    top: isBottomFree ? start.top : bottom - height,
+  };
+}
+
+export function unionOf(a, b) {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return {
+    x,
+    y,
+    width: Math.max(a.x + a.width, b.x + b.width) - x,
+    height: Math.max(a.y + a.height, b.y + b.height) - y,
+  };
+}
+
+export const roomForBar = (box, view) =>
+  keepClear(box && { x: box.x, y: box.y, width: box.width, height: box.height }, view);
+
+export function keepClear(box, view) {
+  if (!box) {
+    return { top: 0, bottom: 0 };
+  }
+  const reach = box.reach ?? box;
+  return isInTopHalf(box, view)
+    ? { top: reach.y + reach.height + POP_GAP, bottom: 0 }
+    : { top: 0, bottom: view.height - reach.y + POP_GAP };
+}

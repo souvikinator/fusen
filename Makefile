@@ -1,0 +1,83 @@
+-include .env
+export FUSEN_SITE_URL FUSEN_CLOUDFLARE_CLIENT_ID FUSEN_GITHUB_CLIENT_ID FUSEN_RELEASE_PUBLIC_KEY FUSEN_RELEASE_SIGNING_KEY CLOUDFLARE_PAGES_PROJECT
+
+TOOLS := $(CURDIR)/.tools/bin
+LINT := $(TOOLS)/golangci-lint
+DEADCODE := $(TOOLS)/deadcode
+VULNCHECK := $(TOOLS)/govulncheck
+PKGS := ./cmd/... ./internal/... ./web/...
+# deadcode and govulncheck read the standard library GOROOT and PATH point at, which must be the repo's Go.
+REPO_GO = GOROOT="$$(go env GOROOT)" PATH="$$(go env GOROOT)/bin:$$PATH"
+
+.PHONY: build test lint vuln fmt tools check check-js release install-dev e2e e2e-worker e2e-cloud doc-shots docs docs-build docs-deploy brand clean
+
+build:
+	go build -trimpath -ldflags "$$(scripts/ldflags.sh)" -o dist/fusen ./cmd/fusen
+
+test:
+	go test -race -count=1 $(PKGS)
+
+# deadcode exits 0 on findings, so fail on any output.
+lint: $(LINT) $(DEADCODE)
+	go vet $(PKGS)
+	$(LINT) run $(PKGS)
+	@dead="$$($(REPO_GO) $(DEADCODE) -test $(PKGS))" || exit 1; test -z "$$dead" || { echo "$$dead"; echo "unreachable code found: delete it"; exit 1; }
+
+# Needs the network: it reads the Go and npm vulnerability databases.
+vuln: $(VULNCHECK)
+	$(REPO_GO) $(VULNCHECK) $(PKGS)
+	npm audit
+
+fmt: $(LINT)
+	$(LINT) fmt $(PKGS)
+
+check-js: build
+	npm run check
+
+check: lint test check-js
+
+# make release VERSION=v1.2.3
+release:
+	./scripts/release.sh "$(VERSION)"
+
+install-dev:
+	./scripts/install-dev.sh
+
+e2e: FUSEN_SITE_URL = https://fusen.example/
+e2e: build
+	node scripts/e2e-browser.mjs dist/fusen
+
+e2e-worker:
+	FUSEN_WORKER_E2E=1 go test -count=1 -run TestWorkerOnWrangler ./internal/cloudflare
+
+# CLOUDFLARE_API_TOKEN=... E2E_CF_ACCOUNT=... make e2e-cloud
+e2e-cloud: build
+	node scripts/e2e-cloud.mjs dist/fusen
+
+# make doc-shots [VERSION=v1.2.3]
+doc-shots:
+	go build -trimpath -ldflags "$$(scripts/ldflags.sh $(or $(VERSION),dev))" -o dist/fusen-shots ./cmd/fusen
+	node scripts/doc-shots.mjs dist/fusen-shots
+
+docs:
+	hugo server --source site
+
+docs-build:
+	$(if $(FUSEN_SITE_URL),,$(error set FUSEN_SITE_URL to the docs site's address))
+	hugo --minify --source site --cleanDestinationDir --baseURL "$(FUSEN_SITE_URL)"
+
+docs-deploy: docs-build
+	$(if $(CLOUDFLARE_PAGES_PROJECT),,$(error set CLOUDFLARE_PAGES_PROJECT to the Pages project's name))
+	npx --yes wrangler@4 pages deploy site/public --project-name "$(CLOUDFLARE_PAGES_PROJECT)" --branch main
+
+brand:
+	./scripts/render-brand.sh
+
+tools:
+	./scripts/install-tools.sh
+
+$(LINT) $(DEADCODE) $(VULNCHECK):
+	./scripts/install-tools.sh
+
+clean:
+	rm -rf dist

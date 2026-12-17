@@ -1,0 +1,4 @@
+# Prettier also skips everything in .gitignore.
+web/vendor/
+package-lock.json
+site/layouts/

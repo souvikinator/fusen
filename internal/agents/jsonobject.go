@@ -1,0 +1,93 @@
+package agents
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+)
+
+var errNotObject = errors.New("not a JSON object")
+
+type object []member
+
+type member struct {
+	Key   string
+	Value json.RawMessage
+}
+
+func (o *object) UnmarshalJSON(data []byte) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	token, err := decoder.Token()
+	if err != nil || token != json.Delim('{') {
+		return errNotObject
+	}
+	*o = nil
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return fmt.Errorf("read key: %w", err)
+		}
+		key, ok := token.(string)
+		if !ok {
+			return errNotObject
+		}
+		var value json.RawMessage
+		err = decoder.Decode(&value)
+		if err != nil {
+			return fmt.Errorf("read %q: %w", key, err)
+		}
+		*o = append(*o, member{Key: key, Value: value})
+	}
+	return nil
+}
+
+func (o *object) MarshalJSON() ([]byte, error) {
+	var out bytes.Buffer
+	out.WriteByte('{')
+	for i, m := range *o {
+		if i > 0 {
+			out.WriteByte(',')
+		}
+		key, err := json.Marshal(m.Key)
+		if err != nil {
+			return nil, fmt.Errorf("write key: %w", err)
+		}
+		out.Write(key)
+		out.WriteByte(':')
+		out.Write(m.Value)
+	}
+	out.WriteByte('}')
+	return out.Bytes(), nil
+}
+
+func (o *object) get(key string) json.RawMessage {
+	for _, m := range *o {
+		if m.Key == key {
+			return m.Value
+		}
+	}
+	return nil
+}
+
+func (o *object) set(key string, value json.RawMessage) {
+	for i := range *o {
+		if (*o)[i].Key == key {
+			(*o)[i].Value = value
+			return
+		}
+	}
+	*o = append(*o, member{Key: key, Value: value})
+}
+
+func parseObject(data []byte) (*object, error) {
+	o := &object{}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return o, nil
+	}
+	err := json.Unmarshal(data, o)
+	if err != nil {
+		return nil, fmt.Errorf("parse JSON object: %w", err)
+	}
+	return o, nil
+}

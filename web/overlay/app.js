@@ -1,0 +1,241 @@
+import {
+  html,
+  render,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from '/_fusen/vendor/htm-preact.js';
+import { IS_GUEST, IS_ON_LINK, IS_PHONE } from './api.js';
+import { SelectionBubble } from './components.js';
+import { Controls, OwnerControls } from './controls.js';
+import { useFrame } from './frame.js';
+import { keepClear, roomForBar } from './geometry.js';
+import { attachShell, mountPoint } from './host.js';
+import { useIsPhone, usePageActions, usePageData, useShortcuts, useTheme, useVisibleLayer } from './hooks.js';
+import { initialUi, numberThreads, uiReducer } from './state.js';
+import { useBarSpot, useGuestName, useRememberFold, useSeen, withRememberedFold } from './storage.js';
+import { ComposerPop, Pin, ThreadPop } from './thread.js';
+import { useNews, usePeopleNews, useStartHint, useToast } from './toasts.js';
+import { useServerVersion } from './update.js';
+import { NOBODY, placeAt, plural } from './util.js';
+
+function viewerKind() {
+  if (IS_GUEST) {
+    return 'guest';
+  }
+  return IS_PHONE ? 'phone' : 'owner';
+}
+
+const VIEWER = viewerKind();
+const FLASH_MS = 2300;
+const PIN_MARGIN = 48;
+const OFFLINE_ASK = 'Saved. It goes to the agent once one is listening.';
+
+const forProbe = (threads) => threads.map(({ id, anchor, status }) => ({ id, anchor, status }));
+
+function usePins(numbered, ui, frame) {
+  const { post, isReady, points } = frame;
+  const shown = useMemo(
+    () => numbered.filter(({ thread }) => thread.status !== 'resolved' || thread.id === ui.openId),
+    [numbered, ui.openId],
+  );
+  useEffect(() => post('threads', { threads: forProbe(shown.map(({ thread }) => thread)) }), [shown, post]);
+  return isReady
+    ? shown.filter(({ thread }) => points[thread.id]).map((pin) => ({ ...pin, point: points[pin.thread.id] }))
+    : [];
+}
+
+function useReveal(frame, clear) {
+  const { post, scroll } = frame;
+  return useCallback(
+    (point) => {
+      const top = point.y - scroll.current.y;
+      if (top < clear.top + PIN_MARGIN || top > innerHeight - clear.bottom - PIN_MARGIN) {
+        post('reveal', { y: point.y, offset: clear.top + (innerHeight - clear.top - clear.bottom) / 2 });
+      }
+    },
+    [post, scroll, clear],
+  );
+}
+
+function useGotoFlash({ ui, dispatch, pins, reveal }) {
+  const revealed = useRef(null);
+  const target = pins.find(({ thread }) => thread.id === ui.flashId);
+  useEffect(() => {
+    if (ui.flashId === null) {
+      revealed.current = null;
+    } else if (target && revealed.current !== ui.flashId) {
+      revealed.current = ui.flashId;
+      reveal(target.point);
+    }
+  }, [target, ui.flashId, reveal]);
+  useEffect(() => {
+    const timer = setTimeout(() => dispatch({ type: 'flashed' }), FLASH_MS);
+    return () => clearTimeout(timer);
+  }, [ui.flashId, dispatch]);
+}
+
+function useUpdateNews(changes, notify, post) {
+  useEffect(() => {
+    if (!changes.isUpdate) {
+      return;
+    }
+    const who = VIEWER === 'phone' ? 'You published a new version' : 'The owner updated the page';
+    const parts = changes.count > 0 ? ` · ${plural(changes.count, 'part')} changed` : '';
+    notify({
+      text: `${who}${parts}`,
+      who: { author: 'user', name: VIEWER === 'phone' ? 'You' : 'Owner' },
+      action: changes.count > 0 ? { label: 'Show', run: () => post('nextChange') } : undefined,
+    });
+  }, [changes, notify, post]);
+}
+
+function useRevealOnPhone(isPhone, y, reveal) {
+  useEffect(() => {
+    if (isPhone && y !== undefined) {
+      reveal({ y });
+    }
+  }, [isPhone, y, reveal]);
+}
+
+function PinLayer({ app, pins, clear, reveal }) {
+  const { ui, dispatch, frame, look, actions, guest, isPhone, isUnread } = app;
+  const open = pins.find(({ thread }) => thread.id === ui.openId);
+  useRevealOnPhone(isPhone, open?.point.y ?? ui.composer?.y, reveal);
+  const scroll = frame.scroll.current;
+  const close = () => dispatch({ type: 'closePopovers' });
+  const onComment = () => dispatch({ type: 'comment', composer: { anchor: ui.bubble.anchor, ...ui.bubble.pin } });
+  return html`
+    <div class="pins">
+      <div class="scroller" ref=${frame.scrollerRef}>
+        ${pins.map(
+          ({
+            thread,
+            number,
+            point,
+          }) => html`<${Pin} key=${thread.id} thread=${thread} number=${number} point=${point} look=${look}
+            isOpen=${thread.id === ui.openId} isUnread=${isUnread(thread)} isFlashing=${thread.id === ui.flashId}
+            onFocus=${() => reveal(point)} onClick=${() => dispatch({ type: 'togglePopover', id: thread.id })} />`,
+        )}
+        ${
+          open &&
+          !isPhone &&
+          html`<${ThreadPop} key=${open.thread.id} thread=${open.thread} number=${open.number} point=${open.point}
+            scroll=${scroll} clear=${clear} look=${look} guest=${guest} actions=${actions} onClose=${close} />`
+        }
+        ${ui.composer && isPhone && html`<div class="pin draft" style=${placeAt(ui.composer.x, ui.composer.y)}>+</div>`}
+        ${
+          ui.composer &&
+          !isPhone &&
+          html`<${ComposerPop} key=${`${ui.composer.x},${ui.composer.y}`} composer=${ui.composer} scroll=${scroll} clear=${clear}
+            look=${look} guest=${guest} onPost=${(text, mode, name) => actions.post(text, ui.composer.anchor, name, mode)} onCancel=${close} />`
+        }
+        ${ui.bubble && html`<${SelectionBubble} bubble=${ui.bubble} onComment=${onComment} />`}
+      </div>
+    </div>
+  `;
+}
+
+function useActions({ data, dispatch, frame, toaster }) {
+  const agentNow = useRef(data.agent.state);
+  agentNow.current = data.agent.state;
+  const { post } = frame;
+  const clearSelection = useCallback(() => post('clearSelection'), [post]);
+  const onAsked = useCallback(() => {
+    if (agentNow.current === 'offline') {
+      toaster.flash(OFFLINE_ASK);
+    }
+  }, [toaster]);
+  return usePageActions({ reload: data.reload, dispatch, flash: toaster.flash, clearSelection, onAsked });
+}
+
+function useLook(data, seen) {
+  return useMemo(
+    () => ({ viewer: VIEWER, agentState: data.agent.state, lastSeenOf: seen.lastSeenOf }),
+    [data.agent.state, seen.lastSeenOf],
+  );
+}
+
+const startUi = (ui) => ({ ...withRememberedFold(ui), hasPages: VIEWER === 'owner' });
+
+function useBase() {
+  const [ui, dispatch] = useReducer(uiReducer, initialUi, startUi);
+  const frame = useFrame(dispatch);
+  const toaster = useToast();
+  const { showVersion, reloadPage } = frame;
+  const onNewVersion = useCallback(
+    (version) => (IS_ON_LINK ? showVersion(version) : reloadPage()),
+    [showVersion, reloadPage],
+  );
+  const guestName = useGuestName();
+  const serverVersion = useServerVersion();
+  const data = usePageData({
+    onNewVersion,
+    onServerVersion: serverVersion.hear,
+    flash: toaster.flash,
+    name: IS_GUEST ? guestName.name : '',
+  });
+  useRememberFold(ui.isFolded);
+  const actions = useActions({ data, dispatch, frame, toaster });
+  const theme = useTheme(frame.post);
+  const isPhone = useIsPhone();
+  return { ui, dispatch, frame, toaster, data, guestName, actions, theme, isPhone, serverVersion };
+}
+
+function App() {
+  const base = useBase();
+  const { ui, dispatch, frame, toaster, data, guestName } = base;
+  const { threads, page } = data;
+  const layer = useVisibleLayer();
+  const [spot, keepSpot] = useBarSpot();
+  const [box, setBox] = useState(null);
+  const clear = useMemo(() => keepClear(box, { width: innerWidth, height: innerHeight }), [box]);
+  const room = roomForBar(box, { width: innerWidth, height: innerHeight });
+  const numbered = useMemo(() => numberThreads(threads), [threads]);
+  const isLoaded = page !== null;
+  const openThread = threads.find((thread) => thread.id === ui.openId);
+  const seen = useSeen({ threads, viewer: VIEWER, isLoaded, openThread });
+  const onShow = useCallback((id) => dispatch({ type: 'goto', id }), []);
+  const isHeld = ui.openId !== null || ui.composer !== null;
+  useNews({ numbered, viewer: VIEWER, isLoaded, openId: ui.openId, isHeld }, toaster.notify, onShow);
+  usePeopleNews({ people: data.people ?? NOBODY, isLoaded, isHeld }, toaster);
+  useUpdateNews(frame.changes, toaster.notify, frame.post);
+  useShortcuts(dispatch);
+  useStartHint({ isLoaded, hasThreads: threads.length > 0 }, toaster.flash);
+  useEffect(() => frame.post('mode', { mode: ui.mode }), [ui.mode, frame.post]);
+  useEffect(() => frame.post('open', { id: ui.openId }), [ui.openId, frame.post]);
+  const pins = usePins(numbered, ui, frame);
+  const reveal = useReveal(frame, clear);
+  useGotoFlash({ ui, dispatch, pins, reveal });
+  const look = useLook(data, seen);
+  const guest = IS_GUEST ? guestName : undefined;
+  const app = {
+    ...base,
+    viewer: VIEWER,
+    guest,
+    look,
+    numbered,
+    isUnread: seen.isUnread,
+    spot,
+    keepSpot,
+    onBox: setBox,
+    room,
+  };
+  const Shell = VIEWER === 'owner' ? OwnerControls : Controls;
+  return html`
+    <${PinLayer} app=${app} pins=${pins} clear=${clear} reveal=${reveal} />
+    <div class="layer" ref=${layer}>
+      <${Shell} app=${app} />
+      ${
+        frame.isAway &&
+        html`<button class="away" style=${`top:${clear.top + 8}px`} onClick=${frame.goBack}>This isn't the page under review <u>Back to it</u></button>`
+      }
+    </div>
+  `;
+}
+
+attachShell();
+render(html`<${App} />`, mountPoint);

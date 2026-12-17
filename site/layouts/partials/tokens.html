@@ -1,0 +1,7 @@
+{{- /* colors.js is `export default <JSON>;` after a comment line: read the JSON part. */ -}}
+{{- $module := (resources.Get "fusen/colors.js").Content -}}
+{{- $colors := replaceRE `(?s)^.*?\nexport default (.*);\s*$` "$1" $module | transform.Unmarshal -}}
+<style>
+  :root { color-scheme: light dark;{{ range $name, $value := $colors.light }} {{ printf "--%s: %s;" $name $value | safeCSS }}{{ end }} }
+  @media (prefers-color-scheme: dark) { :root { {{ range $name, $value := $colors.dark }} {{ printf "--%s: %s;" $name $value | safeCSS }}{{ end }} } }
+</style>

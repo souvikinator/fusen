@@ -1,0 +1,45 @@
+[
+  {
+    "name": "a guest's plain comment goes through",
+    "viewer": "guest",
+    "input": {},
+    "expect": { "status": 200, "ask": false, "private": false }
+  },
+  { "name": "a guest may not ask the agent", "viewer": "guest", "input": { "ask": true }, "expect": { "status": 403 } },
+  {
+    "name": "a guest may not make a private comment",
+    "viewer": "guest",
+    "input": { "private": true },
+    "expect": { "status": 403 }
+  },
+  {
+    "name": "a guest may not ask privately",
+    "viewer": "guest",
+    "input": { "ask": true, "private": true },
+    "expect": { "status": 403 }
+  },
+  {
+    "name": "the owner's plain comment goes through",
+    "viewer": "owner",
+    "input": {},
+    "expect": { "status": 200, "ask": false, "private": false }
+  },
+  {
+    "name": "the owner may ask the agent",
+    "viewer": "owner",
+    "input": { "ask": true },
+    "expect": { "status": 200, "ask": true, "private": false }
+  },
+  {
+    "name": "the owner may ask privately",
+    "viewer": "owner",
+    "input": { "ask": true, "private": true },
+    "expect": { "status": 200, "ask": true, "private": true }
+  },
+  {
+    "name": "only a question can be private",
+    "viewer": "owner",
+    "input": { "private": true },
+    "expect": { "status": 400 }
+  }
+]

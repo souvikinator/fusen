@@ -1,0 +1,34 @@
+---
+title: Claude Code
+group: Agents
+weight: 20
+lead: "fusen wakes Claude Code with your comments, even when it is idle."
+description: "Review Claude Code's HTML output with comments: a background hook wakes the idle Claude Code session with your comment, and it edits the file and replies."
+---
+
+{{< clip video="agent-claude" alt="Left, the pricing page in the browser: you comment on the $0 price, “Add a line under this price: No card needed”, and pick Ask agent. Right, Claude Code in the terminal, idle: the comment arrives, Claude edits pricing.html and replies with fusen reply. The page reloads with the new line and the answer shows in the thread." caption="You comment in the browser; the idle Claude Code session picks it up, edits the file and answers. Real recording." >}}
+
+## Connect
+
+```bash
+fusen install claude
+```
+
+This adds two hooks to `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`), and the fusen skill to
+`~/.claude/skills/fusen/`. Restart any Claude Code sessions that are open, so they load the hooks.
+
+## What you see
+
+When Claude finishes a turn, a hook starts listening in the background. Claude is idle: you can
+still type to it, and it uses no tokens.
+
+When you send a comment, Claude wakes up with it. In the terminal it shows as **Stop hook
+feedback**. Claude edits the file, answers under your comment, and listens again.
+
+If you type to Claude yourself, any comments that are waiting go along with your message.
+
+## Good to know
+
+- The listening lasts one day. After that, it starts again when Claude finishes its next turn.
+- Comments go to the session that opened the page. Another Claude session in the same folder
+  doesn't get them.

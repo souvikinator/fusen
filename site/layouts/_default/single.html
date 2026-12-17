@@ -1,0 +1,15 @@
+{{ define "main" }}
+<h1>{{ .Title }}</h1>
+{{ with .Params.lead }}<p class="lead">{{ . }}</p>{{ end }}
+{{ .Content }}
+{{ $pages := slice }}
+{{ range site.Params.groups }}{{ range where site.RegularPages.ByWeight "Params.group" . }}{{ $pages = $pages | append . }}{{ end }}{{ end }}
+{{ $at := -1 }}
+{{ range $i, $p := $pages }}{{ if eq $p.RelPermalink $.RelPermalink }}{{ $at = $i }}{{ end }}{{ end }}
+{{ if ge $at 0 }}
+<nav class="pager">
+  {{ if gt $at 0 }}{{ with index $pages (sub $at 1) }}<a href="{{ .RelPermalink }}">Previous<b>← {{ .LinkTitle }}</b></a>{{ end }}{{ end }}
+  {{ if lt (add $at 1) (len $pages) }}{{ with index $pages (add $at 1) }}<a class="next" href="{{ .RelPermalink }}">Next<b>{{ .LinkTitle }} →</b></a>{{ end }}{{ end }}
+</nav>
+{{ end }}
+{{ end }}

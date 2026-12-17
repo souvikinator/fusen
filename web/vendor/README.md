@@ -1,0 +1,9 @@
+# Vendored browser code
+
+`htm-preact.js` is `preact/standalone.module.js` from [htm](https://github.com/developit/htm)
+3.1.1, unchanged. It bundles htm (Apache-2.0, see `htm-LICENSE`) and Preact with its hooks (MIT, see
+`preact-LICENSE`). It is vendored so the fusen binary serves
+the overlay with no `node_modules` and no network.
+
+To update: `npm pack htm@<version>`, copy `package/preact/standalone.module.js` here, and change
+the version above.

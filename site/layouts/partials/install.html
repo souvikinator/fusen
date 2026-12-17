@@ -1,0 +1,12 @@
+<div class="install">
+  <div class="install-choices" role="group" aria-label="How to install">
+    <button type="button" data-choice="agent" aria-pressed="true">Ask your agent</button>
+    <button type="button" data-choice="terminal" aria-pressed="false">Terminal</button>
+  </div>
+  <div class="install-row">
+    <code data-pane="agent">{{ partial "agent-prompt.html" . }}</code>
+    <code data-pane="terminal" hidden>curl -fsSL https://raw.githubusercontent.com/souvikinator/fusen/main/install.sh | sh
+fusen install claude   # or codex, opencode, pi, omp</code>
+    <button type="button" class="pill dark copy">Copy</button>
+  </div>
+</div>

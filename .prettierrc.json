@@ -1,0 +1,15 @@
+{
+  "singleQuote": true,
+  "printWidth": 120,
+  "embeddedLanguageFormatting": "off",
+  "overrides": [
+    {
+      "files": ["web/overlay/colors.js", "web/overlay/limits.js"],
+      "options": {
+        "singleQuote": false,
+        "quoteProps": "preserve",
+        "trailingComma": "none"
+      }
+    }
+  ]
+}

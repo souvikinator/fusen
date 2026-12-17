@@ -1,0 +1,490 @@
+package server
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"net"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/souvikinator/fusen/internal/config"
+	"github.com/souvikinator/fusen/internal/overlay"
+	"github.com/souvikinator/fusen/internal/people"
+	"github.com/souvikinator/fusen/internal/plain"
+	"github.com/souvikinator/fusen/internal/presence"
+	"github.com/souvikinator/fusen/internal/store"
+	"github.com/souvikinator/fusen/internal/token"
+	"github.com/souvikinator/fusen/web"
+)
+
+const (
+	guestCookie    = "fusen_guest"
+	guestCookieAge = 365 * 24 * 3600
+)
+
+func guestTopic(pageID string) string { return "guest:" + pageID }
+
+func (s *Server) guestHandler() http.Handler {
+	mux := http.NewServeMux()
+	handle := func(pattern string, fn apiFunc) { mux.Handle(pattern, api(s.log, fn)) }
+	mux.HandleFunc("GET /favicon.svg", overlay.Favicon)
+	modules := overlay.ModuleOptions{AnyOrigin: true}
+	mux.Handle("GET /_fusen/vendor/{file}", overlay.Modules("vendor", modules))
+	mux.Handle("GET /_fusen/{file}", overlay.Modules("overlay", modules))
+	mux.HandleFunc("GET /s/{token}", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/s/"+url.PathEscape(r.PathValue("token"))+"/", http.StatusFound)
+	})
+	mux.HandleFunc("GET /s/{token}/{$}", s.guestPage)
+	mux.HandleFunc("GET /s/{token}/content", s.guestContent)
+	handle("GET /s/{token}/api", s.guestView)
+	mux.HandleFunc("GET /s/{token}/api/socket", s.guestSocket)
+	handle("POST /s/{token}/api/comments", s.guestComment)
+	handle("DELETE /s/{token}/api/comments/{comment}", s.guestDelete)
+	return guestOnly(mux)
+}
+
+func isGuestAPI(path string) bool {
+	_, call, _ := strings.Cut(strings.TrimPrefix(path, "/s/"), "/")
+	return call == "api" || strings.HasPrefix(call, "api/")
+}
+
+func (s *Server) share(r *http.Request) (store.Share, error) {
+	share, err := s.store.ShareByToken(r.PathValue("token"))
+	if err != nil {
+		return store.Share{}, err
+	}
+	if !onNetwork(share.Network, net.ParseIP(hostName(r.Host))) {
+		return store.Share{}, errSharePaused
+	}
+	return share, nil
+}
+
+var errSharePaused = errorf(http.StatusGone, "this link was made on another network; ask whoever shared it for a new one")
+
+func (s *Server) guestID(r *http.Request) string {
+	cookie, err := r.Cookie(guestCookie)
+	if err != nil {
+		return ""
+	}
+	secret, signature, ok := strings.Cut(cookie.Value, ".")
+	if !ok || len(secret) < 20 || !hmac.Equal([]byte(signature), []byte(s.signGuest(secret))) {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(secret))
+	return hex.EncodeToString(sum[:8])
+}
+
+func (s *Server) signGuest(secret string) string {
+	mac := hmac.New(sha256.New, []byte("fusen guest cookie\x00"+s.key))
+	mac.Write([]byte(secret))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil)[:16])
+}
+
+func (s *Server) ensureGuestCookie(w http.ResponseWriter, r *http.Request) {
+	if s.guestID(r) != "" {
+		return
+	}
+	secret := token.New()
+	http.SetCookie(w, &http.Cookie{
+		Name:     guestCookie,
+		Value:    secret + "." + s.signGuest(secret),
+		Path:     "/s/",
+		MaxAge:   guestCookieAge,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (s *Server) guestPage(w http.ResponseWriter, r *http.Request) {
+	share, err := s.share(r)
+	if err != nil {
+		s.guestErrorPage(w, err)
+		return
+	}
+	_, err = s.store.LatestVersion(share.PageID)
+	if err != nil {
+		s.guestErrorPage(w, err)
+		return
+	}
+	page, ok := s.store.Page(share.PageID)
+	if !ok {
+		s.guestErrorPage(w, store.ErrNoPage)
+		return
+	}
+	s.ensureGuestCookie(w, r)
+	writeShell(w, http.StatusOK, overlay.ShellHTML(s.guestShell(&page, "/s/"+r.PathValue("token"))), overlay.ShellPolicy("'self'"))
+}
+
+func (s *Server) guestShell(page *store.Page, base string) *overlay.Shell {
+	return &overlay.Shell{
+		PageID:      page.ID,
+		API:         base + "/api",
+		Role:        overlay.RoleGuest,
+		Title:       page.Title,
+		Frame:       base + "/content",
+		FrameOrigin: "null",
+		Sandbox:     overlay.SandboxGuest,
+		Site:        s.site,
+	}
+}
+
+func guestContentPolicy(shellOrigin string) string {
+	return "sandbox " + overlay.SandboxGuest + "; frame-ancestors " + shellOrigin
+}
+
+func guestProbe(pageID, shellOrigin string) overlay.Probe {
+	return overlay.Probe{PageID: pageID, ShellOrigins: []string{shellOrigin}}
+}
+
+func (s *Server) guestContent(w http.ResponseWriter, r *http.Request) {
+	share, err := s.share(r)
+	if err != nil {
+		s.guestErrorPage(w, err)
+		return
+	}
+	version, err := s.store.LatestVersion(share.PageID)
+	if err != nil {
+		s.guestErrorPage(w, err)
+		return
+	}
+	page, err := readPageFile(version.File)
+	if err != nil {
+		s.guestErrorPage(w, err)
+		return
+	}
+	shell := "http://" + r.Host
+	w.Header().Set("Content-Security-Policy", guestContentPolicy(shell))
+	writeHTML(w, http.StatusOK, overlay.InjectProbe(page, guestProbe(share.PageID, shell)))
+}
+
+func (s *Server) guestErrorPage(w http.ResponseWriter, err error) {
+	heading := "This link doesn't work"
+	line := "Ask whoever shared it for a new one."
+	switch {
+	case errors.Is(err, store.ErrShareClosed):
+		heading = "This link has expired"
+	case errors.Is(err, errSharePaused):
+		heading = "This link is paused"
+	case isUnexpected(err):
+		s.log.Error("guest page", "err", err)
+		heading = "Something went wrong"
+		line = "Try again in a minute."
+	}
+	writeHTML(w, statusOf(err), web.Notice(s.site, heading, line))
+}
+
+type guestComment struct {
+	store.Comment
+
+	Mine bool `json:"mine"`
+}
+
+type guestThread struct {
+	guestComment
+
+	Replies []guestComment `json:"replies"`
+}
+
+func asGuest(comment store.Comment, viewer string) guestComment {
+	mine := viewer != "" && comment.GuestID == viewer
+	comment.GuestID, comment.AskID, comment.SentAt, comment.DeliveredAt = "", "", nil, nil
+	if comment.Status != store.CommentResolved {
+		comment.Status = store.CommentPosted
+	}
+	return guestComment{Comment: comment, Mine: mine}
+}
+
+func hiddenFromGuests(comment, root *store.Comment) bool {
+	return comment.Private || root.Private
+}
+
+func sharedThread(thread *store.Thread, withPrivate bool) (store.Thread, bool) {
+	if !withPrivate && hiddenFromGuests(&thread.Comment, &thread.Comment) {
+		return store.Thread{}, false
+	}
+	public := store.Thread{Comment: forPublic(thread.Comment), Replies: []store.Comment{}}
+	for i := range thread.Replies {
+		if withPrivate || !hiddenFromGuests(&thread.Replies[i], &thread.Comment) {
+			public.Replies = append(public.Replies, forPublic(thread.Replies[i]))
+		}
+	}
+	// A deleted root with nothing public under it stays hidden, so guests cannot infer private replies.
+	return public, withPrivate || !thread.Withdrawn || len(public.Replies) > 0
+}
+
+func (s *Server) sharedThreads(pageID string, withPrivate bool) []store.Thread {
+	threads := []store.Thread{}
+	for _, thread := range s.store.Threads(pageID) {
+		public, ok := sharedThread(&thread, withPrivate)
+		if ok {
+			threads = append(threads, public)
+		}
+	}
+	return threads
+}
+
+func forPublic(comment store.Comment) store.Comment {
+	comment.HandoffID, comment.HandedAt = "", nil
+	return comment
+}
+
+func (s *Server) guestThreads(pageID, viewer string) []guestThread {
+	public := s.sharedThreads(pageID, false)
+	threads := make([]guestThread, 0, len(public))
+	for _, thread := range public {
+		view := guestThread{guestComment: asGuest(thread.Comment, viewer), Replies: make([]guestComment, 0, len(thread.Replies))}
+		for _, reply := range thread.Replies {
+			view.Replies = append(view.Replies, asGuest(reply, viewer))
+		}
+		threads = append(threads, view)
+	}
+	return threads
+}
+
+func (s *Server) guestView(r *http.Request) (any, error) {
+	share, err := s.share(r)
+	if err != nil {
+		return nil, err
+	}
+	page, ok := s.store.Page(share.PageID)
+	if !ok {
+		return nil, store.ErrNoPage
+	}
+	version, err := s.store.LatestVersion(page.ID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		pageKey:    map[string]any{"id": page.ID, "title": page.Title, "status": store.PageReview},
+		"threads":  s.guestThreads(page.ID, s.guestID(r)),
+		"people":   s.peopleSeen(page.ID, people.KeyOf(s.guestID(r))),
+		"agent":    agentView{State: presence.Offline},
+		versionKey: map[string]any{"number": version.Number, "createdAt": version.CreatedAt},
+	}, nil
+}
+
+func (s *Server) guestSocket(w http.ResponseWriter, r *http.Request) {
+	share, err := s.share(r)
+	if err != nil {
+		fail(s.log, w, r, err)
+		return
+	}
+	limits, err := s.pageLimits()
+	if err != nil {
+		fail(s.log, w, r, err)
+		return
+	}
+	entry := &door{guest: s.guestID(r), limits: limits}
+	s.hub.stream(w, r, seat{topic: guestTopic(share.PageID), who: s.wifiGuest(r), door: entry}, func(tab *subscriber) { s.peopleChanged(share.PageID, tab) })
+}
+
+type guestCommentRequest struct {
+	commentRequest
+
+	Name string `json:"name"`
+}
+
+func (s *Server) guestWriter(r *http.Request) (store.Share, string, error) {
+	share, err := s.share(r)
+	if err != nil {
+		return store.Share{}, "", err
+	}
+	viewer := s.guestID(r)
+	if viewer == "" {
+		return store.Share{}, "", errorf(http.StatusForbidden, "reload the page to comment")
+	}
+	return share, viewer, nil
+}
+
+func (s *Server) charge(pageID, viewer string, limits config.Limits) error {
+	if !s.limiter.allow(time.Now(), writeBuckets(pageID, viewer, limits)...) {
+		return errorf(http.StatusTooManyRequests, "too many comments at once; wait a minute")
+	}
+	return nil
+}
+
+var errGuestAsk = errorf(http.StatusForbidden, "only the owner asks the agent")
+
+func (s *Server) guestComment(r *http.Request) (any, error) {
+	var req guestCommentRequest
+	err := decode(r, &req)
+	if err != nil {
+		return nil, err
+	}
+	if req.Ask || req.Private {
+		return nil, errGuestAsk
+	}
+	share, viewer, err := s.guestWriter(r)
+	if err != nil {
+		return nil, err
+	}
+	text, err := guestText(req.Body)
+	if err != nil {
+		return nil, err
+	}
+	anchor, err := guestAnchor(req.Anchor)
+	if err != nil {
+		return nil, err
+	}
+	limits, err := s.pageLimits()
+	if err != nil {
+		return nil, err
+	}
+	err = s.mayGuestComment(place{pageID: share.PageID, parentID: req.ParentID, guestID: viewer}, limits, s.isHidden)
+	if err != nil {
+		return nil, err
+	}
+	err = s.charge(share.PageID, viewer, limits)
+	if err != nil {
+		return nil, err
+	}
+	comment, err := s.store.AddComment(share.PageID, store.NewComment{
+		Body: text, Anchor: anchor, ParentID: req.ParentID,
+		Author: store.AuthorGuest, GuestName: guestName(req.Name), GuestID: viewer,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{commentKey: asGuest(comment, viewer)}, nil
+}
+
+type place struct {
+	pageID   string
+	parentID string
+	guestID  string
+}
+
+func (s *Server) mayGuestComment(at place, limits config.Limits, hidden func(*store.Comment) bool) error {
+	all, own := s.countGuestComments(at.pageID, at.guestID)
+	if all >= limits.CommentsPerPage {
+		return errorf(http.StatusTooManyRequests, "this page has too many comments to take more")
+	}
+	if own >= limits.CommentsPerGuest {
+		return errorf(http.StatusTooManyRequests, "you have too many comments on this page to add more")
+	}
+	if at.parentID != "" {
+		parent, ok := s.store.Comment(at.parentID)
+		if !ok || parent.PageID != at.pageID || hidden(&parent) {
+			return store.ErrNoComment
+		}
+	}
+	return nil
+}
+
+func (s *Server) isPrivate(comment *store.Comment) bool {
+	root, ok := s.store.Comment(string(comment.ParentID))
+	if !ok {
+		root = *comment
+	}
+	return hiddenFromGuests(comment, &root)
+}
+
+func (s *Server) isHidden(comment *store.Comment) bool {
+	rootID := comment.ID
+	if comment.IsReply() {
+		rootID = string(comment.ParentID)
+	}
+	thread, ok := s.store.Thread(rootID)
+	if !ok {
+		return true
+	}
+	public, ok := sharedThread(&thread, false)
+	if !ok {
+		return true
+	}
+	return !slices.ContainsFunc(public.Replies, func(reply store.Comment) bool { return reply.ID == comment.ID }) &&
+		public.ID != comment.ID
+}
+
+func (s *Server) countGuestComments(pageID, guestID string) (all, own int) {
+	for _, thread := range s.store.Threads(pageID) {
+		for _, comment := range thread.Messages() {
+			if comment.Author != store.AuthorGuest {
+				continue
+			}
+			all++
+			if comment.GuestID == guestID {
+				own++
+			}
+		}
+	}
+	return all, own
+}
+
+func (s *Server) pageLimits() (config.Limits, error) {
+	settings, err := s.cfg.LoadSettings()
+	if err != nil {
+		return config.Limits{}, err
+	}
+	return settings.PageLimits(), nil
+}
+
+func (s *Server) guestOwnComment(r *http.Request, share *store.Share) (store.Comment, error) {
+	comment, ok := s.store.Comment(r.PathValue("comment"))
+	if !ok || comment.PageID != share.PageID || s.isHidden(&comment) {
+		return store.Comment{}, store.ErrNoComment
+	}
+	return comment, nil
+}
+
+func (s *Server) guestDelete(r *http.Request) (any, error) {
+	share, viewer, err := s.guestWriter(r)
+	if err != nil {
+		return nil, err
+	}
+	comment, err := s.guestOwnComment(r, &share)
+	if err != nil {
+		return nil, err
+	}
+	limits, err := s.pageLimits()
+	if err != nil {
+		return nil, err
+	}
+	err = s.charge(share.PageID, viewer, limits)
+	if err != nil {
+		return nil, err
+	}
+	err = s.store.DeleteCommentBy(share.PageID, viewer, comment.ID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"deleted": true}, nil
+}
+
+// Guest rules here must match web/worker/rules.js; shared cases live in test/rules/guest-*.json.
+func guestText(body string) (string, error) {
+	text, err := commentText(body)
+	if err != nil {
+		return "", err
+	}
+	if len([]rune(text)) > web.Limits().CommentRunes {
+		return "", errorf(http.StatusRequestEntityTooLarge, "comment is too long")
+	}
+	return text, nil
+}
+
+func guestName(name string) string {
+	clean := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return -1
+		}
+		return r
+	}, name)
+	clean = strings.Join(strings.FieldsFunc(clean, plain.IsSpace), " ")
+	runes := []rune(clean)
+	maxRunes := web.Limits().GuestNameRunes
+	if len(runes) > maxRunes {
+		clean = string(runes[:maxRunes])
+	}
+	if clean == "" {
+		return "Guest"
+	}
+	return clean
+}

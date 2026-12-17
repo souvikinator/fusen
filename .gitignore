@@ -1,0 +1,10 @@
+node_modules/
+.claude/
+*.bak
+.env
+.tools/
+.wrangler/
+dist/
+site/public/
+site/resources/
+.hugo_build.lock

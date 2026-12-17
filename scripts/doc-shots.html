@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Checkout latency spike, 12 Nov</title>
+    <style>
+      body { font: 16px/1.6 -apple-system, system-ui, sans-serif; color: #1b1b1b; background: #fafafa; margin: 0; }
+      main { max-width: 760px; margin: 0 auto; padding: 48px 24px 160px; }
+      .kicker { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #777; margin: 0 0 6px; }
+      h1 { font-size: 34px; line-height: 1.15; margin: 0 0 8px; }
+      .meta { color: #666; margin: 0 0 32px; font-size: 15px; }
+      .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 36px; }
+      .stat { background: #fff; border: 1px solid #e6e6e6; border-radius: 10px; padding: 14px 16px; }
+      .stat b { display: block; font-size: 26px; }
+      .stat span { color: #666; font-size: 14px; }
+      .bad { color: #c2261d; }
+      h2 { font-size: 21px; margin: 32px 0 8px; }
+      .chart { background: #fff; border: 1px solid #e6e6e6; border-radius: 10px; padding: 16px; margin: 16px 0; }
+      table { width: 100%; border-collapse: collapse; font-size: 15px; background: #fff; border: 1px solid #e6e6e6; border-radius: 10px; }
+      td, th { text-align: left; padding: 9px 14px; border-bottom: 1px solid #eee; }
+      @media (max-width: 600px) { .stats { grid-template-columns: 1fr 1fr; } h1 { font-size: 27px; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <p class="kicker">Incident review</p>
+      <h1>Checkout latency spike, 12 Nov</h1>
+      <p class="meta">p99 latency on POST /checkout, 14:02 to 15:40 UTC. Written from traces and deploy logs.</p>
+      <div class="stats">
+        <div class="stat"><b class="bad" id="peak">2.4 s</b><span>p99 at the peak (normally 380 ms)</span></div>
+        <div class="stat"><b id="rollback">98 min</b><span>until the rollback finished</span></div>
+        <div class="stat"><b id="timeouts">1.8%</b><span>checkouts that timed out</span></div>
+      </div>
+      <h2>What happened</h2>
+      <p id="cause">
+        Release 4.12 added a price check to the cart service. For large carts it ran one query per item instead of one
+        per cart, and the connection pool ran dry under the lunchtime peak.
+      </p>
+      <div class="chart">
+        <svg viewBox="0 0 700 180" width="100%" role="img" aria-label="p99 latency over time">
+          <g stroke="#eee">
+            <line x1="40" y1="20" x2="690" y2="20" />
+            <line x1="40" y1="80" x2="690" y2="80" />
+            <line x1="40" y1="140" x2="690" y2="140" />
+          </g>
+          <g fill="#888" font-size="11">
+            <text x="4" y="24">2.4s</text>
+            <text x="4" y="84">1.2s</text>
+            <text x="4" y="144">0.4s</text>
+            <text x="40" y="172">13:30</text>
+            <text x="250" y="172">14:30</text>
+            <text x="470" y="172">15:30</text>
+            <text x="650" y="172">16:00</text>
+          </g>
+          <polyline
+            fill="none"
+            stroke="#d6362c"
+            stroke-width="2.5"
+            points="40,142 120,140 190,143 250,141 290,118 330,70 370,30 410,22 450,34 490,60 520,110 550,140 620,142 690,141"
+          />
+        </svg>
+      </div>
+      <h2>Timeline</h2>
+      <table>
+        <tr>
+          <th>Time (UTC)</th>
+          <th>Event</th>
+        </tr>
+        <tr>
+          <td>13:55</td>
+          <td>Release 4.12 rolls out to all regions</td>
+        </tr>
+        <tr>
+          <td>14:02</td>
+          <td>p99 crosses 1 s; the latency alert fires</td>
+        </tr>
+        <tr>
+          <td>14:31</td>
+          <td>On-call links the spike to the cart service</td>
+        </tr>
+        <tr>
+          <td>15:40</td>
+          <td>Rollback to 4.11 finishes; p99 back to normal</td>
+        </tr>
+      </table>
+      <h2>What we're changing</h2>
+      <p>
+        Batch the price check into one query per cart, and add a load test with 200-item carts to the release checklist.
+      </p>
+    </main>
+  </body>
+</html>
