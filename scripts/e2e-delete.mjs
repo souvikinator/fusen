@@ -13,6 +13,22 @@ const isSame = (a, b) => Math.abs(a - b) < 0.6;
 const edges = (driver, expr) =>
   driver.shell(`const box = (${expr}).getBoundingClientRect(); return [box.left, box.right, box.top, box.bottom]`);
 
+// The sheet may still be scrolling the picked message into view: read every box at once, after two reads agree.
+async function stillEdges(driver, exprs) {
+  const read = () =>
+    driver.shell(
+      `return [${exprs.join(', ')}].map((el) => { const box = el.getBoundingClientRect(); return [box.left, box.right, box.top, box.bottom]; })`,
+    );
+  let last = await read();
+  await waitFor(async () => {
+    const now = await read();
+    const isStill = JSON.stringify(now) === JSON.stringify(last);
+    last = now;
+    return isStill;
+  });
+  return last;
+}
+
 const confirmState = (driver) =>
   driver.shell(
     `const box = ${CONFIRM}; return box && { text: box.querySelector('span').textContent, yes: box.querySelector('.btn.danger').textContent, focus: R.activeElement?.textContent ?? '', doomed: ${ROWS}.filter((row) => row.classList.contains('doomed')).length, count: qa('.pop .rowconfirm').length }`,
@@ -190,11 +206,11 @@ async function questionAndAnswer({ check, owner, fusen, ask }) {
       pair.doomed === 2,
     JSON.stringify(pair),
   );
-  const [rowAt, confirmAt, textAt, bodyAt] = await Promise.all([
-    edges(owner, `${ROWS}[5]`),
-    edges(owner, CONFIRM),
-    edges(owner, `${CONFIRM}.querySelector('span')`),
-    edges(owner, `${ROWS}[5].querySelector('.body')`),
+  const [rowAt, confirmAt, textAt, bodyAt] = await stillEdges(owner, [
+    `${ROWS}[5]`,
+    CONFIRM,
+    `${CONFIRM}.querySelector('span')`,
+    `${ROWS}[5].querySelector('.body')`,
   ]);
   check(
     'the confirm sits right under the last marked row, on the same edges, its text on the message column',
@@ -383,10 +399,10 @@ export async function tapToSelect({ check, tab, index }) {
   const { shell } = tab;
   await tapRow(tab, index);
   const shown = await waitFor(() => shell(`return !!q('.sheet .msg.selected .rowact')`));
-  const [bodyAt, buttonAt, rowAt] = await Promise.all([
-    edges(tab, `${SHEET_ROWS}[${index}].querySelector('.body')`),
-    edges(tab, `${SHEET_ROWS}[${index}].querySelector('.rowact')`),
-    edges(tab, `${SHEET_ROWS}[${index}]`),
+  const [bodyAt, buttonAt, rowAt] = await stillEdges(tab, [
+    `${SHEET_ROWS}[${index}].querySelector('.body')`,
+    `${SHEET_ROWS}[${index}].querySelector('.rowact')`,
+    `${SHEET_ROWS}[${index}]`,
   ]);
   const look = await shell(
     `const button = ${SHEET_ROWS}[${index}].querySelector('.rowact'); const style = getComputedStyle(button); return { color: style.color, red: getComputedStyle(q('.ui')).getPropertyValue('--red-strong').trim(), height: button.getBoundingClientRect().height, background: getComputedStyle(${SHEET_ROWS}[${index}]).backgroundColor }`,
@@ -411,11 +427,11 @@ async function openPhoneConfirm({ check, tab, index, text, yes }) {
     const state = await sheetConfirm(tab);
     return state?.focus === 'Cancel' && state;
   });
-  const [doomedAt, textAt, confirmAt, rowAt] = await Promise.all([
-    edges(tab, `q('.sheet .msg.doomed')`),
-    edges(tab, `q('.sheet .rowconfirm span')`),
-    edges(tab, `q('.sheet .rowconfirm')`),
-    edges(tab, `${SHEET_ROWS}[${index}].querySelector('.body')`),
+  const [doomedAt, textAt, confirmAt, rowAt] = await stillEdges(tab, [
+    `q('.sheet .msg.doomed')`,
+    `q('.sheet .rowconfirm span')`,
+    `q('.sheet .rowconfirm')`,
+    `${SHEET_ROWS}[${index}].querySelector('.body')`,
   ]);
   check(
     'phone: Delete opens the confirm, its text on the message column and its edges on the row’s',
