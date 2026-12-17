@@ -344,6 +344,15 @@ async function guestOpensOneTabTooMany({ tab, check, chrome, shots, home, link }
   await tab.cdp('Page.bringToFront');
 }
 
+const guestState = async ({ shell, evalIn }) => ({
+  pins: await shell(`return qa('button.pin').map((pin) => pin.textContent + '@' + pin.style.transform)`),
+  toast: await shell(`return q('.toast')?.textContent ?? ''`),
+  view: await shell(
+    `const api = document.querySelector('script[data-fusen-api]').dataset.fusenApi; const view = await (await fetch(api)).json(); return view.threads.map((t) => ({ author: t.author, body: t.body.slice(0, 30), anchor: t.anchor }))`,
+  ),
+  heard: await evalIn(null, `return window.__heard.filter((line) => /^(points|threads) /.test(line)).slice(-4)`),
+});
+
 async function guestOnPhone({ tab, check, link }) {
   const { cdp, shell, inPage, navigate, click, pressKey } = tab;
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
@@ -354,23 +363,26 @@ async function guestOnPhone({ tab, check, link }) {
     `const r = document.getElementById('title').getBoundingClientRect(); return { x: r.left + 30, y: r.top + 8 }`,
   );
   await click(guestPhoneLead.x, guestPhoneLead.y);
-  check(
-    'phone: a new guest is asked for their name on the sheet',
-    await waitFor(() => shell(`return !!q('.sheet input.name')`)),
-  );
+  const asked = await waitFor(() => shell(`return !!q('.sheet input.name')`));
+  if (!asked) {
+    console.log(
+      'PHONE DEBUG',
+      JSON.stringify({
+        at: guestPhoneLead,
+        under: await shell(
+          `const el = document.elementFromPoint(${guestPhoneLead.x}, ${guestPhoneLead.y}); return el ? el.tagName + '.' + el.className : null`,
+        ),
+        mode: await inPage(`return document.documentElement.dataset.fusenMode ?? 'none'`),
+        sheet: await shell(`return q('.sheet')?.outerHTML.slice(0, 300) ?? null`),
+        ...(await guestState(tab)),
+      }),
+    );
+  }
+  check('phone: a new guest is asked for their name on the sheet', asked);
   await pressKey('Escape');
   await pressKey('Escape');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false });
 }
-
-const guestState = async ({ shell, evalIn }) => ({
-  pins: await shell(`return qa('button.pin').map((pin) => pin.textContent + '@' + pin.style.transform)`),
-  toast: await shell(`return q('.toast')?.textContent ?? ''`),
-  view: await shell(
-    `const api = document.querySelector('script[data-fusen-api]').dataset.fusenApi; const view = await (await fetch(api)).json(); return view.threads.map((t) => ({ author: t.author, body: t.body.slice(0, 30), anchor: t.anchor }))`,
-  ),
-  heard: await evalIn(null, `return window.__heard.filter((line) => /^(points|threads) /.test(line)).slice(-4)`),
-});
 
 async function guestComments({ tab, check, api, pageId, link }) {
   const { cdp, logs, evalIn, shell, inPage, navigate, click } = tab;
