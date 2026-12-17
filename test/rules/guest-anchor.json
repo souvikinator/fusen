@@ -119,5 +119,28 @@
   { "name": "an anchor that is a string", "anchor": "body", "expect": { "status": 400 } },
   { "name": "an anchor that is a list", "anchor": [], "expect": { "status": 400 } },
   { "name": "an anchor that is a number", "anchor": 0, "expect": { "status": 400 } },
-  { "name": "an anchor that is false", "anchor": false, "expect": { "status": 400 } }
+  { "name": "an anchor that is false", "anchor": false, "expect": { "status": 400 } },
+  {
+    "name": "the controls that show a hidden part are kept, in order",
+    "anchor": { "quote": "q", "opens": ["#tabs > button:nth-of-type(2)", "#more"] },
+    "expect": { "anchor": { "quote": "q", "opens": ["#tabs > button:nth-of-type(2)", "#more"] } }
+  },
+  {
+    "name": "no controls to open is left out",
+    "anchor": { "quote": "q", "opens": [] },
+    "expect": { "anchor": { "quote": "q" } }
+  },
+  {
+    "name": "a null list of controls is left out",
+    "anchor": { "quote": "q", "opens": null },
+    "expect": { "anchor": { "quote": "q" } }
+  },
+  {
+    "name": "more than four controls",
+    "anchor": { "quote": "q", "opens": ["#a", "#b", "#c", "#d", "#e"] },
+    "expect": { "status": 400 }
+  },
+  { "name": "a control that is not text", "anchor": { "quote": "q", "opens": ["#a", 7] }, "expect": { "status": 400 } },
+  { "name": "an empty control", "anchor": { "quote": "q", "opens": [""] }, "expect": { "status": 400 } },
+  { "name": "controls that are not a list", "anchor": { "quote": "q", "opens": "#a" }, "expect": { "status": 400 } }
 ]

@@ -120,6 +120,11 @@ function locateElement(anchor, doc) {
   return element ? { element } : null;
 }
 
+export const isShown = (hit) => (hit.range ?? hit.element).getClientRects().length > 0;
+
+export const hitOf = (anchor, view, index = textIndex(view.doc)) =>
+  locateQuote(anchor, index) ?? locateElement(anchor, view.doc);
+
 export const lastLineRect = (range) => [...range.getClientRects()].at(-1) ?? range.getBoundingClientRect();
 
 export const besideText = (rect, offset) => ({
@@ -127,10 +132,8 @@ export const besideText = (rect, offset) => ({
   y: rect.top + offset.y + scrollY + rect.height / 2 + PIN_OFFSET.y,
 });
 
-const isShown = (hit) => (hit.range ?? hit.element).getClientRects().length > 0;
-
 function pinPoint(anchor, view, index) {
-  const hit = locateQuote(anchor, index) ?? locateElement(anchor, view.doc);
+  const hit = hitOf(anchor, view, index);
   if (!hit || !isShown(hit)) {
     return null;
   }

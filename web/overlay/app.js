@@ -78,6 +78,28 @@ function useGotoFlash({ ui, dispatch, pins, reveal }) {
   }, [ui.flashId, dispatch]);
 }
 
+const HIDDEN = 'This comment is on a part of the page that’s hidden right now';
+
+function useUncover({ ui, pins, threads, frame, flash }) {
+  const asked = useRef(null);
+  const isPinned = pins.some(({ thread }) => thread.id === ui.flashId);
+  const wanted = threads.find((thread) => thread.id === ui.flashId);
+  useEffect(() => {
+    if (!isPinned && wanted?.anchor && asked.current !== wanted.id) {
+      asked.current = wanted.id;
+      frame.post('uncover', { id: wanted.id });
+    }
+    if (ui.flashId === null) {
+      asked.current = null;
+    }
+  }, [wanted, isPinned, ui.flashId, frame.post]);
+  useEffect(() => {
+    if (ui.hiddenShown > 0) {
+      flash(HIDDEN);
+    }
+  }, [ui.hiddenShown, flash]);
+}
+
 function useUpdateNews(changes, notify, post) {
   useEffect(() => {
     if (!changes.isUpdate) {
@@ -210,6 +232,7 @@ function App() {
   const pins = usePins(numbered, ui, frame);
   const reveal = useReveal(frame, clear);
   useGotoFlash({ ui, dispatch, pins, reveal });
+  useUncover({ ui, pins, threads, frame, flash: toaster.flash });
   const look = useLook(data, seen);
   const guest = IS_GUEST ? guestName : undefined;
   const app = {

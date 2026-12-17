@@ -7,6 +7,7 @@ export const initialUi = {
   panel: null,
   listTab: 'open',
   flashId: null,
+  hiddenShown: 0,
   isFolded: false,
   isSheetFolded: false,
   hasPages: false,
@@ -75,6 +76,8 @@ const transitions = {
     panel: null,
     flashId: action.id,
   }),
+  uncovered: (state, action) =>
+    action.isShown || action.id !== state.flashId ? state : { ...state, hiddenShown: state.hiddenShown + 1 },
   flashed: (state) => ({ ...state, flashId: null }),
   closePopovers: withoutPopovers,
   posted: (state) => ({ ...state, composer: null, mode: 'browse' }),
