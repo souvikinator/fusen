@@ -340,8 +340,11 @@ async function guestOpensOneTabTooMany({ tab, check, chrome, shots, home, link }
     await toast(),
   );
   fs.rmSync(settings);
+  // Close the tab itself, not just our connection to it, so the main tab is the only one left in front.
+  await extra.cdp('Page.close');
   extra.close();
   await tab.cdp('Page.bringToFront');
+  await waitFor(() => tab.shell(`return document.visibilityState === 'visible'`));
 }
 
 const guestState = async ({ shell, evalIn }) => ({
@@ -366,6 +369,22 @@ async function guestOnPhone({ tab, check, link }) {
   await click(guestPhoneLead.x, guestPhoneLead.y);
   const asked = await waitFor(() => shell(`return !!q('.sheet input.name')`));
   if (!asked) {
+    await inPage(
+      `window.__c = []; for (const t of ['pointerdown','mousedown','click','touchstart']) document.addEventListener(t, (e) => window.__c.push(t + ' ' + e.clientX + ',' + e.clientY + ' ' + e.target.tagName + ' trusted=' + e.isTrusted), true); return 1`,
+    );
+    await click(guestPhoneLead.x, guestPhoneLead.y);
+    await sleep(800);
+    console.log(
+      'PROBE2',
+      JSON.stringify({
+        events: await inPage(`return window.__c`),
+        vis: await inPage(
+          `return [document.visibilityState, document.hasFocus(), innerWidth, innerHeight, location.pathname]`,
+        ),
+        shellVis: await shell(`return [document.visibilityState, document.hasFocus(), innerWidth]`),
+        sheet: await shell(`return !!q('.sheet input.name')`),
+      }),
+    );
     console.log(
       'PHONE DEBUG',
       JSON.stringify({
