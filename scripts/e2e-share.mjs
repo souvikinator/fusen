@@ -362,7 +362,7 @@ async function lostTap({ shell, inPage, click }, at) {
     events: await inPage(`return window.__c ?? 'frame reloaded'`),
     seen: await inPage(`return [document.visibilityState, document.hasFocus(), innerWidth, innerHeight]`),
     shell: await shell(
-      `return [document.visibilityState, document.hasFocus(), innerWidth, q('#fusen-page').getAttribute('src')]`,
+      `return [document.visibilityState, document.hasFocus(), innerWidth, document.getElementById('fusen-page').getAttribute('src')]`,
     ),
     opened: await shell(`return !!q('.pop textarea, .sheet textarea')`),
   };
