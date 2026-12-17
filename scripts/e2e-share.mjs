@@ -208,7 +208,12 @@ async function turnOffAndOn({ tab, check, footer, wifiSwitch, confirmText }) {
   );
   await shell(`q('.confirm .btn.ink').click(); return 1`);
   const link = await waitFor(() => shell(`return q('.linkrow input')?.value ?? ''`), 5000);
-  check('the page can be shared again after turning it off', /^http:\/\/[\d.]+:/.test(link || ''), link);
+  check(
+    'the page can be shared again after turning it off',
+    /^http:\/\/[\d.]+:/.test(link || ''),
+    link ||
+      (await shell(`return { toast: q('.toast')?.textContent ?? '', confirm: q('.confirm')?.textContent ?? '' }`)),
+  );
   const again = await footer();
   check('and it is still version 2', again.version === 'Version 2', JSON.stringify(again));
   return link;
