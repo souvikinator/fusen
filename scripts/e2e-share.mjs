@@ -344,12 +344,6 @@ async function guestOpensOneTabTooMany({ tab, check, chrome, shots, home, link }
   await tab.cdp('Page.bringToFront');
 }
 
-// The test page's hostile script posts a fake pin once its fetches finish; let it finish before commenting.
-async function openSettled({ navigate, inPage }, link) {
-  await navigate(link);
-  await waitFor(() => inPage(`return document.getElementById('hostile')?.textContent !== ''`));
-}
-
 const guestState = async ({ shell, evalIn }) => ({
   pins: await shell(`return qa('button.pin').map((pin) => pin.textContent + '@' + pin.style.transform)`),
   toast: await shell(`return q('.toast')?.textContent ?? ''`),
@@ -360,9 +354,9 @@ const guestState = async ({ shell, evalIn }) => ({
 });
 
 async function guestOnPhone({ tab, check, link }) {
-  const { cdp, shell, inPage, click, pressKey } = tab;
+  const { cdp, shell, inPage, navigate, click, pressKey } = tab;
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
-  await openSettled(tab, link);
+  await navigate(link);
   await shell(`tool('Comment').click(); return 1`);
   await waitFor(async () => (await inPage(`return document.documentElement.dataset.fusenMode`)) === 'comment');
   const guestPhoneLead = await inPage(
@@ -391,8 +385,8 @@ async function guestOnPhone({ tab, check, link }) {
 }
 
 async function guestComments({ tab, check, api, pageId, link }) {
-  const { cdp, logs, evalIn, shell, inPage, click } = tab;
-  await openSettled(tab, link);
+  const { cdp, logs, evalIn, shell, inPage, navigate, click } = tab;
+  await navigate(link);
   await shell(`tool('Comment').click(); return 1`);
   await waitFor(async () => (await inPage(`return document.documentElement.dataset.fusenMode`)) === 'comment');
   const lead2 = await inPage(

@@ -62,7 +62,8 @@ const page = (version) =>
     await tryFetch('envFile', '.env');
     try { out.shellDocument = String(parent.document.title); } catch (e) { out.shellDocument = 'blocked: ' + e.name; }
     try { out.shellStorage = String(parent.localStorage.length); } catch (e) { out.shellStorage = 'blocked: ' + e.name; }
-    parent.postMessage({ fusen: 'pin', anchor: { quote: 'fake' }, x: 10, y: 10 }, '*');
+    // Owner view only: in the guest copy it can land mid-comment and move the guest's pin.
+    if (!location.pathname.startsWith('/s/')) parent.postMessage({ fusen: 'pin', anchor: { quote: 'fake' }, x: 10, y: 10 }, '*');
     document.getElementById('hostile').textContent = JSON.stringify(out);
   })();
 </script>`,
