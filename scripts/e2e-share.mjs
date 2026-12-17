@@ -363,6 +363,15 @@ async function guestOnPhone({ tab, check, link }) {
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false });
 }
 
+const guestState = async ({ shell, evalIn }) => ({
+  pins: await shell(`return qa('button.pin').map((pin) => pin.textContent + '@' + pin.style.transform)`),
+  toast: await shell(`return q('.toast')?.textContent ?? ''`),
+  view: await shell(
+    `const api = document.querySelector('script[data-fusen-api]').dataset.fusenApi; const view = await (await fetch(api)).json(); return view.threads.map((t) => ({ author: t.author, body: t.body.slice(0, 30), anchor: t.anchor }))`,
+  ),
+  heard: await evalIn(null, `return window.__heard.filter((line) => /^(points|threads) /.test(line)).slice(-4)`),
+});
+
 async function guestComments({ tab, check, api, pageId, link }) {
   const { cdp, logs, evalIn, shell, inPage, navigate, click } = tab;
   await navigate(link);
@@ -399,7 +408,11 @@ async function guestComments({ tab, check, api, pageId, link }) {
   await shell(`q('.pop textarea').focus(); return 1`);
   await cdp('Input.insertText', { text: 'From a guest' });
   await shell(`sendBtn().click(); return 1`);
-  check('guest can comment through the shell', await waitFor(() => shell(`return qa('button.pin').length === 2`)));
+  const posted = await waitFor(() => shell(`return qa('button.pin').length === 2`));
+  if (!posted) {
+    console.log('GUEST POST DEBUG', JSON.stringify(await guestState(tab), null, 1));
+  }
+  check('guest can comment through the shell', posted);
   await shell(
     `qa('button.pin').sort((a, b) => parseInt(b.textContent) - parseInt(a.textContent))[0].click(); return 1`,
   );
