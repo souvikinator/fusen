@@ -357,6 +357,7 @@ async function guestOnPhone({ tab, check, link }) {
   const { cdp, shell, inPage, navigate, click, pressKey } = tab;
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
   await navigate(link);
+  await waitFor(() => shell(`return qa('button.pin').length >= 1`));
   await shell(`tool('Comment').click(); return 1`);
   await waitFor(async () => (await inPage(`return document.documentElement.dataset.fusenMode`)) === 'comment');
   const guestPhoneLead = await inPage(
