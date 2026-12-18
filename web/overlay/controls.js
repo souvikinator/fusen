@@ -143,10 +143,10 @@ function usePublished({ app, remember }) {
   return useCallback(
     async (number) => {
       const keys = await frame.pageKeys();
+      if (keys) {
+        remember(number, keys);
+      }
       try {
-        if (keys) {
-          remember(number, keys);
-        }
         await data.reload();
       } catch (error) {
         toaster.flash(`Published, but couldn't refresh this view: ${error.message}`, ERROR_TOAST_MS);

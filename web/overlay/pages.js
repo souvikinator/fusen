@@ -9,7 +9,7 @@ export function newCount(heard, seen) {
   return seen === null ? 0 : heard.filter(({ id, at }) => seen[id] === undefined || at > seen[id]).length;
 }
 
-export const folderName = (folder) => folder.split(/[/\\]/).findLast(Boolean) ?? folder;
+export const lastPart = (folder) => folder.split(/[/\\]/).findLast(Boolean) ?? folder;
 
 export function tileColor(folder) {
   let hash = 0;
@@ -89,7 +89,7 @@ function projectBlocks(items, folded, isSearching) {
   const byFolder = Map.groupBy(items, (item) => item.folder);
   return [...byFolder].map(([folder, inFolder]) => ({
     key: folder,
-    label: folderName(folder),
+    label: lastPart(folder),
     folder,
     items: inFolder,
     state: busiest(inFolder),

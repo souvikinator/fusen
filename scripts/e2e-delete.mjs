@@ -1,12 +1,11 @@
 import { waitFor } from './e2e-lib.mjs';
 
-const NEWEST_PIN = `qa('button.pin').sort((a, b) => parseInt(b.textContent) - parseInt(a.textContent))[0]`;
 const PIN = (number) => `q('button.pin[aria-label="Comment ${number}"]')`;
 export const ROWS = `qa('.pop .msg')`;
 export const TRASH = (row) => `${ROWS}[${row}].querySelector('.mdel')`;
 export const BODIES = `${ROWS}.map((row) => row.querySelector('.body').textContent)`;
 const CONFIRM = `q('.pop .rowconfirm')`;
-const CLOSE = `q('.pop .hb[aria-label=Close]').click(); return 1`;
+const CLOSE = `closePop(); return 1`;
 const SLOW_MS = 700;
 const isSame = (a, b) => Math.abs(a - b) < 0.6;
 
@@ -30,19 +29,18 @@ const refusedWith = (driver, id) =>
   );
 
 export async function guestDeletes({ check, guest, fusen, api, pageId }) {
-  const { shell, cdp, shot } = guest;
+  const { shell, typeIn, shot } = guest;
   let view = await api(`/api/pages/${pageId}`);
   const ana = view.threads.find((thread) => thread.body === 'From a guest');
   const owners = view.threads.flatMap((thread) => thread.replies).find((reply) => reply.private);
   fusen('reply', ana.id, 'Noted, thanks Ana');
-  await shell(`${NEWEST_PIN}.click(); return 1`);
+  await shell(`newestPin().click(); return 1`);
   for (const [count, text] of [
     [3, 'Ana again'],
     [4, 'Ana once more'],
   ]) {
     await waitFor(() => shell(`return ${ROWS}.length === ${count - 1}`));
-    await shell(`q('.pop textarea').focus(); return 1`);
-    await cdp('Input.insertText', { text });
+    await typeIn('.pop textarea', text);
     await shell(`sendBtn().click(); return 1`);
     await waitFor(() => shell(`return ${ROWS}.length === ${count}`));
   }
@@ -105,6 +103,13 @@ export async function guestDeletes({ check, guest, fusen, api, pageId }) {
 }
 
 const lookTheme = (driver, theme) => driver.shell(`q('.ui').dataset.theme = '${theme}'; return 1`);
+
+async function shotBothThemes(driver, name) {
+  await driver.shot(name);
+  await lookTheme(driver, 'dark');
+  await driver.shot(`${name}-dark`);
+  await lookTheme(driver, 'light');
+}
 
 async function singleAndBusy({ check, owner }) {
   const { shell } = owner;
@@ -178,7 +183,7 @@ async function askedWhileWorking({ check, owner, handOver }) {
 }
 
 async function questionAndAnswer({ check, owner, fusen, ask }) {
-  const { shell, shot } = owner;
+  const { shell } = owner;
   fusen('reply', ask.id, 'Commit 4f2a broke it.');
   await waitFor(() => shell(`return ${ROWS}.length === 6`));
   await shell(`${TRASH(4)}.click(); return 1`);
@@ -212,10 +217,7 @@ async function questionAndAnswer({ check, owner, fusen, ask }) {
     tints[0] === tints[1] && tints[1] === tints[2] && tints[0] !== 'rgba(0, 0, 0, 0)',
     tints.join(' / '),
   );
-  await shot('15-owner-delete-pair');
-  await lookTheme(owner, 'dark');
-  await shot('15-owner-delete-pair-dark');
-  await lookTheme(owner, 'light');
+  await shotBothThemes(owner, '15-owner-delete-pair');
 }
 
 async function oneConfirmAtATime({ check, owner }) {
@@ -235,9 +237,7 @@ async function goneUnderneath({ check, owner, guest, mine }) {
   await owner.shell(`${TRASH(2)}.click(); return 1`);
   await waitFor(() => confirmState(owner));
   const before = await owner.shell(`return ${ROWS}.length`);
-  await guest.shell(
-    `const api = document.querySelector('script[data-fusen-page]').dataset.fusenApi; const response = await fetch(api + '/comments/' + ${JSON.stringify(mine.id)}, { method: 'DELETE', headers: { 'x-fusen': '1' } }); return response.status`,
-  );
+  await refusedWith(guest, mine.id);
   check(
     'when the message goes under an open confirm, the confirm closes by itself',
     await waitFor(() => owner.shell(`return !${CONFIRM} && ${ROWS}.length === ${before - 1} && !!q('.pop')`)),
@@ -442,10 +442,7 @@ export async function phoneDeletesOwn({ check, tab, pins }) {
   await tab.click(200, (header[2] + header[3]) / 2);
   check('phone: tapping elsewhere deselects it', await waitFor(() => shell(`return !q('.sheet .msg.selected')`)));
   await openPhoneConfirm({ check, tab, index: 0, text: 'This deletes the whole thread.', yes: 'Delete thread' });
-  await shot('18-phone-delete-confirm');
-  await shell(`q('.ui').dataset.theme = 'dark'; return 1`);
-  await shot('18-phone-delete-confirm-dark');
-  await shell(`q('.ui').dataset.theme = 'light'; return 1`);
+  await shotBothThemes(tab, '18-phone-delete-confirm');
   await shell(`q('.sheet .rowconfirm .btn.danger').click(); return 1`);
   const told = await waitFor(() => shell(`return /Thread deleted/.test(q('.toast')?.textContent ?? '')`));
   const gone = await waitFor(() => shell(`return !q('.sheet') && qa('button.pin').length === ${pins - 1}`));
@@ -457,7 +454,7 @@ export async function phoneDeletesOwn({ check, tab, pins }) {
 }
 
 export async function phoneConfirmsOnThread({ check, tab }) {
-  const { shell, shot, pressKey } = tab;
+  const { shell, pressKey } = tab;
   await waitFor(() => shell(`return ${SHEET_ROWS}.length > 3`));
   const count = await shell(`return ${SHEET_ROWS}.length`);
   const row = await shell(
@@ -470,10 +467,7 @@ export async function phoneConfirmsOnThread({ check, tab }) {
     text: 'This deletes the question and the agent’s answers.',
     yes: 'Delete',
   });
-  await shot('19-phone-delete-thread-confirm');
-  await shell(`q('.ui').dataset.theme = 'dark'; return 1`);
-  await shot('19-phone-delete-thread-confirm-dark');
-  await shell(`q('.ui').dataset.theme = 'light'; return 1`);
+  await shotBothThemes(tab, '19-phone-delete-thread-confirm');
   await pressKey('Escape');
   check(
     'phone: Escape closes only the confirm, and the sheet stays',

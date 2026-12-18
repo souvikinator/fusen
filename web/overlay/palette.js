@@ -2,7 +2,7 @@ import { html, useEffect, useMemo, useRef, useState } from '/_fusen/vendor/htm-p
 import { request, SITE } from './api.js';
 import { Icon, Logo } from './icons.js';
 import {
-  folderName,
+  lastPart,
   listPages,
   neighbourOf,
   newCount,
@@ -38,7 +38,6 @@ const EMPTY = {
 };
 
 const rowId = (id) => `pages-row-${id}`;
-const fileName = (file) => file.split(/[/\\]/).at(-1);
 const agentTip = (agent) => `${agent.label || 'Agent'} ${AGENT_DOING[agent.state]}`;
 
 function removeNote(item, isHere) {
@@ -57,7 +56,7 @@ const withNews = (pages) => pages.map((page) => ({ ...page, fresh: newCount(page
 const Dot = ({ state }) => html`<span class="dot ${state}" />`;
 
 const Tile = ({ folder }) =>
-  html`<span class="tile" style=${`--tile:${tileColor(folder)}`} aria-hidden="true">${folderName(folder).slice(0, 1).toUpperCase()}</span>`;
+  html`<span class="tile" style=${`--tile:${tileColor(folder)}`} aria-hidden="true">${lastPart(folder).slice(0, 1).toUpperCase()}</span>`;
 
 const Fact = ({ name, text, children }) =>
   html`<span class=${name} role="img" aria-label=${text} data-tip=${text}>${children}</span>`;
@@ -91,7 +90,7 @@ function AskRow({ item, isFlat, isHere, ask, actions }) {
 
 function PageRow({ item, isFlat, isHere, isSelected, isLeaving, now, actions }) {
   const when = whenLabel(item.activeAt, now);
-  const where = isFlat ? when : `${folderName(item.folder)}, ${when}`;
+  const where = isFlat ? when : `${lastPart(item.folder)}, ${when}`;
   const onAnimationEnd = (event) => {
     if (event.target === event.currentTarget) {
       actions.left(item.id);
@@ -109,7 +108,7 @@ function PageRow({ item, isFlat, isHere, isSelected, isLeaving, now, actions }) 
       <span class="text">
         <span class="tt">${item.title}</span>
         <span class="sub">${isHere ? html`<b>You’re here</b>` : where}<span class="file"
-            >${fileName(item.file)}</span
+            >${lastPart(item.file)}</span
           ></span
         >
       </span>

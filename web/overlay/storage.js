@@ -6,10 +6,9 @@ import { GUEST_NAME_LENGTH } from './util.js';
 const seenKey = (pageId) => `fusen:seen:${pageId}`;
 const BAR_KEY = 'fusen:bar';
 
-export const readStored = (key) => localStorage.getItem(key);
+const readStored = (key) => localStorage.getItem(key);
 
-export const writeStored = (key, value) =>
-  value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value);
+const writeStored = (key, value) => (value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value));
 
 const isFlagOn = (key) => readStored(key) === '1';
 
@@ -46,25 +45,30 @@ export function useStoredChoice(key, choices) {
   return [choice, choose];
 }
 
+function useStoredJson(key, isValid) {
+  const [value, setValue] = useState(() => {
+    const stored = readJson(key);
+    return isValid(stored) ? stored : null;
+  });
+  const keep = useCallback(
+    (next) => {
+      writeJson(key, next);
+      setValue(next);
+    },
+    [key],
+  );
+  return [value, keep];
+}
+
 const FOLD_KEY = 'fusen:toolbar-folded';
 
 export const withRememberedFold = (ui) => ({ ...ui, isFolded: isFlagOn(FOLD_KEY) });
 
 const CARD_SIZE_KEY = 'fusen:thread-size';
 
-function readCardSize() {
-  const size = readJson(CARD_SIZE_KEY);
-  return Number.isFinite(size?.width) && Number.isFinite(size?.height) ? size : null;
-}
+const isCardSize = (size) => Number.isFinite(size?.width) && Number.isFinite(size?.height);
 
-export function useCardSize() {
-  const [size, setSize] = useState(readCardSize);
-  const keep = useCallback((next) => {
-    writeJson(CARD_SIZE_KEY, next);
-    setSize(next);
-  }, []);
-  return [size, keep];
-}
+export const useCardSize = () => useStoredJson(CARD_SIZE_KEY, isCardSize);
 
 export function useRememberFold(isFolded) {
   useEffect(() => writeFlag(FOLD_KEY, isFolded), [isFolded]);
@@ -118,14 +122,4 @@ export function useSeen({ threads, viewer, isLoaded, openThread }) {
 
 const isSpot = (spot) => Number.isFinite(spot?.fx) && Number.isFinite(spot?.fy);
 
-export function useBarSpot() {
-  const [spot, setSpot] = useState(() => {
-    const saved = readJson(BAR_KEY);
-    return isSpot(saved) ? saved : null;
-  });
-  const keep = useCallback((next) => {
-    setSpot(next);
-    writeJson(BAR_KEY, next);
-  }, []);
-  return [spot, keep];
-}
+export const useBarSpot = () => useStoredJson(BAR_KEY, isSpot);

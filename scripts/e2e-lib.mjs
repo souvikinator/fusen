@@ -51,6 +51,8 @@ export const waitFor = async (fn, ms = 5000) => {
   return fn();
 };
 
+const pageLink = (port) => new RegExp(String.raw`http://(?:fusen\.localhost|127\.0\.0\.1):${port}/p/(p_[0-9a-f]+)/`);
+
 export function throwawayFusen({ bin, port, folder }) {
   const home = path.join(folder, 'home');
   const project = path.join(folder, 'project');
@@ -64,7 +66,8 @@ export function throwawayFusen({ bin, port, folder }) {
     FUSEN_NO_BROWSER: '1',
   };
   delete env.CLAUDE_CODE_SESSION_ID;
-  const run = (...args) => execFileSync(bin, args, { env, cwd: project, encoding: 'utf8' });
+  const runIn = (cwd, args) => execFileSync(bin, args, { env, cwd, encoding: 'utf8' });
+  const run = (...args) => runIn(project, args);
   const stop = () => {
     try {
       run('stop');
@@ -72,11 +75,30 @@ export function throwawayFusen({ bin, port, folder }) {
       console.error(`fusen stop failed (it may still be on ports ${port}-${port + 2}): ${error.message}`);
     }
   };
+  const root = `http://127.0.0.1:${port}`;
   const api = async (route) => {
-    const response = await fetch(`http://127.0.0.1:${port}${route}`);
+    const response = await fetch(`${root}${route}`);
     return response.json();
   };
-  return { env, home, project, run, stop, api };
+  const open = (file, { title, session = 'e2e', cwd = project } = {}) => {
+    const said = runIn(cwd, ['open', file, '--session', session, ...(title ? ['--title', title] : [])]);
+    const [url, pageId] = said.match(pageLink(port)).slice(0, 2);
+    return { url, pageId };
+  };
+  const comment = async (pageId, fields) => {
+    const response = await fetch(`${root}/api/pages/${pageId}/comments`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-fusen': '1' },
+      body: JSON.stringify(fields),
+    });
+    const data = await response.json();
+    return data.comment;
+  };
+  const threads = async (pageId) => {
+    const view = await api(`/api/pages/${pageId}`);
+    return view.threads;
+  };
+  return { env, home, project, run, stop, api, open, comment, threads };
 }
 
 async function debuggingPort(profile) {
@@ -213,8 +235,14 @@ const SHELL_HELPERS = [
   `const btn = (t) => qa('button').find((b) => b.textContent.trim().startsWith(t) || (b.getAttribute('aria-label') ?? '').startsWith(t));`,
   `const tool = (t) => qa('.toolbar button').find((b) => (b.getAttribute('aria-label') ?? '').startsWith(t));`,
   `const sendBtn = () => q('.rbox .ract > .split > .btn:not(.caret)') ?? q('.rbox .ract > .btn');`,
+  `const pin = (n) => qa('button.pin').find((one) => parseInt(one.textContent) === n);`,
+  `const newestPin = () => qa('button.pin').sort((a, b) => parseInt(b.textContent) - parseInt(a.textContent))[0];`,
+  `const closePop = () => q('.pop .hb[aria-label=Close]').click();`,
   `const unpublishedPill = () => qa('.pill').find((pill) => /not published/.test(pill.textContent));`,
 ].join(' ');
+
+// The modifiers bit Chrome's Input.dispatchKeyEvent uses for Shift.
+const SHIFT = 8;
 
 const KEY_CODES = {
   Tab: 9,
@@ -226,6 +254,7 @@ const KEY_CODES = {
   ArrowDown: 40,
   Home: 36,
   End: 35,
+  c: 67,
 };
 
 function frameTools({ cdp, contexts, oopifs }) {
@@ -268,16 +297,20 @@ function inputTools(cdp) {
     await mouse('mousePressed', x, y);
     await mouse('mouseReleased', x, y);
   };
-  const pressKey = async (key) => {
-    const keyEvent = { key, code: key, windowsVirtualKeyCode: KEY_CODES[key], ...(key === 'Enter' && { text: '\r' }) };
+  const pressKey = async (key, { shift = false } = {}) => {
+    const keyEvent = {
+      key,
+      code: key,
+      windowsVirtualKeyCode: KEY_CODES[key],
+      ...(key === 'Enter' && { text: '\r' }),
+      ...(shift && { modifiers: SHIFT }),
+    };
     await cdp('Input.dispatchKeyEvent', { type: key === 'Enter' ? 'keyDown' : 'rawKeyDown', ...keyEvent });
     await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...keyEvent });
   };
   const typeText = (text) => cdp('Input.insertText', { text });
   return { mouse, click, pressKey, typeText };
 }
-
-export const pageLink = (port) => new RegExp(String.raw`http://fusen\.localhost:${port}/p/p_[0-9a-f]+/`);
 
 export function driverFor(tab, shots) {
   const { cdp } = tab;
@@ -292,14 +325,39 @@ export function driverFor(tab, shots) {
     await cdp('Page.navigate', { url });
     await waitFor(() => shell(`return !window.__stale && !!q('.toolbar')`));
   };
-  const start = async ({ width = 1280, height = 800, mobile = false, scale = 2 } = {}) => {
+  const commentMode = async () => {
+    await shell(`tool('Comment').click(); return 1`);
+    return waitFor(
+      async () => (await frames.inPage(`return document.documentElement.dataset.fusenMode`)) === 'comment',
+    );
+  };
+  const pointOn = (id, dx) =>
+    frames.inPage(
+      `const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { x: r.left + ${dx}, y: r.top + 8 }`,
+    );
+  const input = inputTools(cdp);
+  const typeIn = async (selector, text) => {
+    await shell(`q(${JSON.stringify(selector)}).focus(); return 1`);
+    await input.typeText(text);
+  };
+  const pickMode = async (label) => {
+    await shell(`q('.pop .caret').click(); return 1`);
+    await waitFor(() => shell(`return !!q('.splitmenu')`));
+    await shell(
+      `qa('.splitmenu [role=menuitemradio]').find((row) => row.querySelector('b').textContent === ${JSON.stringify(label)}).click(); return 1`,
+    );
+    return waitFor(() => shell(`return !q('.splitmenu')`));
+  };
+  const resize = ({ width = 1280, height = 800, mobile = false, scale = 2 } = {}) =>
+    cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile });
+  const start = async (size) => {
     await cdp('Runtime.enable');
     await cdp('Page.enable');
     await cdp('Log.enable');
     await cdp('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true });
-    await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile });
+    await resize(size);
   };
-  return { ...tab, ...frames, ...inputTools(cdp), shell, shot, navigate, start };
+  return { ...tab, ...frames, ...input, shell, shot, navigate, resize, commentMode, pointOn, typeIn, pickMode, start };
 }
 
 export const testPage = ({ title, heading, version, lead, end, style = '', before = '', after = '' }) =>
@@ -323,12 +381,13 @@ export function finisher() {
   };
 }
 
-export function listen({ bin, env, cwd, session, seconds }) {
+export function listen({ bin, env, cwd, session, seconds, onFinish }) {
   const child = spawn(bin, ['hook', 'stop', '--agent', 'claude', '--session', session, '--timeout', `${seconds}s`], {
     env,
     cwd,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
+  onFinish(() => child.kill());
   const said = [];
   child.stdout.resume();
   child.stderr.on('data', (chunk) => {
@@ -350,3 +409,6 @@ export async function peopleRows(driver) {
   await driver.pressKey('Escape');
   return listed ?? [];
 }
+
+export const changedTags = (driver) =>
+  driver.inPage(`return [...document.querySelectorAll('[data-fusen-changed]')].map((e) => e.tagName).join()`);

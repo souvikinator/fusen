@@ -5,7 +5,10 @@ const handedOver = async ({ child, said }) => {
   let code = 'timeout';
   try {
     [code] = await once(child, 'exit', { signal: AbortSignal.timeout(8000) });
-  } catch {
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      throw error;
+    }
     child.kill();
   }
   return { code, text: said.join('') };
@@ -74,14 +77,10 @@ async function pageIsIsolated({ tab, check, port: PORT }) {
 }
 
 async function firstComment({ tab, check, api, pageId }) {
-  const { cdp, evalIn, shell, inPage, shot, click } = tab;
+  const { cdp, shell, shot, click, pressKey, pointOn, commentMode } = tab;
   await shot('01-desktop-loaded');
 
-  await shell(`tool('Comment').click(); return 1`);
-  check(
-    'comment cursor in the page',
-    await waitFor(async () => (await inPage(`return document.documentElement.dataset.fusenMode`)) === 'comment'),
-  );
+  check('comment cursor in the page', await commentMode());
   check(
     'the Comment tool shows it is on, and a hint says what to do',
     await waitFor(() =>
@@ -90,9 +89,7 @@ async function firstComment({ tab, check, api, pageId }) {
       ),
     ),
   );
-  const lead = await inPage(
-    `const r = document.getElementById('lead').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 8 }`,
-  );
+  const lead = await pointOn('lead', 40);
   await click(lead.x, lead.y);
   const composerOpen = await waitFor(() => shell(`return !!q('.pop textarea')`));
   check('click in the page opens the composer in the shell', composerOpen);
@@ -112,19 +109,8 @@ async function firstComment({ tab, check, api, pageId }) {
   await cdp('Input.insertText', { text: 'Show p95 too' });
   check('the send button comes on with text', await shell(`return !sendBtn().disabled`));
   const lineHeight = await shell(`return q('.pop textarea').offsetHeight`);
-  const pressEnter = async (modifiers = 0) => {
-    await cdp('Input.dispatchKeyEvent', {
-      type: 'keyDown',
-      key: 'Enter',
-      code: 'Enter',
-      windowsVirtualKeyCode: 13,
-      text: '\r',
-      modifiers,
-    });
-    await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
-  };
   for (let line = 0; line < 3; line += 1) {
-    await pressEnter(8);
+    await pressKey('Enter', { shift: true });
   }
   const grown = await shell(
     `const box = q('.pop textarea'); return { lines: box.value.split('\\n').length, height: box.offsetHeight }`,
@@ -134,12 +120,9 @@ async function firstComment({ tab, check, api, pageId }) {
     grown.lines === 4 && grown.height > lineHeight && (await shell(`return !!q('.pop textarea')`)),
     JSON.stringify({ ...grown, lineHeight }),
   );
-  await pressEnter();
+  await pressKey('Enter');
   const pinShown = await waitFor(() => shell(`return qa('button.pin').length === 1`));
   check('pin appears after posting, and the composer closes', pinShown && !(await shell(`return !!q('.pop')`)));
-  if (!pinShown) {
-    console.log('HEARD', JSON.stringify(await evalIn(null, 'return window.__heard.slice(-12)'), null, 1));
-  }
   const view = await api(`/api/pages/${pageId}`);
   check(
     'a plain comment is stored as posted, not as a question for the agent',
@@ -158,7 +141,7 @@ async function firstComment({ tab, check, api, pageId }) {
       ),
     ),
   );
-  await shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
+  await shell(`closePop(); return 1`);
   return lead;
 }
 
@@ -191,7 +174,7 @@ async function pinFollowsScroll({ tab, check, lead }) {
 }
 
 async function askFromSelection({ tab, check, api, pageId, focused, modeRows, openModes, pickMode }) {
-  const { cdp, shell, inPage, pressKey } = tab;
+  const { shell, inPage, pressKey, typeIn } = tab;
   await shell(`q('.toolbar .tool.on')?.click(); return 1`);
   await inPage(
     `const t = document.getElementById('title').firstChild; const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, 7); getSelection().removeAllRanges(); getSelection().addRange(r); document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); return 1`,
@@ -200,8 +183,7 @@ async function askFromSelection({ tab, check, api, pageId, focused, modeRows, op
   check('selecting text shows the Comment bubble', bubble);
   await shell(`q('.bubble').click(); return 1`);
   await waitFor(() => shell(`return !!q('.pop textarea')`));
-  await shell(`q('.pop textarea').focus(); return 1`);
-  await cdp('Input.insertText', { text: 'Name the service' });
+  await typeIn('.pop textarea', 'Name the service');
   check('the arrow next to the send button opens who sees it', await openModes());
   const ownerModes = await modeRows();
   check(
@@ -260,7 +242,7 @@ async function askFromSelection({ tab, check, api, pageId, focused, modeRows, op
       shell(`return q('.pop .label')?.textContent === 'Waits for the agent' && !!q('.pop .msg .mdel')`),
     ),
   );
-  await shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
+  await shell(`closePop(); return 1`);
   return askThread;
 }
 
@@ -297,8 +279,8 @@ async function agentAnswers({ tab, check, fusen, api, pageId, agentListens, askT
     'the thread says the agent is on it, and that it is writing',
     await waitFor(() => shell(`return q('.pop .label')?.textContent === 'Agent is on it' && !!q('.pop .typerow')`)),
   );
-  await shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
-  await shell(`qa('button.pin').find((pin) => parseInt(pin.textContent) === 1).click(); return 1`);
+  await shell(`closePop(); return 1`);
+  await shell(`pin(1).click(); return 1`);
   await waitFor(() => shell(`return q('.pop .tnum')?.textContent === '#1'`));
   fusen('reply', askThread.id, 'The service is checkout-api');
   check(
@@ -307,7 +289,7 @@ async function agentAnswers({ tab, check, fusen, api, pageId, agentListens, askT
       (await shell(`return !q('.toast')?.textContent.includes('Agent answered')`)),
     await shell(`return q('.toast')?.textContent ?? ''`),
   );
-  await shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
+  await shell(`closePop(); return 1`);
   check(
     'once it closes, the answer pops up by the bar, with Show',
     await waitFor(
@@ -331,7 +313,7 @@ async function agentAnswers({ tab, check, fusen, api, pageId, agentListens, askT
     ),
   );
   await shot('02-desktop-thread');
-  await shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
+  await shell(`closePop(); return 1`);
   check(
     'reading it clears the mark',
     await waitFor(() =>
@@ -341,12 +323,11 @@ async function agentAnswers({ tab, check, fusen, api, pageId, agentListens, askT
 }
 
 async function askPrivately({ tab, check, fusen, api, pageId, agentListens, pickMode }) {
-  const { cdp, shell } = tab;
-  await shell(`qa('button.pin').find((pin) => parseInt(pin.textContent) === 1).click(); return 1`);
+  const { shell, typeIn } = tab;
+  await shell(`pin(1).click(); return 1`);
   await waitFor(() => shell(`return q('.pop .tnum')?.textContent === '#1'`));
   check('a thread opens with the box on Reply', await shell(`return sendBtn().textContent.trim() === 'Reply'`));
-  await shell(`q('.pop textarea').focus(); return 1`);
-  await cdp('Input.insertText', { text: 'Is p95 worth adding?' });
+  await typeIn('.pop textarea', 'Is p95 worth adding?');
   check('picking Ask agent privately', await pickMode('Ask agent privately'));
   check(
     'the box turns private and says only you and the agent see it',
@@ -363,15 +344,15 @@ async function askPrivately({ tab, check, fusen, api, pageId, agentListens, pick
       ),
     ),
   );
-  await shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
-  await shell(`qa('button.pin').find((pin) => parseInt(pin.textContent) === 1).click(); return 1`);
+  await shell(`closePop(); return 1`);
+  await shell(`pin(1).click(); return 1`);
   check(
     'opening the thread again puts the box back on Reply',
     await waitFor(() =>
       shell(`return q('.pop .tnum')?.textContent === '#1' && sendBtn().textContent.trim() === 'Reply'`),
     ),
   );
-  await shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
+  await shell(`closePop(); return 1`);
   const second = await handedOver(agentListens());
   check(
     'the agent is told the question is private',
@@ -382,7 +363,7 @@ async function askPrivately({ tab, check, fusen, api, pageId, agentListens, pick
   const privateAsk = view.threads.flatMap((t) => t.replies).find((reply) => reply.body === 'Is p95 worth adding?');
   fusen('reply', privateAsk.id, 'Yes, p95 shows the slow tail');
   fusen('reply', privateAsk.id, 'The p99 alert is noisy too');
-  await shell(`qa('button.pin').find((pin) => parseInt(pin.textContent) === 1).click(); return 1`);
+  await shell(`pin(1).click(); return 1`);
   check(
     'private answers join the lane, each with Make public',
     await waitFor(
@@ -432,7 +413,7 @@ async function askPrivately({ tab, check, fusen, api, pageId, agentListens, pick
       `const box = q('.pop .msgs'); return [box.scrollTop, box.scrollHeight - box.clientHeight].join(' of ')`,
     ),
   );
-  await shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
+  await shell(`closePop(); return 1`);
 }
 
 async function listeningAgent({ tab, check, agentListens }) {
@@ -493,13 +474,8 @@ export async function commentsAndAgent(world) {
     return waitFor(() => shell(`return !!q('.splitmenu')`));
   };
   const pickMode = async (label) => {
-    await openModes();
-    await shell(
-      `qa('.splitmenu [role=menuitemradio]').find((row) => row.querySelector('b').textContent === ${JSON.stringify(label)}).click(); return 1`,
-    );
-    return waitFor(() =>
-      shell(`return !q('.splitmenu') && sendBtn().textContent.trim() === ${JSON.stringify(SHORT[label])}`),
-    );
+    await world.tab.pickMode(label);
+    return waitFor(() => shell(`return sendBtn().textContent.trim() === ${JSON.stringify(SHORT[label])}`));
   };
   const modes = { modeRows, openModes, pickMode };
   await pageIsIsolated(world);

@@ -46,3 +46,5 @@ export function trackPointer(event, { onMove, onEnd }) {
 }
 
 export const placeAt = (x, y) => `left:${x}px; top:${y}px`;
+
+export const publishLabel = (isBusy, idle = 'Publish') => (isBusy ? 'Publishing…' : idle);

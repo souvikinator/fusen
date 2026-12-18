@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,31 +26,19 @@ const sidePage = ({ title, lead }) =>
   <style>body { font: 16px/1.6 system-ui, sans-serif; max-width: 680px; margin: 48px auto; padding: 0 24px; }</style>
   </head><body><h1>${title}</h1><p id="lead">${lead}</p></body></html>`;
 
-function openPage({ folder, file, title, session }) {
-  const cwd = path.join(fusen.env.HOME, folder);
-  const said = execFileSync(BIN, ['open', file, '--session', session, '--title', title], {
-    env: fusen.env,
-    cwd,
-    encoding: 'utf8',
-  });
-  return said.match(new RegExp(String.raw`http://127\.0\.0\.1:${PORT}/p/p_[0-9a-f]+/`))[0];
-}
-
 for (const page of OTHER_PAGES) {
   const folder = path.join(fusen.env.HOME, page.folder);
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, page.file), sidePage(page));
-  page.url = openPage({ ...page, session: page.file });
+  page.url = fusen.open(page.file, { title: page.title, session: page.file, cwd: folder }).url;
 }
 const shopFolder = path.join(fusen.env.HOME, SHOP);
 fs.copyFileSync(path.resolve('scripts/doc-shots.html'), path.join(shopFolder, 'checkout-rca.html'));
-const shellURL = openPage({
-  folder: SHOP,
-  file: 'checkout-rca.html',
+const { url: shellURL, pageId } = fusen.open('checkout-rca.html', {
   title: 'Checkout latency spike',
   session: 'docs',
+  cwd: shopFolder,
 });
-const pageId = shellURL.match(/p_[0-9a-f]+/)[0];
 
 const chrome = await startChrome(here);
 const guestChrome = await startChrome(here);
@@ -63,14 +50,10 @@ process.on('exit', () => {
   fusen.stop();
 });
 const agentListens = (seconds) => {
-  const { child } = listen({ bin: BIN, env: fusen.env, cwd: shopFolder, session: 'docs', seconds });
-  onFinish(() => child.kill());
+  const { child } = listen({ bin: BIN, env: fusen.env, cwd: shopFolder, session: 'docs', seconds, onFinish });
   return child;
 };
-const threads = async () => {
-  const view = await fusen.api(`/api/pages/${pageId}`);
-  return view.threads;
-};
+const threads = () => fusen.threads(pageId);
 async function until(check, ms = 5000) {
   const value = await waitFor(check, ms);
   if (!value) {
@@ -121,7 +104,7 @@ const closeAll = async ({ shell, pressKey }) => {
   });
 };
 
-async function compose({ shell, inPage, typeText }, { id, words, text, name }) {
+async function compose({ shell, inPage, typeIn }, { id, words, text, name }) {
   await inPage(`const node = document.getElementById(${JSON.stringify(id)}).firstChild;
     const at = node.data.indexOf(${JSON.stringify(words)}); const range = document.createRange();
     range.setStart(node, at); range.setEnd(node, at + ${words.length});
@@ -131,11 +114,9 @@ async function compose({ shell, inPage, typeText }, { id, words, text, name }) {
   await shell(`q('.bubble').click(); return 1`);
   await until(() => shell(`return !!q('.pop textarea')`));
   if (name) {
-    await shell(`q('.pop input.name').focus(); return 1`);
-    await typeText(name);
+    await typeIn('.pop input.name', name);
   }
-  await shell(`q('.pop textarea').focus(); return 1`);
-  await typeText(text);
+  await typeIn('.pop textarea', text);
 }
 const DESKTOP = { width: 1000, height: 720 };
 const tab = driverFor(await connect(await chrome.newTab()), here);
@@ -145,23 +126,16 @@ const openChoices = async () => {
   await tab.shell(`q('.pop .caret').click(); return 1`);
   await until(() => tab.shell(`return !!q('.splitmenu')`));
 };
-async function choose(label) {
-  await openChoices();
-  await tab.shell(
-    `qa('.splitmenu [role=menuitemradio]').find((row) => row.querySelector('b').textContent === ${JSON.stringify(label)}).click(); return 1`,
-  );
-  await until(() => tab.shell(`return !q('.splitmenu')`));
-}
 async function youPost(comment, label) {
   await compose(tab, comment);
   if (label) {
-    await choose(label);
+    await until(() => tab.pickMode(label));
   }
   await tab.shell(`sendBtn().click(); return 1`);
   await until(() => tab.shell(`return !q('.pop textarea')`));
 }
 const openThread = async (number, messages) => {
-  await tab.shell(`qa('button.pin').find((pin) => parseInt(pin.textContent) === ${number}).click(); return 1`);
+  await tab.shell(`pin(${number}).click(); return 1`);
   await until(() => tab.shell(`return qa('.pop .msg, .sheet .msg').length === ${messages}`));
 };
 async function shareOnWifi() {
@@ -210,9 +184,8 @@ await until(() => guest.shell(`return !q('.pop textarea')`));
 
 await until(() => tab.shell(`return qa('button.pin').length === 3`), 9000);
 await openThread(3, 1);
-await tab.shell(`q('.pop textarea').focus(); return 1`);
-await tab.typeText('Can you split the timeouts by cart size?');
-await choose('Ask agent');
+await tab.typeIn('.pop textarea', 'Can you split the timeouts by cart size?');
+await until(() => tab.pickMode('Ask agent'));
 await tab.shell(`sendBtn().click(); return 1`);
 await until(() => tab.shell(`return qa('.pop .msg').length === 2`));
 await until(async () => !(await isAsking()), 20_000);

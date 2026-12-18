@@ -127,10 +127,10 @@ test('headings, rules and quotes', () => {
 
 test('fenced code keeps its lines and spacing, closed or not', () => {
   assert.deepEqual(parseMarkdown('```go\nif x {\n    return\n}\n```\nafter'), [
-    { type: 'code', lang: 'go', text: 'if x {\n    return\n}' },
+    { type: 'code', text: 'if x {\n    return\n}' },
     { type: 'paragraph', inline: [text('after')] },
   ]);
-  assert.deepEqual(parseMarkdown('~~~\n**raw**'), [{ type: 'code', lang: '', text: '**raw**' }]);
+  assert.deepEqual(parseMarkdown('~~~\n**raw**'), [{ type: 'code', text: '**raw**' }]);
 });
 
 test('lists: bullets, numbers with their start, nesting and loose items', () => {

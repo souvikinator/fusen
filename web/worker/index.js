@@ -467,7 +467,7 @@ export class Pages extends DurableObject {
         return this.file(page, 'content', page.content_policy, isThisVersion ? KEEP : 'no-store');
       }
       case 'GET /api': {
-        return json(200, this.view(page, viewer, await this.keyOf(page, viewer)));
+        return json(200, await this.view(page, viewer));
       }
       case 'GET /api/socket': {
         return this.join(request, page, viewer, url.searchParams);
@@ -503,11 +503,6 @@ export class Pages extends DurableObject {
       this.peopleMoved(page.id, socket);
     }
     return response;
-  }
-
-  async keyOf(page, viewer) {
-    const key = await personKey(viewer);
-    return this.isOwner(page, viewer) ? OWNER_KEY : key;
   }
 
   async guestWrite(request, writer, name, id) {
@@ -546,10 +541,7 @@ export class Pages extends DurableObject {
   }
 
   async shell(page, viewer) {
-    const view = JSON.stringify(this.view(page, viewer, await this.keyOf(page, viewer))).replaceAll(
-      '<',
-      String.raw`\u003c`,
-    );
+    const view = JSON.stringify(await this.view(page, viewer)).replaceAll('<', String.raw`\u003c`);
     const response = new HTMLRewriter()
       .on('body', {
         element(body) {
@@ -619,8 +611,9 @@ export class Pages extends DurableObject {
     );
   }
 
-  view(page, viewer, key) {
+  async view(page, viewer) {
     const isOwner = this.isOwner(page, viewer);
+    const key = isOwner ? OWNER_KEY : await personKey(viewer);
     const isLaptopOn = this.openSockets(OWNER).length > 0;
     return {
       role: isOwner ? 'owner' : 'guest',
@@ -695,7 +688,7 @@ export class Pages extends DurableObject {
 
   deleteComment(writer, commentId) {
     if (writer.isOwner) {
-      this.act(ownerOnly(writer), 'delete', commentId);
+      this.act(writer, 'delete', commentId);
     } else {
       this.deleteOwn(writer, commentId);
     }

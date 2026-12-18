@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   dayOf,
-  folderName,
+  lastPart,
   listPages,
   neighbourOf,
   newCount,
@@ -146,9 +146,9 @@ test('times read as today, yesterday or a date', () => {
 });
 
 test('a project is named for its last folder and keeps one colour', () => {
-  assert.equal(folderName('~/projects/personal/fusen'), 'fusen');
-  assert.equal(folderName('C:\\work\\hr\\'), 'hr');
-  assert.equal(folderName('~'), '~');
+  assert.equal(lastPart('~/projects/personal/fusen'), 'fusen');
+  assert.equal(lastPart('C:\\work\\hr\\'), 'hr');
+  assert.equal(lastPart('~'), '~');
   assert.equal(tileColor('~/work/hr'), tileColor('~/work/hr'));
   assert.match(tileColor('~/work/narad'), /^#[\da-f]{6}$/);
 });

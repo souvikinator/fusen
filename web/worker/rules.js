@@ -88,11 +88,11 @@ export function cleanName(name) {
   return [...words].slice(0, limits.guestNameRunes).join('') || 'Guest';
 }
 
-const isAbsent = (value) => value === undefined || value === null;
+export const isAbsent = (value) => value === undefined || value === null;
 const isFraction = (value) => isAbsent(value) || (typeof value === 'number' && value >= 0 && value <= 1);
 
 export function cleanAnchor(anchor) {
-  if (anchor === undefined || anchor === null) {
+  if (isAbsent(anchor)) {
     return null;
   }
   if (typeof anchor !== 'object' || Array.isArray(anchor)) {
@@ -341,7 +341,7 @@ export function guestDeletion(threads, id, viewer) {
   if (!plan) {
     throw new HttpError(409, 'this comment was deleted already');
   }
-  return { comment, thread, plan };
+  return { thread, plan };
 }
 
 const encoder = new TextEncoder();

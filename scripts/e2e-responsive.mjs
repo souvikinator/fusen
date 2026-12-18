@@ -2,8 +2,8 @@ import { phoneConfirmsOnThread, phoneDeletesOwn } from './e2e-delete.mjs';
 import { sleep, waitFor } from './e2e-lib.mjs';
 
 async function narrowLaptop({ tab, check, shellURL }) {
-  const { cdp, shell, inPage, shot, navigate, click } = tab;
-  await cdp('Emulation.setDeviceMetricsOverride', { width: 760, height: 800, deviceScaleFactor: 2, mobile: false });
+  const { resize, shell, shot, navigate, click, commentMode, typeIn } = tab;
+  await resize({ width: 760, height: 800 });
   await navigate(shellURL);
   const narrow = await shell(
     `return { width: innerWidth, bar: Math.round(q('.toolbar').getBoundingClientRect().right), rights: qa('.toolbar button').map((b) => Math.round(b.getBoundingClientRect().right)) }`,
@@ -14,8 +14,7 @@ async function narrowLaptop({ tab, check, shellURL }) {
     JSON.stringify(narrow),
   );
   await shot('07-narrow-laptop');
-  await shell(`tool('Comment').click(); return 1`);
-  await waitFor(async () => (await inPage(`return document.documentElement.dataset.fusenMode`)) === 'comment');
+  await commentMode();
   const inWindow = async (x, y) => {
     await click(x, y);
     await waitFor(() => shell(`return !!q('.pop textarea')`));
@@ -40,7 +39,7 @@ async function narrowLaptop({ tab, check, shellURL }) {
   );
   await shell(`q('.toolbar .tool.on')?.click(); return 1`);
 
-  await cdp('Emulation.setDeviceMetricsOverride', { width: 680, height: 640, deviceScaleFactor: 2, mobile: false });
+  await resize({ width: 680, height: 640 });
   await navigate(shellURL);
   await waitFor(() => shell(`return qa('button.pin').length >= 1`));
   const aboveBar = () =>
@@ -50,35 +49,29 @@ async function narrowLaptop({ tab, check, shellURL }) {
       );
       return at.pop && at.pop.bottom <= at.bar.top + 0.5 && at.pop.top >= 0;
     });
-  await shell(`tool('Comment').click(); return 1`);
-  await waitFor(async () => (await inPage(`return document.documentElement.dataset.fusenMode`)) === 'comment');
+  await commentMode();
   await click(200, 500);
   await waitFor(() => shell(`return !!q('.pop textarea')`));
   check('a narrow window: the comment box ends above the toolbar', await aboveBar());
-  await shell(`q('.pop textarea').focus(); return 1`);
-  await cdp('Input.insertText', { text: 'A note low on the page' });
+  await typeIn('.pop textarea', 'A note low on the page');
   await shell(`sendBtn().click(); return 1`);
   await waitFor(() => shell(`return !q('.pop')`));
-  await shell(
-    `qa('button.pin').sort((a, b) => parseInt(b.textContent) - parseInt(a.textContent))[0].click(); return 1`,
-  );
+  await shell(`newestPin().click(); return 1`);
   check('a narrow window: the open thread ends above the toolbar', await aboveBar());
-  await shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
+  await shell(`closePop(); return 1`);
 }
 
 async function belowTheFold({ tab, check, shellURL }) {
-  const { cdp, shell, inPage, navigate, click, pressKey } = tab;
-  await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false });
+  const { resize, shell, inPage, navigate, click, pressKey, commentMode, typeIn } = tab;
+  await resize({ width: 1280, height: 800 });
   await navigate(shellURL);
   await waitFor(() => shell(`return qa('button.pin').length >= 2`));
   await inPage(`scrollTo(0, 900); return 1`);
   await waitFor(async () => (await inPage(`return scrollY`)) > 800);
-  await shell(`tool('Comment').click(); return 1`);
-  await waitFor(async () => (await inPage(`return document.documentElement.dataset.fusenMode`)) === 'comment');
+  await commentMode();
   await click(600, 300);
   await waitFor(() => shell(`return !!q('.pop textarea')`));
-  await shell(`q('.pop textarea').focus(); return 1`);
-  await cdp('Input.insertText', { text: 'Far below the fold' });
+  await typeIn('.pop textarea', 'Far below the fold');
   await shell(`sendBtn().click(); return 1`);
   await waitFor(() => shell(`return !q('.pop')`));
   await shell(`q('.toolbar .tool.on')?.click(); return 1`);
@@ -96,14 +89,14 @@ async function belowTheFold({ tab, check, shellURL }) {
   const lowest = pinsBefore.at(-1);
   check('a pin sits below the fold', lowest.top > 800, JSON.stringify(pinsBefore));
   await shell(
-    `const pins = qa('button.pin'); pins[pins.findIndex((pin) => parseInt(pin.textContent) === ${lowest.n}) - 1].focus(); return 1`,
+    `const pins = qa('button.pin'); pins[pins.findIndex((one) => parseInt(one.textContent) === ${lowest.n}) - 1].focus(); return 1`,
   );
   await pressKey('Tab');
   check(
     'Tab to a pin below the fold scrolls the page, and the pin comes into view above the toolbar',
     await waitFor(async () => {
       const top = await shell(
-        `const pin = q('button.pin:focus'); return pin ? { top: pin.getBoundingClientRect().bottom, bar: q('.toolbar').getBoundingClientRect().top } : null`,
+        `const one = q('button.pin:focus'); return one ? { top: one.getBoundingClientRect().bottom, bar: q('.toolbar').getBoundingClientRect().top } : null`,
       );
       return top && top.top > 0 && top.top < top.bar && (await inPage(`return scrollY`)) > 0;
     }, 4000),
@@ -118,38 +111,22 @@ async function belowTheFold({ tab, check, shellURL }) {
   await inPage(`scrollTo(0, document.documentElement.scrollHeight); return 1`);
   await waitFor(async () => (await shell(`return qa('button.pin')[0].getBoundingClientRect().top`)) < 0);
   await shell(`qa('button.pin')[1].focus(); return 1`);
-  await cdp('Input.dispatchKeyEvent', {
-    type: 'rawKeyDown',
-    key: 'Tab',
-    code: 'Tab',
-    windowsVirtualKeyCode: 9,
-    modifiers: 8,
-  });
-  await cdp('Input.dispatchKeyEvent', {
-    type: 'keyUp',
-    key: 'Tab',
-    code: 'Tab',
-    windowsVirtualKeyCode: 9,
-    modifiers: 8,
-  });
+  await pressKey('Tab', { shift: true });
   check(
     'Shift+Tab onto a pin above the screen scrolls the page up to it',
     await waitFor(async () => {
-      const at = await shell(`const pin = q('button.pin:focus'); return pin ? pin.getBoundingClientRect().top : -1`);
+      const at = await shell(`const one = q('button.pin:focus'); return one ? one.getBoundingClientRect().top : -1`);
       return at > 0 && at < 740;
     }, 4000),
   );
   await inPage(`scrollTo(0, 0); return 1`);
-  const lowestTop = () =>
-    shell(
-      `return Math.round(qa('button.pin').find((pin) => parseInt(pin.textContent) === ${lowest.n}).getBoundingClientRect().top)`,
-    );
+  const lowestTop = () => shell(`return Math.round(pin(${lowest.n}).getBoundingClientRect().top)`);
   await waitFor(async () => (await lowestTop()) === lowest.top);
   const wanted = (await shell(`return q('.toolbar').getBoundingClientRect().top`)) - 40;
   await inPage(`scrollTo(0, ${lowest.top - wanted}); return 1`);
   const settled = await waitFor(async () => Math.abs((await lowestTop()) - wanted) <= 2, 4000);
   const lowRect = await shell(
-    `const pin = qa('button.pin').find((one) => parseInt(one.textContent) === ${lowest.n}); const r = pin.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }`,
+    `const r = pin(${lowest.n}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }`,
   );
   const scrollBefore = await inPage(`return scrollY`);
   await click(lowRect.x, lowRect.y);
@@ -159,13 +136,13 @@ async function belowTheFold({ tab, check, shellURL }) {
     settled && (await shell(`return !!q('.pop')`)) && (await inPage(`return scrollY`)) === scrollBefore,
     `${scrollBefore} -> ${await inPage(`return scrollY`)}`,
   );
-  await shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
+  await shell(`closePop(); return 1`);
   await inPage(`scrollTo(0, 0); return 1`);
 }
 
 async function phoneToolbar({ tab, check, shellURL }) {
-  const { cdp, shell, inPage, shot, navigate } = tab;
-  await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+  const { resize, shell, inPage, shot, navigate } = tab;
+  await resize({ width: 390, height: 844, scale: 3, mobile: true });
   await navigate(shellURL);
   await waitFor(() => shell(`return qa('button.pin').length >= 2`));
   const phone = await shell(
@@ -235,8 +212,8 @@ async function phoneSheet({ tab, check, sheetState, sheetField, sheetOpen, openP
 }
 
 async function phone360({ tab, check, shellURL, sheetField, sheetOpen, openPinNumber }) {
-  const { cdp, shell, shot, navigate, pressKey } = tab;
-  await cdp('Emulation.setDeviceMetricsOverride', { width: 360, height: 740, deviceScaleFactor: 3, mobile: true });
+  const { resize, shell, shot, navigate, pressKey } = tab;
+  await resize({ width: 360, height: 740, scale: 3, mobile: true });
   await navigate(shellURL);
   await waitFor(() => shell(`return qa('button.pin').length >= 1`));
   await openPinNumber(1);
@@ -252,7 +229,7 @@ async function phone360({ tab, check, shellURL, sheetField, sheetOpen, openPinNu
     JSON.stringify(narrowLine),
   );
   await shot('11-phone-360-folded');
-  await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+  await resize({ width: 390, height: 844, scale: 3, mobile: true });
   await navigate(shellURL);
   await waitFor(() => shell(`return qa('button.pin').length >= 1`));
   await openPinNumber(1);
@@ -269,18 +246,12 @@ const scrollSettled = (inPage) =>
   });
 
 async function phoneComments({ tab, check, sheetState, sheetField, sheetOpen, openPinNumber, typeInSheet }) {
-  const { shell, inPage, click, pressKey } = tab;
+  const { shell, inPage, click, pressKey, pointOn, commentMode } = tab;
   await scrollSettled(inPage);
   await inPage(`scrollTo(0, 0); return 1`);
   await waitFor(async () => (await inPage(`return scrollY`)) === 0);
-  await shell(`tool('Comment').click(); return 1`);
-  check(
-    'phone: the Comment tool turns comment mode on',
-    await waitFor(async () => (await inPage(`return document.documentElement.dataset.fusenMode`)) === 'comment'),
-  );
-  const phoneLead = await inPage(
-    `const r = document.getElementById('title').getBoundingClientRect(); return { x: r.left + 30, y: r.top + 8 }`,
-  );
+  check('phone: the Comment tool turns comment mode on', await commentMode());
+  const phoneLead = await pointOn('title', 30);
   await click(phoneLead.x, phoneLead.y);
   check(
     'phone: a new comment opens the sheet with a title',
@@ -312,17 +283,13 @@ async function phoneComments({ tab, check, sheetState, sheetField, sheetOpen, op
 }
 
 export async function narrowAndPhone(world) {
-  const { shell, cdp } = world.tab;
+  const { shell, typeIn } = world.tab;
   const SHEET_STATE = `const s = q('.sheet'); return { sheet: !!s, folded: !!q('.sheet.folded'), expanded: q('.grab')?.getAttribute('aria-expanded'), line: q('.folded-line')?.textContent ?? '', field: !!q('.sheet textarea'), msgs: qa('.sheet .msg').length, resolve: !!q('.sheet .hb[aria-label=Resolve]'), remove: !!q('.sheet .hb[aria-label=Delete]'), title: q('.sheet .thead b')?.textContent ?? '' }`;
   const sheetState = () => shell(SHEET_STATE);
   const sheetField = (key) => shell(`${SHEET_STATE}[${JSON.stringify(key)}]`);
   const sheetOpen = () => waitFor(() => sheetField('sheet'), 4000);
-  const openPinNumber = (number) =>
-    shell(`qa('button.pin').find((pin) => parseInt(pin.textContent) === ${number}).click(); return 1`);
-  const typeInSheet = async (text) => {
-    await shell(`q('.sheet textarea').focus(); return 1`);
-    await cdp('Input.insertText', { text });
-  };
+  const openPinNumber = (number) => shell(`pin(${number}).click(); return 1`);
+  const typeInSheet = (text) => typeIn('.sheet textarea', text);
   const sheet = { ...world, sheetState, sheetField, sheetOpen, openPinNumber, typeInSheet };
   await narrowLaptop(world);
   await belowTheFold(world);

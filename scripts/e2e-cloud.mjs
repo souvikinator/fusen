@@ -3,13 +3,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { BODIES, ROWS, TRASH, tapToSelect } from './e2e-delete.mjs';
 import {
+  changedTags,
   checks,
   connect,
   driverFor,
   faces,
   finisher,
   listen,
-  pageLink,
   peopleRows,
   startChrome,
   testPage,
@@ -45,9 +45,7 @@ fs.writeFileSync(path.join(fusen.project, 'plan.html'), page('v1', 'Rollback is 
 const connected = fusen.run('connect', 'cloudflare', '--name', WORKER, '--account', ACCOUNT, '--yes', '--replace');
 const worker = connected.match(/^Connected: (https:\/\/\S+\.workers\.dev)$/m)?.[1];
 check('fusen deploys the Worker', worker, worker);
-const opened = fusen.run('open', 'plan.html', '--session', 'e2e-cloud', '--title', 'Rollout plan');
-const shellURL = opened.match(pageLink(PORT))[0];
-const pageId = shellURL.match(/p_[0-9a-f]+/)[0];
+const { url: shellURL, pageId } = fusen.open('plan.html', { title: 'Rollout plan', session: 'e2e-cloud' });
 
 const { onFinish, finish } = finisher();
 process.on('exit', () => {
@@ -68,7 +66,6 @@ const open = async (driver, url) => {
   await driver.cdp('Page.navigate', { url });
   return waitFor(() => driver.shell(`return !!q('.toolbar') && !!document.querySelector('#fusen-page')`), SLOW_MS);
 };
-const inMode = (driver) => driver.inPage(`return document.documentElement.dataset.fusenMode`);
 const pins = (driver) => driver.shell(`return qa('button.pin').length`);
 const toast = (driver) => driver.shell(`return q('.toast')?.textContent ?? ''`);
 const peopleLine = async (driver) => {
@@ -77,24 +74,18 @@ const peopleLine = async (driver) => {
 };
 async function comment(driver, { at, text, name }) {
   const before = await pins(driver);
-  await driver.shell(`tool('Comment').click(); return 1`);
-  await waitFor(async () => (await inMode(driver)) === 'comment');
-  const spot = await driver.inPage(
-    `const r = document.getElementById(${JSON.stringify(at)}).getBoundingClientRect(); return { x: r.left + 60, y: r.top + 8 }`,
-  );
+  await driver.commentMode();
+  const spot = await driver.pointOn(at, 60);
   await driver.click(spot.x, spot.y);
   await waitFor(() => driver.shell(`return !!q('.pop textarea')`));
   if (name) {
-    await driver.shell(`q('.pop input.name').focus(); return 1`);
-    await driver.typeText(name);
+    await driver.typeIn('.pop input.name', name);
   }
-  await driver.shell(`q('.pop textarea').focus(); return 1`);
-  await driver.typeText(text);
+  await driver.typeIn('.pop textarea', text);
   await driver.shell(`sendBtn().click(); return 1`);
   return waitFor(async () => (await pins(driver)) === before + 1, SLOW_MS);
 }
-const openPin = (driver, number) =>
-  driver.shell(`qa('button.pin').find((pin) => parseInt(pin.textContent) === ${number}).click(); return 1`);
+const openPin = (driver, number) => driver.shell(`pin(${number}).click(); return 1`);
 const cloudflare = async () => {
   const sharing = await fusen.api(`/api/pages/${pageId}/sharing`);
   return sharing.targets.find((target) => target.name === 'cloudflare') ?? {};
@@ -103,18 +94,13 @@ const laptop = await browser();
 async function didAskPrivately(number, text) {
   await openPin(laptop, number);
   await waitFor(() => laptop.shell(`return q('.pop .tnum')?.textContent === '#${number}'`));
-  await laptop.shell(`q('.pop textarea').focus(); return 1`);
-  await laptop.typeText(text);
-  await laptop.shell(`q('.caret').click(); return 1`);
-  await waitFor(() => laptop.shell(`return !!q('.splitmenu')`));
-  await laptop.shell(
-    `qa('.splitmenu [role=menuitemradio]').find((row) => row.querySelector('b').textContent === 'Ask agent privately').click(); return 1`,
-  );
+  await laptop.typeIn('.pop textarea', text);
+  await laptop.pickMode('Ask agent privately');
   await laptop.shell(`sendBtn().click(); return 1`);
   const isInLane = Boolean(
     await waitFor(() => laptop.shell(`return q('.pop .lane')?.textContent.includes(${JSON.stringify(text)})`)),
   );
-  await laptop.shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
+  await laptop.shell(`closePop(); return 1`);
   return isInLane;
 }
 const switchIn = (label) => laptop.shell(`q('button.switch[aria-label="${label}"]').click(); return 1`);
@@ -215,10 +201,9 @@ check(
 
 await openPin(laptop, 2);
 await waitFor(() => laptop.shell(`return q('.pop .tnum')?.textContent === '#2'`));
-await laptop.shell(`q('.pop textarea').focus(); return 1`);
-await laptop.typeText('I do, from the runbook.');
+await laptop.typeIn('.pop textarea', 'I do, from the runbook.');
 await laptop.shell(`sendBtn().click(); return 1`);
-await laptop.shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
+await laptop.shell(`closePop(); return 1`);
 check(
   "the author's reply shows up for the collaborator without a reload",
   await waitFor(async () => /from the runbook/.test(await threadText(2)), SLOW_MS),
@@ -248,8 +233,7 @@ check(
   await waitFor(() => laptop.shell(`return unpublishedPill()?.querySelector('.btn.ink')?.disabled === false`), SLOW_MS),
 );
 await laptop.shell(`unpublishedPill().querySelector('.btn.ink').click(); return 1`);
-const visitorMarks = () =>
-  visitor.inPage(`return [...document.querySelectorAll('[data-fusen-changed]')].map((e) => e.tagName).join()`);
+const visitorMarks = () => changedTags(visitor);
 check(
   'the collaborator gets the restyled version on Cloudflare, with only the heading marked',
   await waitFor(async () => (await visitorMarks()) === 'H1', SLOW_MS * 2),
@@ -339,8 +323,7 @@ check(
 
 await openPin(visitor, 2);
 await waitFor(() => visitor.shell(`return q('.pop .tnum')?.textContent === '#2'`));
-await visitor.shell(`q('.pop textarea').focus(); return 1`);
-await visitor.typeText('Thanks, that works.');
+await visitor.typeIn('.pop textarea', 'Thanks, that works.');
 await visitor.shell(`sendBtn().click(); return 1`);
 await waitFor(() => visitor.shell(`return ${ROWS}.length === 3`));
 await openPin(phone, 2);
@@ -403,7 +386,7 @@ check(
   ),
   await visitor.shell(`return ${BODIES}.join(' | ')`),
 );
-await visitor.shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
+await visitor.shell(`closePop(); return 1`);
 check(
   'fusen keeps the placeholder, empty and withdrawn, and the laptop shows “Message deleted”',
   await waitFor(async () => {
@@ -485,7 +468,7 @@ check(
   await waitFor(() => bothSay(/^Agent isn’t connected$/), SLOW_MS),
   `${await statusOn(laptop)} / ${await phoneStatus()}`,
 );
-const agent = listen({ bin: BIN, env: fusen.env, cwd: fusen.project, session: 'e2e-cloud', seconds: 60 });
+const agent = listen({ bin: BIN, env: fusen.env, cwd: fusen.project, session: 'e2e-cloud', seconds: 60, onFinish });
 check(
   'once an agent listens on the laptop, the phone says so too',
   await waitFor(() => bothSay(/^Agent is (listening \(Claude Code\)|working)/), SLOW_MS),

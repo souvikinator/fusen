@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pageLink, sleep, waitFor } from './e2e-lib.mjs';
+import { sleep, waitFor } from './e2e-lib.mjs';
 
 const ANSWER = `### Where the time goes
 
@@ -57,20 +57,10 @@ async function dragCorner({ shell, mouse }, by) {
   return boxOf(shell);
 }
 
-async function setUp({ tab, fusen, project, port }) {
+async function setUp({ tab, fusen, open, comment, project }) {
   fs.writeFileSync(path.join(project, 'card.html'), PAGE);
-  const opened = fusen('open', 'card.html', '--session', 'e2e', '--title', 'Card sizes');
-  const url = opened.match(pageLink(port))[0];
-  const id = url.match(/p_[0-9a-f]+/)[0];
-  const post = async (fields) => {
-    const response = await fetch(`http://127.0.0.1:${port}/api/pages/${id}/comments`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-fusen': '1' },
-      body: JSON.stringify(fields),
-    });
-    const data = await response.json();
-    return data.comment;
-  };
+  const { url, pageId } = open('card.html', { title: 'Card sizes' });
+  const post = (fields) => comment(pageId, fields);
   const left = await post({ body: 'Why is it slow?', anchor: { quote: 'Left words', selector: '#left' } });
   fusen('reply', left.id, ANSWER);
   await post({ body: 'And this one?', anchor: { quote: 'Right words at the end', selector: '#right' } });
@@ -201,7 +191,7 @@ async function leftChecks({ check, tab, chosen }) {
 }
 
 async function quoteChecks({ check, tab, post }) {
-  const { shell, inPage, cdp, pressKey } = tab;
+  const { shell, inPage, pressKey, typeIn } = tab;
   await shell(`q('.pop .hb[aria-label=Close]')?.click(); return 1`);
   await inPage(
     `const cells = document.querySelectorAll('#costs td'); const range = document.createRange(); range.setStart(cells[0].firstChild, 0); range.setEnd(cells[2].firstChild, cells[2].firstChild.length); getSelection().removeAllRanges(); getSelection().addRange(range); document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); return 1`,
@@ -214,8 +204,7 @@ async function quoteChecks({ check, tab, post }) {
     label === '“Request from the app 4,594 $248”',
     label,
   );
-  await shell(`q('.pop textarea').focus(); return 1`);
-  await cdp('Input.insertText', { text: 'Across the cells' });
+  await typeIn('.pop textarea', 'Across the cells');
   await pressKey('Enter');
   check('its pin finds the cells again', await waitFor(() => shell(`return qa('button.pin').length === 4`)));
   await post({ body: 'Quoted the old way', anchor: { quote: 'the app4,594', selector: '#costs' } });
@@ -289,8 +278,8 @@ async function keyChecks({ check, tab, url, chosen }) {
   );
 }
 
-export async function threadCard({ check, tab, fusen, project, port }) {
-  const { url, post } = await setUp({ tab, fusen, project, port });
+export async function threadCard({ check, tab, fusen, open, comment, project }) {
+  const { url, post } = await setUp({ tab, fusen, open, comment, project });
   await markdownChecks({ check, tab });
   const chosen = await dragChecks({ check, tab });
   await leftChecks({ check, tab, chosen });

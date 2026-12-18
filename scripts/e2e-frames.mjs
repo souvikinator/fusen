@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pageLink, waitFor } from './e2e-lib.mjs';
+import { waitFor } from './e2e-lib.mjs';
 
 const MOCKUP = `<!doctype html><title>Email at two widths</title>
 <style>body { font: 16px system-ui; margin: 24px; } iframe { border: 1px solid #ccc; display: block; margin: 16px 0; }</style>
@@ -29,24 +29,17 @@ const phoneBox = (inPage, id) =>
     `const f = document.getElementById('phone').getBoundingClientRect(); const r = d.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { x: f.left + 1 + r.left, y: f.top + 1 + r.top, right: f.left + 1 + r.right, height: r.height }`,
   );
 
-const sendComment = async ({ cdp, shell }, text) => {
+const sendComment = async ({ shell, typeIn }, text) => {
   await waitFor(() => shell(`return !!q('.pop textarea')`));
-  await shell(`q('.pop textarea').focus(); return 1`);
-  await cdp('Input.insertText', { text });
+  await typeIn('.pop textarea', text);
   await shell(`sendBtn().click(); return 1`);
 };
 
-export async function commentsInFrames({ tab, check, fusen, api, project, port: PORT, shellURL }) {
+export async function commentsInFrames({ tab, check, open, threads: threadsOf, project, shellURL }) {
   const { cdp, shell, inPage, navigate, click } = tab;
   fs.writeFileSync(path.join(project, 'mockup.html'), MOCKUP);
-  const url = fusen('open', 'mockup.html', '--session', 'e2e', '--title', 'Email at two widths').match(
-    pageLink(PORT),
-  )[0];
-  const pageId = url.match(/p_[0-9a-f]+/)[0];
-  const threads = async () => {
-    const view = await api(`/api/pages/${pageId}`);
-    return view.threads;
-  };
+  const { url, pageId } = open('mockup.html', { title: 'Email at two widths' });
+  const threads = () => threadsOf(pageId);
   await navigate(url);
   check('the mockup frames load their email', await waitFor(() => inPhone(inPage, 'return true'), 6000));
 

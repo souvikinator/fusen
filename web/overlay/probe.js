@@ -277,9 +277,9 @@ function onMessage(event) {
     return;
   }
   state.shellOrigin = event.origin;
-  const handler = handlers[event.data?.fusen];
-  if (typeof handler === 'function' && Object.hasOwn(handlers, event.data.fusen)) {
-    handler(event.data);
+  const type = event.data?.fusen;
+  if (Object.hasOwn(handlers, type)) {
+    handlers[type](event.data);
   }
 }
 

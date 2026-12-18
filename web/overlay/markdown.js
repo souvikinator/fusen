@@ -1,6 +1,6 @@
 // Builds a node tree, never HTML; links keep only http, https and mailto addresses.
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)[^`]*$/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})[^`]*$/;
 const HEADING = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 const RULE = /^ {0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 const QUOTE = /^ {0,3}>[ \t]?(.*)$/;
@@ -136,7 +136,7 @@ function readFence(lines, at) {
   while (end < lines.length && !isClosing(lines[end])) {
     end += 1;
   }
-  return [{ type: 'code', lang: open[2], text: lines.slice(at + 1, end).join('\n') }, end + 1];
+  return [{ type: 'code', text: lines.slice(at + 1, end).join('\n') }, end + 1];
 }
 
 function readHeading(lines, at) {

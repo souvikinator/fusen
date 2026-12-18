@@ -1,9 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { guestDeletes, ownerDeletes } from './e2e-delete.mjs';
-import { connect, driverFor, faces, pageLink, peopleRows, sleep, waitFor } from './e2e-lib.mjs';
+import { changedTags, connect, driverFor, faces, peopleRows, sleep, waitFor } from './e2e-lib.mjs';
 
 const facesAndInitials = (driver) => faces(driver, { withInitials: true });
+
+const rolledBack = (page) => page('v2').replace('The end.', 'The end. Rolled back at 15:40.');
 
 async function sharePanel({ tab, check, footer }) {
   const { shell, shot } = tab;
@@ -116,8 +118,8 @@ async function publishOnWifi({ tab, check, port: PORT, footer, wifiSwitch, confi
 }
 
 async function editAfterPublishing({ tab, check, project, page, footer }) {
-  const { shell, inPage } = tab;
-  fs.writeFileSync(path.join(project, 'report.html'), page('v2').replace('The end.', 'The end. Rolled back at 15:40.'));
+  const { shell } = tab;
+  fs.writeFileSync(path.join(project, 'report.html'), rolledBack(page));
   check(
     'an edit after publishing shows as not published: a dot on Share, a count in the panel',
     await waitFor(async () => {
@@ -148,7 +150,7 @@ async function editAfterPublishing({ tab, check, project, page, footer }) {
     JSON.stringify(await footer()),
   );
 
-  const published = page('v2').replace('The end.', 'The end. Rolled back at 15:40.');
+  const published = rolledBack(page);
   fs.writeFileSync(path.join(project, 'report.html'), published.replace('.tall{', 'h1{color:green} .tall{'));
   check(
     'a style-only edit still shows as not published',
@@ -161,12 +163,8 @@ async function editAfterPublishing({ tab, check, project, page, footer }) {
   );
   check(
     'the restyled heading is marked, and only it',
-    await waitFor(
-      async () =>
-        (await inPage(`return [...document.querySelectorAll('[data-fusen-changed]')].map((e) => e.tagName).join()`)) ===
-        'H1',
-    ),
-    await inPage(`return [...document.querySelectorAll('[data-fusen-changed]')].map((e) => e.tagName).join()`),
+    await waitFor(async () => (await changedTags(tab)) === 'H1'),
+    await changedTags(tab),
   );
   fs.writeFileSync(path.join(project, 'report.html'), published);
   check(
@@ -214,13 +212,13 @@ async function turnOffAndOn({ tab, check, footer, wifiSwitch, confirmText }) {
   return link;
 }
 
-async function leakyPage({ tab, check, fusen, project, port: PORT, shellURL, wifiSwitch, hasWifi }) {
+async function leakyPage({ tab, check, open, project, shellURL, wifiSwitch, hasWifi }) {
   const { shell, navigate } = tab;
   fs.writeFileSync(
     path.join(project, 'leaky.html'),
     `<link rel="stylesheet" href="missing.css"><p>token sk-${'a1B2'.repeat(10)}</p>`,
   );
-  const leakyURL = fusen('open', 'leaky.html', '--session', 'e2e').match(pageLink(PORT))[0];
+  const { url: leakyURL } = open('leaky.html');
   await navigate(leakyURL);
   await shell(`tool('Share').click(); return 1`);
   await waitFor(() => shell(`return !!${wifiSwitch}`), 9000);
@@ -322,7 +320,7 @@ async function guestOpensLink({ tab, check, shellURL, chrome, shots, link }) {
     'a new guest replying is asked for their name too',
     await shell(`return q('.pop .rbox input.name')?.compareDocumentPosition(q('.pop .rbox textarea')) === 4`),
   );
-  await shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
+  await shell(`closePop(); return 1`);
   return ownerTab;
 }
 
@@ -345,14 +343,11 @@ async function guestOpensOneTabTooMany({ tab, check, chrome, shots, home, link }
 }
 
 async function guestOnPhone({ tab, check, link }) {
-  const { cdp, shell, inPage, navigate, click, pressKey } = tab;
-  await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+  const { resize, shell, navigate, click, pressKey, commentMode, pointOn } = tab;
+  await resize({ width: 390, height: 844, scale: 3, mobile: true });
   await navigate(link);
-  await shell(`tool('Comment').click(); return 1`);
-  await waitFor(async () => (await inPage(`return document.documentElement.dataset.fusenMode`)) === 'comment');
-  const guestPhoneLead = await inPage(
-    `const r = document.getElementById('title').getBoundingClientRect(); return { x: r.left + 30, y: r.top + 8 }`,
-  );
+  await commentMode();
+  const guestPhoneLead = await pointOn('title', 30);
   await click(guestPhoneLead.x, guestPhoneLead.y);
   check(
     'phone: a new guest is asked for their name on the sheet',
@@ -360,33 +355,16 @@ async function guestOnPhone({ tab, check, link }) {
   );
   await pressKey('Escape');
   await pressKey('Escape');
-  await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false });
+  await resize({ width: 1280, height: 800 });
 }
 
 async function guestComments({ tab, check, api, pageId, link }) {
-  const { cdp, logs, evalIn, shell, inPage, navigate, click } = tab;
+  const { shell, navigate, click, commentMode, pointOn, typeIn } = tab;
   await navigate(link);
-  await shell(`tool('Comment').click(); return 1`);
-  await waitFor(async () => (await inPage(`return document.documentElement.dataset.fusenMode`)) === 'comment');
-  const lead2 = await inPage(
-    `const r = document.getElementById('lead').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 8 }`,
-  );
+  await commentMode();
+  const lead2 = await pointOn('lead', 40);
   await click(lead2.x, lead2.y);
-  const guestComposer = await waitFor(() => shell(`return !!q('.pop textarea')`));
-  if (!guestComposer) {
-    console.log(
-      'GUEST DEBUG',
-      JSON.stringify(
-        {
-          mode: await inPage(`return document.documentElement.dataset.fusenMode ?? 'none'`),
-          heard: await evalIn(null, 'return window.__heard.slice(-8)'),
-          logs: logs.slice(-8),
-        },
-        null,
-        1,
-      ),
-    );
-  }
+  await waitFor(() => shell(`return !!q('.pop textarea')`));
   check('a new guest is asked for their name with the first comment', await shell(`return !!q('.pop input.name')`));
   check(
     'a guest cannot ask the agent: one Comment button, and it says who sees it',
@@ -394,20 +372,16 @@ async function guestComments({ tab, check, api, pageId, link }) {
       `return !q('.pop .caret') && sendBtn().textContent.trim() === 'Comment' && q('.pop .ract .hint')?.textContent === 'Everyone on the link sees it.'`,
     ),
   );
-  await shell(`q('.pop input.name').focus(); return 1`);
-  await cdp('Input.insertText', { text: 'Ana' });
-  await shell(`q('.pop textarea').focus(); return 1`);
-  await cdp('Input.insertText', { text: 'From a guest' });
+  await typeIn('.pop input.name', 'Ana');
+  await typeIn('.pop textarea', 'From a guest');
   await shell(`sendBtn().click(); return 1`);
   check('guest can comment through the shell', await waitFor(() => shell(`return qa('button.pin').length === 2`)));
-  await shell(
-    `qa('button.pin').sort((a, b) => parseInt(b.textContent) - parseInt(a.textContent))[0].click(); return 1`,
-  );
+  await shell(`newestPin().click(); return 1`);
   check(
     "a guest's own thread offers Delete on its message, and no Resolve",
     await waitFor(() => shell(`return !!q('.pop .msg .mdel') && !q('.pop .hb[aria-label=Resolve]')`)),
   );
-  await shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
+  await shell(`closePop(); return 1`);
   const view = await api(`/api/pages/${pageId}`);
   check(
     'the guest comment reached the owner as a plain comment, with the name',
@@ -456,9 +430,7 @@ async function deletions({ tab, check, pageId, menuRows, openMenu, ownerTab, fus
 
 async function guestSeesRestyle({ tab, check, project, page, ownerTab }) {
   const { cdp, inPage } = tab;
-  const restyled = page('v2')
-    .replace('The end.', 'The end. Rolled back at 15:40.')
-    .replace('.tall{', 'h1{color:green} .tall{');
+  const restyled = rolledBack(page).replace('.tall{', 'h1{color:green} .tall{');
   fs.writeFileSync(path.join(project, 'report.html'), restyled);
   check(
     'the owner sees the style-only edit as not published, with the guest still here',
@@ -467,8 +439,7 @@ async function guestSeesRestyle({ tab, check, project, page, ownerTab }) {
   );
   await ownerTab.shell(`unpublishedPill().querySelector('.btn.ink').click(); return 1`);
   await cdp('Page.bringToFront');
-  const guestMarks = () =>
-    inPage(`return [...document.querySelectorAll('[data-fusen-changed]')].map((e) => e.tagName).join()`);
+  const guestMarks = () => changedTags(tab);
   check(
     'the guest gets the restyled version, with the heading marked as changed, and only it',
     await waitFor(async () => (await guestMarks()) === 'H1', 12_000),

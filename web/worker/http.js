@@ -1,5 +1,5 @@
 import { DARK, declarations, LIGHT } from '../overlay/tokens.js';
-import { HttpError } from './rules.js';
+import { HttpError, isAbsent } from './rules.js';
 
 const COOKIE = 'fusen_guest';
 const COOKIE_AGE = 365 * 24 * 3600;
@@ -141,7 +141,7 @@ export function pageMeta(part) {
 }
 
 export function expiryOf(value) {
-  if (value === undefined || value === null) {
+  if (isAbsent(value)) {
     return null;
   }
   const at = typeof value === 'string' ? Date.parse(value) : NaN;

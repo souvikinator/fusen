@@ -4,7 +4,7 @@ import { KEYS_FORMAT } from './changes.js';
 import { mountPoint } from './host.js';
 import { listen } from './live.js';
 import { MODES } from './state.js';
-import { readJson, readStored, writeJson, writeStored } from './storage.js';
+import { readJson, useStoredChoice, writeJson } from './storage.js';
 import { wantsDark } from './theme.js';
 import { isTypingEvent } from './keys.js';
 import { ERROR_TOAST_MS } from './util.js';
@@ -122,7 +122,7 @@ function useMediaQuery(query) {
 }
 
 export function useTheme(post) {
-  const [choice, setChoice] = useState(() => readStored(THEME_KEY));
+  const [choice, setChoice] = useStoredChoice(THEME_KEY, [null, 'light', 'dark']);
   const isSystemDark = useMediaQuery('(prefers-color-scheme: dark)');
   const isDark = wantsDark(choice, isSystemDark);
 
@@ -132,10 +132,8 @@ export function useTheme(post) {
   }, [isDark, post]);
 
   const toggle = useCallback(() => {
-    const next = isDark ? 'light' : 'dark';
-    writeStored(THEME_KEY, next);
-    setChoice(next);
-  }, [isDark]);
+    setChoice(isDark ? 'light' : 'dark');
+  }, [isDark, setChoice]);
   return { isDark, toggle };
 }
 
@@ -216,7 +214,9 @@ export function useFileChanged({ version, loads, flash }) {
           setChanged(typeof changed === 'boolean' ? changed : null);
         }
       } catch (error) {
-        flash(`Couldn't check for unpublished changes: ${error.message}`, ERROR_TOAST_MS);
+        if (isCurrent) {
+          flash(`Couldn't check for unpublished changes: ${error.message}`, ERROR_TOAST_MS);
+        }
       }
     };
     if (isCurrent) {

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { pageLink, waitFor } from './e2e-lib.mjs';
+import { waitFor } from './e2e-lib.mjs';
 
 const TABS = `<!doctype html><title>Two tabs</title>
 <style>body { font: 16px system-ui; margin: 40px; } [hidden] { display: none; }</style>
@@ -17,16 +17,11 @@ const TABS = `<!doctype html><title>Two tabs</title>
   document.getElementById('second').addEventListener('click', () => show('two'));
 </script>`;
 
-export async function pinsOnHiddenText({ tab, check, fusen, project, port: PORT }) {
+export async function pinsOnHiddenText({ tab, check, open, comment, project }) {
   const { shell, inPage, navigate } = tab;
   fs.writeFileSync(path.join(project, 'tabs.html'), TABS);
-  const url = fusen('open', 'tabs.html', '--session', 'e2e', '--title', 'Two tabs').match(pageLink(PORT))[0];
-  const pageId = url.match(/p_[0-9a-f]+/)[0];
-  await fetch(`http://127.0.0.1:${PORT}/api/pages/${pageId}/comments`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-fusen': '1' },
-    body: JSON.stringify({ body: 'Is this right?', anchor: { quote: 'Only on the second tab' } }),
-  });
+  const { url, pageId } = open('tabs.html', { title: 'Two tabs' });
+  await comment(pageId, { body: 'Is this right?', anchor: { quote: 'Only on the second tab' } });
   await navigate(url);
   await waitFor(() => inPage(`return !!document.getElementById('tucked')`));
   const pins = () => shell(`return qa('button.pin').length`);

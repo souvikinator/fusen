@@ -13,8 +13,8 @@ import {
   checks,
   connect,
   driverFor,
+  finisher,
   listen,
-  pageLink,
   startChrome,
   testPage,
   throwawayFusen,
@@ -30,7 +30,17 @@ if (!SITE) {
 }
 const shots = path.join(here, 'shots');
 const PORT = Number(process.env.E2E_PORT ?? 4797);
-const { env, home, project, run: fusen, stop: stopFusen, api } = throwawayFusen({ bin: BIN, port: PORT, folder: here });
+const {
+  env,
+  home,
+  project,
+  run: fusen,
+  stop: stopFusen,
+  api,
+  open,
+  comment,
+  threads,
+} = throwawayFusen({ bin: BIN, port: PORT, folder: here });
 const { check, report } = checks();
 fs.mkdirSync(shots, { recursive: true });
 fs.writeFileSync(path.join(project, '.env'), 'API_KEY=not-a-real-key');
@@ -70,26 +80,15 @@ const page = (version) =>
 fs.writeFileSync(path.join(project, 'report.html'), page('v1'));
 fs.writeFileSync(path.join(project, 'other.html'), '<p>Another page, next to the report.</p>');
 
-const opened = fusen('open', 'report.html', '--session', 'e2e', '--title', 'Latency RCA');
-const shellURL = opened.match(pageLink(PORT))[0];
-const pageId = shellURL.match(/p_[0-9a-f]+/)[0];
-const say = async (fields) => {
-  const response = await fetch(`http://127.0.0.1:${PORT}/api/pages/${pageId}/comments`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-fusen': '1' },
-    body: JSON.stringify(fields),
-  });
-  const { comment } = await response.json();
-  return comment;
-};
+const { url: shellURL, pageId } = open('report.html', { title: 'Latency RCA' });
+const say = (fields) => comment(pageId, fields);
 check('fusen open gives a fusen.localhost link', shellURL, shellURL);
 
 const chrome = await startChrome(here);
-const children = [chrome.child];
+const { onFinish, finish } = finisher();
+onFinish(() => chrome.kill());
 process.on('exit', () => {
-  for (const child of children) {
-    child.kill('SIGKILL');
-  }
+  finish();
   stopFusen();
 });
 
@@ -106,9 +105,6 @@ const menuGone = () => waitFor(async () => !(await shell(`return !!q('.menu')`))
 const isThemeRow = (row) => /^(Dark|Light) page$/.test(row);
 
 await tab.start();
-await cdp('Page.addScriptToEvaluateOnNewDocument', {
-  source: `if (window === top) { window.__heard = []; addEventListener('message', (e) => __heard.push(String(e.data && e.data.fusen) + ' ' + JSON.stringify(e.data).slice(0, 140))); }`,
-});
 await cdp('Page.navigate', { url: shellURL });
 await waitFor(() => shell(`return !!q('.toolbar')`));
 await waitFor(async () => {
@@ -117,8 +113,7 @@ await waitFor(async () => {
 });
 
 const agentListens = () => {
-  const listener = listen({ bin: BIN, env, cwd: project, session: 'e2e', seconds: 180 });
-  children.push(listener.child);
+  const listener = listen({ bin: BIN, env, cwd: project, session: 'e2e', seconds: 180, onFinish });
   return listener;
 };
 
@@ -127,6 +122,9 @@ const world = {
   check,
   fusen,
   api,
+  open,
+  comment,
+  threads,
   project,
   home,
   port: PORT,
@@ -150,7 +148,7 @@ await toolbar(world);
 await sharing({ ...world, handOver });
 await pagesAndHome(world);
 await commentsInFrames(world);
-await threadCard({ check, tab, fusen, project, port: PORT });
+await threadCard({ check, tab, fusen, open, comment, project });
 await pinsOnHiddenText(world);
 await narrowAndPhone(world);
 idle.child.kill();

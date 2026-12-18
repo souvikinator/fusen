@@ -3,9 +3,11 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 
 const port = Number(process.argv[2] ?? 4800);
 const folder = path.resolve(process.argv[3] ?? 'dist/release');
+const NOT_FOUND = { status: 404, body: { message: 'Not Found' } };
 const RELEASE = /^v(\d+)\.(\d+)\.(\d+)$/;
 
 const numbersOf = (version) => RELEASE.exec(version).slice(1).map(Number);
@@ -27,7 +29,7 @@ const filesOf = (version) => fs.readdirSync(path.join(folder, version));
 function latest(base) {
   const version = releases().at(-1);
   if (version === undefined) {
-    return { status: 404, body: { message: 'Not Found' } };
+    return NOT_FOUND;
   }
   const assets = filesOf(version).map((name) => ({
     name,
@@ -39,10 +41,14 @@ function latest(base) {
 function sendFile(response, url) {
   const [version, name] = url.pathname.slice('/download/'.length).split('/', 2);
   if (!releases().includes(version) || !filesOf(version).includes(name)) {
-    return send(response, { status: 404, body: { message: 'Not Found' } });
+    return send(response, NOT_FOUND);
   }
   response.writeHead(200, { 'Content-Type': 'application/octet-stream' });
-  fs.createReadStream(path.join(folder, version, name)).pipe(response);
+  pipeline(fs.createReadStream(path.join(folder, version, name)), response, (error) => {
+    if (error) {
+      console.error(`download ${version}/${name} failed: ${error.message}`);
+    }
+  });
   return 200;
 }
 
@@ -62,7 +68,7 @@ function answer(request, response) {
   if (isGet && url.pathname.startsWith('/download/')) {
     return sendFile(response, url);
   }
-  return send(response, { status: 404, body: { message: 'Not Found' } });
+  return send(response, NOT_FOUND);
 }
 
 http

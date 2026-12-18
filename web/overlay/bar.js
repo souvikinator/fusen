@@ -16,7 +16,7 @@ import {
   threadState,
 } from './state.js';
 import { Avatar } from './thread.js';
-import { plural, trackPointer } from './util.js';
+import { plural, publishLabel, trackPointer } from './util.js';
 
 const NUDGE = 0.04;
 
@@ -73,7 +73,7 @@ function useDockLayout(spot, setBox) {
     }
     return () => observer.disconnect();
   });
-  return { dock, lay };
+  return dock;
 }
 
 function startDrag(event, { dock, onDrop }) {
@@ -104,7 +104,7 @@ function startDrag(event, { dock, onDrop }) {
 const isEmptySpot = (target) => !target.closest('button:not(.grip), a, input, textarea, select');
 
 export function useBarDrag(spot, keep, setBox) {
-  const { dock } = useDockLayout(spot, setBox);
+  const dock = useDockLayout(spot, setBox);
   const onPointerDown = (event) => {
     if (event.button !== 0 || !isEmptySpot(event.target)) {
       return;
@@ -432,7 +432,7 @@ export function UnpublishedPill({ count, version, isBusy, hasMarks, onNext, onPu
   return html`
     <div class="pill">
       ${hasMarks ? html`<button class="pill-main" data-tip="Jump to the next change" onClick=${onNext}>${text}</button>` : html`<span class="pill-main">${text}</span>`}
-      <button class="btn ink sm" disabled=${isBusy} onClick=${onPublish}>${isBusy ? 'Publishing…' : 'Publish'}</button>
+      <button class="btn ink sm" disabled=${isBusy} onClick=${onPublish}>${publishLabel(isBusy)}</button>
     </div>
   `;
 }

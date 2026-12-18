@@ -2,7 +2,7 @@ import { html, useCallback, useEffect, useState } from '/_fusen/vendor/htm-preac
 import { PAGE_API, request } from './api.js';
 import { Toggle, useCopy } from './components.js';
 import { Icon } from './icons.js';
-import { ERROR_TOAST_MS, placeTitle, plural } from './util.js';
+import { ERROR_TOAST_MS, placeTitle, plural, publishLabel } from './util.js';
 
 const PLACES = {
   cloudflare: {
@@ -29,6 +29,8 @@ const EXPIRIES = [
   ['30d', '30 days'],
   ['never', 'Never'],
 ];
+
+const ExpiryOptions = () => EXPIRIES.map(([key, label]) => html`<option value=${key}>${label}</option>`);
 
 const Text = ({ text }) => text.split('`').map((part, index) => (index % 2 === 1 ? html`<code>${part}</code>` : part));
 
@@ -178,7 +180,7 @@ function ExpiryLine({ target, isBusy, onChange }) {
       <select value="" aria-label="Change how long the link works" disabled=${isBusy}
         onChange=${(event) => event.target.value && onChange(event.target.value)}>
         <option value="">Change</option>
-        ${EXPIRIES.map(([key, label]) => html`<option value=${key}>${label}</option>`)}
+        <${ExpiryOptions} />
       </select>
     </div>
   `;
@@ -235,13 +237,13 @@ function TurnOnStrip({ target, targets, current, sharing }) {
       ${
         target.expires &&
         html`<label class="expiry">Link works for <select value=${expires} onChange=${(event) => setExpires(event.target.value)}>
-          ${EXPIRIES.map(([key, label]) => html`<option value=${key}>${label}</option>`)}</select></label>`
+          <${ExpiryOptions} /></select></label>`
       }
       ${preview.secrets.length > 0 && html`<${SecretsCheck} secrets=${preview.secrets} isChecked=${isChecked} onCheck=${setIsChecked} />`}
       <span class="acts">
         <button class="btn ghost sm" onClick=${sharing.cancel}>Cancel</button>
         <button class="btn ink sm" disabled=${isTickMissing || sharing.busy !== null} onClick=${() => sharing.turnOn(expires)}>
-          ${sharing.busy === 'publish' ? 'Publishing…' : 'Publish'}</button>
+          ${publishLabel(sharing.busy === 'publish')}</button>
       </span>
     </div>
   `;
@@ -366,7 +368,7 @@ function ShareFoot({ state, unpublished, sharing }) {
       ${
         state.version &&
         html`<button class="btn ink" disabled=${!foot.canPublish || sharing.busy !== null} onClick=${sharing.publishUpdate}>
-          ${sharing.busy === 'publish' ? 'Publishing…' : 'Publish update'}</button>`
+          ${publishLabel(sharing.busy === 'publish', 'Publish update')}</button>`
       }
     </div>
   `;

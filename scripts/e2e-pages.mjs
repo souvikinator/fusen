@@ -2,8 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sleep, waitFor } from './e2e-lib.mjs';
 
-export async function pagesAndHome({ tab, check, fusen, api, project, port: PORT, site: SITE, shellURL }) {
-  const { cdp, shell, inPage, shot, navigate, click, pressKey, typeText } = tab;
+export async function pagesAndHome({ tab, check, open, api, project, port: PORT, site: SITE, shellURL }) {
+  const { cdp, shell, inPage, shot, navigate, click, pressKey, typeText, pointOn, typeIn } = tab;
   await cdp('Page.navigate', { url: shellURL });
   await waitFor(() => shell(`return qa('button.pin').length >= 1`), 6000);
   await inPage(`document.getElementById('other').click(); return 1`);
@@ -16,12 +16,9 @@ export async function pagesAndHome({ tab, check, fusen, api, project, port: PORT
   );
 
   await shell(`q('.toolbar .tool.on')?.click(); return 1`);
-  const leadNow = await inPage(
-    `const r = document.getElementById('lead').getBoundingClientRect(); return { x: r.left + 60, y: r.top + 8 }`,
-  );
+  const leadNow = await pointOn('lead', 60);
   await click(leadNow.x, leadNow.y);
-  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'c', code: 'KeyC', text: 'c' });
-  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', key: 'c', code: 'KeyC' });
+  await pressKey('c');
   await sleep(200);
   check(
     'a key the page handles is not a fusen shortcut',
@@ -29,7 +26,7 @@ export async function pagesAndHome({ tab, check, fusen, api, project, port: PORT
   );
 
   fs.writeFileSync(path.join(project, 'old.html'), '<p>old</p>');
-  const old = fusen('open', 'old.html', '--session', 'e2e').match(/p_[0-9a-f]+/)[0];
+  const { pageId: old } = open('old.html');
   await navigate(shellURL);
   await pressKey('p');
   check(
@@ -112,8 +109,7 @@ export async function pagesAndHome({ tab, check, fusen, api, project, port: PORT
   await shot('06-home');
   await pressKey('Escape');
   check('Escape leaves the home page as it is', await shell(`return !!q('.pal.page')`));
-  await shell(`q('.pal.page input').focus(); return 1`);
-  await typeText('Latency');
+  await typeIn('.pal.page input', 'Latency');
   await waitFor(() => shell(`return qa('.pal.page .item').length === 1`));
   await shell('window.__stale = true; return 1');
   await pressKey('Enter');
