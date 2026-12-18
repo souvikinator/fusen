@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
@@ -270,41 +269,17 @@ func (c *Client) Put(ctx context.Context, page *Page) error {
 	if err != nil {
 		return fmt.Errorf("publish on cloudflare: %w", err)
 	}
-	body, contentType, err := pageForm(meta, page.Shell, page.Content)
+	upload := newForm()
+	upload.add("meta", "", "application/json", meta)
+	upload.add("shell", "shell.html", "text/html", page.Shell)
+	upload.add("content", "content.html", "text/html", page.Content)
+	body, contentType, err := upload.close()
 	if err != nil {
-		return err
+		return fmt.Errorf("publish on cloudflare: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, uploadTimeout)
 	defer cancel()
 	return c.send(ctx, http.MethodPut, pagePath(page.ID), body, contentType, nil)
-}
-
-func pageForm(meta, shell, content []byte) (*bytes.Buffer, string, error) {
-	var body bytes.Buffer
-	form := multipart.NewWriter(&body)
-	err := form.WriteField("meta", string(meta))
-	if err != nil {
-		return nil, "", fmt.Errorf("publish on cloudflare: %w", err)
-	}
-	for _, file := range []struct {
-		name string
-		data []byte
-	}{{"shell", shell}, {"content", content}} {
-		var part io.Writer
-		part, err = form.CreateFormFile(file.name, file.name+".html")
-		if err != nil {
-			return nil, "", fmt.Errorf("publish on cloudflare: %w", err)
-		}
-		_, err = part.Write(file.data)
-		if err != nil {
-			return nil, "", fmt.Errorf("publish on cloudflare: %w", err)
-		}
-	}
-	err = form.Close()
-	if err != nil {
-		return nil, "", fmt.Errorf("publish on cloudflare: %w", err)
-	}
-	return &body, form.FormDataContentType(), nil
 }
 
 // SetExpiry changes when the page's link stops working; nil means never.

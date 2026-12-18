@@ -96,7 +96,10 @@ func (s *Server) newShare(pageID string, expiresAt *store.Time) (store.Share, er
 	if err != nil {
 		return store.Share{}, errorf(http.StatusConflict, "%v", err)
 	}
-	network := networkOf(ip)
+	network, err := networkOf(ip)
+	if err != nil {
+		return store.Share{}, err
+	}
 	if network == "" {
 		return store.Share{}, errorf(http.StatusConflict, "%v", ErrNoWifi)
 	}

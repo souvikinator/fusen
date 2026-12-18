@@ -15,7 +15,6 @@ import {
   refuseForeign,
   routeOf,
   TOKEN,
-  WRITES,
 } from './http.js';
 import {
   agentOnPhone,
@@ -477,9 +476,6 @@ export class Pages extends DurableObject {
         return this.claimPhone(page, viewer, await readJson(request));
       }
       default: {
-        if (!WRITES.has(name)) {
-          throw new HttpError(404, 'not found');
-        }
         return this.guestWrite(request, this.writer(page, viewer), name, id);
       }
     }

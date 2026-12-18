@@ -3,7 +3,6 @@ package store
 import (
 	"cmp"
 	"crypto/rand"
-	"crypto/subtle"
 	"errors"
 	"maps"
 	"path/filepath"
@@ -95,12 +94,7 @@ func (s *Store) PageByContentKey(key string) (Page, bool) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var match *Page
-	for _, page := range s.data.Pages {
-		if subtle.ConstantTimeCompare([]byte(page.ContentKey), []byte(key)) == 1 {
-			match = page
-		}
-	}
+	match := matchSecret(s.data.Pages, func(page *Page) string { return page.ContentKey }, key)
 	if match == nil {
 		return Page{}, false
 	}

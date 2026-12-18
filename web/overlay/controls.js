@@ -1,4 +1,4 @@
-import { html, useCallback, useState } from '/_fusen/vendor/htm-preact.js';
+import { html, useCallback, useEffect, useState } from '/_fusen/vendor/htm-preact.js';
 import {
   ChangesPill,
   CommentList,
@@ -178,12 +178,28 @@ function ownerPill({ app, sharing, unpublished, version }) {
     hasMarks=${frame.changes.count > 0} onNext=${() => frame.post('nextChange')} onPublish=${sharing.publishUpdate} />`;
 }
 
+const NO_OVERVIEW = { pages: [], update: null };
+
 const onPageRemoved = ({ id, hereId, reload }) => (id === hereId ? location.reload() : reload());
+
+function usePagesOverview({ page, threads, agent }, isListing, flash) {
+  const { overview, problem, reload } = useOverview();
+  useEffect(() => {
+    void reload();
+  }, [reload, threads.length, agent.state, page?.status, isListing]);
+  useEffect(() => {
+    if (problem) {
+      flash(`Couldn't load the pages: ${problem}`, ERROR_TOAST_MS);
+    }
+  }, [problem, flash]);
+  return { overview: overview ?? NO_OVERVIEW, reload };
+}
 
 export function OwnerControls({ app }) {
   const { ui, dispatch, data, frame, toaster, actions } = app;
   const isListing = ui.panel === 'pages';
-  const { pages, update: info, fusenVersion, reload } = useOverview(data, isListing, toaster.flash);
+  const { overview, reload } = usePagesOverview(data, isListing, toaster.flash);
+  const info = overview.update;
   const openDetails = useCallback(() => dispatch({ type: 'openPanel', panel: 'updateDetails' }), [dispatch]);
   const update = useUpdate({
     info,
@@ -215,7 +231,7 @@ export function OwnerControls({ app }) {
     },
     palette:
       isListing &&
-      html`<${PagesPalette} pages=${pages} fusenVersion=${fusenVersion} hereId=${data.page?.id} room=${app.room} onClose=${close}
+      html`<${PagesPalette} overview=${overview} hereId=${data.page?.id} room=${app.room} onClose=${close}
         onOpen=${(item) => {
           window.open(item.url, '_blank', 'noopener');
           toaster.flash('Opened in a new tab');

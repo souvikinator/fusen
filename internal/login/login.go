@@ -64,9 +64,6 @@ var GitHub = Service{
 	TokenEnv: []string{"GITHUB_TOKEN", "GH_TOKEN"},
 }
 
-// Services are every service fusen logs in to.
-var Services = []Service{Cloudflare, GitHub}
-
 // Callback is the redirect address a Cloudflare OAuth client must register.
 const Callback = "http://localhost:8976/oauth/callback"
 

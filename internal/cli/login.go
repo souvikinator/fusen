@@ -78,7 +78,7 @@ func (a *app) chooseClient(service login.Service, clientID string) error {
 
 func (a *app) openBrowser(ctx context.Context, address string) {
 	if a.env.Getenv("FUSEN_NO_BROWSER") == "" {
-		openBrowser(ctx, address)
+		startBrowser(ctx, address)
 	}
 }
 

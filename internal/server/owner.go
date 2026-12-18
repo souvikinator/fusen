@@ -467,7 +467,7 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
 	shell := &overlay.Shell{
 		PageID:      page.ID,
 		API:         "/api/pages/" + page.ID,
-		Role:        overlay.RoleOwner,
+		Role:        people.RoleOwner,
 		Title:       page.Title,
 		Frame:       content + "/c/" + page.ContentKey + "/",
 		FrameOrigin: content,

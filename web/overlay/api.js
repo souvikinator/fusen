@@ -57,7 +57,10 @@ async function refusalOf(response) {
   try {
     const { error } = await response.json();
     return error || response.statusText;
-  } catch {
-    return response.statusText;
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return response.statusText;
+    }
+    throw error;
   }
 }

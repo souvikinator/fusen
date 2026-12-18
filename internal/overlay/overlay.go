@@ -10,23 +10,15 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/souvikinator/fusen/internal/people"
 	"github.com/souvikinator/fusen/web"
-)
-
-// Role is who the overlay is drawn for.
-type Role string
-
-// Roles.
-const (
-	RoleOwner Role = "owner"
-	RoleGuest Role = "guest"
 )
 
 // Shell describes the owner's or a guest's view of a page.
 type Shell struct {
 	PageID      string
 	API         string
-	Role        Role
+	Role        people.Role
 	Title       string
 	Frame       string
 	FrameOrigin string
@@ -110,7 +102,7 @@ func InjectProbe(page []byte, probe Probe) []byte {
 
 var moduleName = regexp.MustCompile(`^[a-z-]+\.js$`)
 
-var probeModules = []string{"probe.js", "anchors.js", "changes.js", "diff.js", "theme.js", "styles.js", "tokens.js", "colors.js", "views.js"}
+var probeModules = []string{"probe.js", "anchors.js", "changes.js", "diff.js", "theme.js", "styles.js", "tokens.js", "colors.js", "views.js", "keys.js"}
 
 const moduleType = "text/javascript; charset=utf-8"
 

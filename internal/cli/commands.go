@@ -80,8 +80,8 @@ func runOpen(ctx context.Context, a *app, flags openFlags, file string) error {
 	if err != nil {
 		return err
 	}
-	if opened.Viewers == 0 && !flags.noBrowser && a.env.Getenv("FUSEN_NO_BROWSER") == "" {
-		openBrowser(ctx, opened.URL)
+	if opened.Viewers == 0 && !flags.noBrowser {
+		a.openBrowser(ctx, opened.URL)
 	}
 	a.printf("Opened %s for review: %s\npage id: %s\n", opened.Page.Title, opened.URL, opened.Page.ID)
 	a.printf("The user can now comment on the page. Their comments will reach you automatically when you end your turn;\n")
@@ -90,7 +90,7 @@ func runOpen(ctx context.Context, a *app, flags openFlags, file string) error {
 	return nil
 }
 
-func openBrowser(ctx context.Context, target string) {
+func startBrowser(ctx context.Context, target string) {
 	opener := "xdg-open"
 	if runtime.GOOS == "darwin" {
 		opener = "open"
@@ -161,11 +161,11 @@ func runPull(ctx context.Context, a *app, session string) error {
 		return nil
 	}
 	_, printErr := fmt.Fprintf(a.env.Stdout, "%s\n", result.Text)
-	settle(ctx, a.client, result, printErr == nil)
+	settleErr := settle(ctx, a.client, result, printErr == nil)
 	if printErr != nil {
-		return fmt.Errorf("print comments: %w", printErr)
+		return errors.Join(fmt.Errorf("print comments: %w", printErr), settleErr)
 	}
-	return nil
+	return settleErr
 }
 
 func doneCmd(ctx context.Context, a *app) *cobra.Command {
@@ -293,10 +293,14 @@ func listShares(ctx context.Context, a *app) error {
 			Link      string      `json:"link"`
 			ExpiresAt *store.Time `json:"expiresAt"`
 		} `json:"shares"`
+		Warning string `json:"warning"`
 	}
 	err := a.client.Do(ctx, http.MethodGet, "/api/shares", nil, &listed)
 	if err != nil {
 		return err
+	}
+	if listed.Warning != "" {
+		a.printf("Warning: %s\n", listed.Warning)
 	}
 	if len(listed.Shares) == 0 {
 		a.printf("Nothing is shared on the wifi.\n")

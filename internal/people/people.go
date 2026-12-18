@@ -6,10 +6,13 @@ import (
 	"encoding/hex"
 )
 
+// Role is who a person is to a page.
+type Role string
+
 // Roles a person can have.
 const (
-	RoleOwner = "owner"
-	RoleGuest = "guest"
+	RoleOwner Role = "owner"
+	RoleGuest Role = "guest"
 )
 
 // Places a person can be.
@@ -29,7 +32,7 @@ const keyBytes = 6
 type Person struct {
 	Key   string `json:"key"`
 	Name  string `json:"name,omitempty"`
-	Role  string `json:"role"`
+	Role  Role   `json:"role"`
 	Where string `json:"where"`
 }
 

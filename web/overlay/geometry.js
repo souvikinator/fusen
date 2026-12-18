@@ -2,14 +2,16 @@ const BAR_MARGIN = 12;
 const BAR_BOTTOM = 16;
 const POP_GAP = 8;
 
+export const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low, high));
+
 export function barBox(spot, bar, view) {
   const freeX = Math.max(0, view.width - bar.width - 2 * BAR_MARGIN);
   const freeY = Math.max(0, view.height - bar.height - BAR_MARGIN - BAR_BOTTOM);
   const fx = spot ? spot.fx : 0.5;
   const fy = spot ? spot.fy : 1;
   return {
-    x: BAR_MARGIN + Math.round(freeX * Math.min(1, Math.max(0, fx))),
-    y: BAR_MARGIN + Math.round(freeY * Math.min(1, Math.max(0, fy))),
+    x: BAR_MARGIN + Math.round(freeX * clamp(fx, 0, 1)),
+    y: BAR_MARGIN + Math.round(freeY * clamp(fy, 0, 1)),
     width: bar.width,
     height: bar.height,
   };
@@ -19,8 +21,8 @@ export function spotOf(x, y, bar, view) {
   const freeX = view.width - bar.width - 2 * BAR_MARGIN;
   const freeY = view.height - bar.height - BAR_MARGIN - BAR_BOTTOM;
   return {
-    fx: freeX > 0 ? Math.min(1, Math.max(0, (x - BAR_MARGIN) / freeX)) : 0.5,
-    fy: freeY > 0 ? Math.min(1, Math.max(0, (y - BAR_MARGIN) / freeY)) : 1,
+    fx: freeX > 0 ? clamp((x - BAR_MARGIN) / freeX, 0, 1) : 0.5,
+    fy: freeY > 0 ? clamp((y - BAR_MARGIN) / freeY, 0, 1) : 1,
   };
 }
 
@@ -50,7 +52,7 @@ export function placePop(dock, box, view, size) {
     right: box.x + box.width - size.width,
     center: box.x + box.width / 2 - size.width / 2,
   }[dock.side];
-  const left = Math.min(Math.max(BAR_MARGIN, wanted), Math.max(BAR_MARGIN, view.width - size.width - BAR_MARGIN));
+  const left = clamp(wanted, BAR_MARGIN, view.width - size.width - BAR_MARGIN);
   const top = dock.edge - (dock.isBelow ? 0 : size.height);
   const edge = dock.edge + (dock.isBelow ? 1 : -1) * (size.height + POP_GAP);
   return { left, top, next: { ...dock, edge } };
@@ -94,21 +96,19 @@ export function fitCard(size, room, pin) {
   };
 }
 
-const within = (value, least, most) => Math.min(Math.max(value, least), Math.max(least, most));
-
 export function resizedCard(start, move, room) {
   const isRightFree = start.side === 'right';
   const isBottomFree = start.edge === 'bottom';
   const right = start.left + start.width;
   const bottom = start.top + start.height;
-  const width = within(
+  const width = clamp(
     start.width + (isRightFree ? move.x : -move.x),
     MIN_CARD.width,
     isRightFree ? room.right - start.left : right - room.left,
   );
   const height = isBottomFree
-    ? within(start.height + move.y, MIN_CARD.height, room.bottom - start.top)
-    : within(start.height - move.y, Math.max(MIN_CARD.height, bottom - start.natural), bottom - room.top);
+    ? clamp(start.height + move.y, MIN_CARD.height, room.bottom - start.top)
+    : clamp(start.height - move.y, Math.max(MIN_CARD.height, bottom - start.natural), bottom - room.top);
   return {
     ...start,
     width,

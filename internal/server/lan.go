@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 )
@@ -15,7 +16,7 @@ var virtualInterface = []string{"docker", "br-", "veth", "vboxnet", "vmnet", "ut
 func LANAddress() (net.IP, error) {
 	interfaces, err := net.Interfaces()
 	if err != nil {
-		return nil, ErrNoWifi
+		return nil, fmt.Errorf("list network interfaces: %w", err)
 	}
 	var best net.IP
 	bestRank := -1
@@ -79,10 +80,10 @@ func isVirtual(name string) bool {
 	return false
 }
 
-func networkOf(ip net.IP) string {
+func networkOf(ip net.IP) (string, error) {
 	interfaces, err := net.Interfaces()
 	if err != nil {
-		return ""
+		return "", fmt.Errorf("list network interfaces: %w", err)
 	}
 	for i := range interfaces {
 		addrs, err := interfaces[i].Addrs()
@@ -92,11 +93,11 @@ func networkOf(ip net.IP) string {
 		for _, addr := range addrs {
 			prefix, ok := addr.(*net.IPNet)
 			if ok && prefix.Contains(ip) {
-				return (&net.IPNet{IP: prefix.IP.Mask(prefix.Mask), Mask: prefix.Mask}).String()
+				return (&net.IPNet{IP: prefix.IP.Mask(prefix.Mask), Mask: prefix.Mask}).String(), nil
 			}
 		}
 	}
-	return ""
+	return "", nil
 }
 
 func onNetwork(network string, ip net.IP) bool {

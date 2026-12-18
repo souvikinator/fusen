@@ -47,8 +47,12 @@ func (s *Server) handleShares(handle func(pattern string, fn apiFunc)) {
 }
 
 func (s *Server) listShares(r *http.Request) (any, error) {
-	views, _ := s.shareViews(r.Context(), s.store.AllActiveShares())
-	return map[string]any{"shares": views}, nil
+	views, err := s.shareViews(r.Context(), s.store.AllActiveShares())
+	result := map[string]any{"shares": views}
+	if err != nil {
+		result["warning"] = err.Error()
+	}
+	return result, nil
 }
 
 func (s *Server) revokeShare(r *http.Request) (any, error) {

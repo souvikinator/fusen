@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/net/html"
 
+	"github.com/souvikinator/fusen/internal/people"
 	"github.com/souvikinator/fusen/web"
 )
 
@@ -156,7 +157,7 @@ func TestTheShellKeepsHostileWordsAsText(t *testing.T) {
 	t.Parallel()
 	for _, word := range hostileWords {
 		shell := &Shell{
-			PageID: word, API: word, Role: Role(word), Title: word, Frame: word,
+			PageID: word, API: word, Role: people.Role(word), Title: word, Frame: word,
 			FrameOrigin: word, Sandbox: word, Site: word,
 		}
 		tags := tagsOf(t, ShellHTML(shell))

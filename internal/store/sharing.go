@@ -1,7 +1,6 @@
 package store
 
 import (
-	"crypto/subtle"
 	"errors"
 	"slices"
 	"time"
@@ -166,12 +165,7 @@ func (s *Store) ShareByToken(token string) (Share, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var match *Share
-	for _, share := range s.data.Shares {
-		if subtle.ConstantTimeCompare([]byte(share.Token), []byte(token)) == 1 {
-			match = share
-		}
-	}
+	match := matchSecret(s.data.Shares, func(share *Share) string { return share.Token }, token)
 	switch {
 	case match == nil:
 		return Share{}, ErrNoShare

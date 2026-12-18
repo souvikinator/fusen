@@ -379,7 +379,6 @@ func mustRead(files fs.FS, name string) []byte {
 }
 
 type apiError struct {
-	status   int
 	codes    []int
 	messages string
 }
@@ -485,7 +484,7 @@ func (d *Deployer) do(ctx context.Context, method, route string, body io.Reader,
 	var answer envelope
 	err = json.Unmarshal(raw, &answer)
 	if err != nil {
-		return envelope{}, &apiError{status: resp.StatusCode, messages: fmt.Sprintf("%s: %.200s", resp.Status, raw)}
+		return envelope{}, &apiError{messages: fmt.Sprintf("%s: %.200s", resp.Status, raw)}
 	}
 	if !answer.Success || resp.StatusCode >= http.StatusBadRequest {
 		return envelope{}, apiRefusal(resp.StatusCode, answer.Errors)
@@ -494,7 +493,7 @@ func (d *Deployer) do(ctx context.Context, method, route string, body io.Reader,
 }
 
 func apiRefusal(status int, messages []apiMessage) error {
-	refused := &apiError{status: status, messages: http.StatusText(status)}
+	refused := &apiError{messages: http.StatusText(status)}
 	var text []byte
 	for i, message := range messages {
 		refused.codes = append(refused.codes, message.Code)

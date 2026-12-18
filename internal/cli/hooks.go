@@ -87,7 +87,11 @@ func hookCmd(ctx context.Context, a *app) *cobra.Command {
 func runHook(ctx context.Context, a *app, flags hookFlags, event hookEvent) error {
 	var input hookInput
 	if deliveryOf(flags.agent) != agents.DeliverByPlugin {
-		input = readHookInput(a.env)
+		var err error
+		input, err = readHookInput(a.env)
+		if err != nil {
+			return err
+		}
 	}
 	if !a.client.Alive(ctx) {
 		return nil
@@ -100,16 +104,23 @@ func runHook(ctx context.Context, a *app, flags hookFlags, event hookEvent) erro
 	return event.run(ctx, a, query, flags.timeout)
 }
 
-func readHookInput(env Env) hookInput {
+func readHookInput(env Env) (hookInput, error) {
 	var input hookInput
 	if env.StdinIsTerminal || env.Stdin == nil {
-		return input
+		return input, nil
 	}
 	data, err := io.ReadAll(io.LimitReader(env.Stdin, maxHookInput))
-	if err == nil && len(data) > 0 {
-		_ = json.Unmarshal(data, &input)
+	if err != nil {
+		return input, fmt.Errorf("read hook input: %w", err)
 	}
-	return input
+	if len(data) == 0 {
+		return input, nil
+	}
+	err = json.Unmarshal(data, &input)
+	if err != nil {
+		return input, fmt.Errorf("parse hook input: %w", err)
+	}
+	return input, nil
 }
 
 func deliveryOf(name string) agents.Delivery {
@@ -136,11 +147,11 @@ func hookWake(ctx context.Context, a *app, query handoff.Query, wait time.Durati
 		return err
 	}
 	_, err = io.WriteString(a.env.Stderr, result.Text)
-	settle(ctx, a.client, result, err == nil)
+	settleErr := settle(ctx, a.client, result, err == nil)
 	if err != nil {
-		return fmt.Errorf("pass the comments on: %w", err)
+		return errors.Join(fmt.Errorf("pass the comments on: %w", err), settleErr)
 	}
-	return &exitError{code: wakeExitCode}
+	return errors.Join(&exitError{code: wakeExitCode}, settleErr)
 }
 
 func hookPlugin(ctx context.Context, a *app, query handoff.Query, wait time.Duration) error {
@@ -151,11 +162,9 @@ func hookPlugin(ctx context.Context, a *app, query handoff.Query, wait time.Dura
 	}
 	err = writeJSONLine(a, map[string]string{"text": result.Text})
 	if err != nil {
-		settle(ctx, a.client, result, false)
-		return failClosed(err)
+		return failClosed(errors.Join(err, settle(ctx, a.client, result, false)))
 	}
-	settle(ctx, a.client, result, pluginAnswered(a.env.Stdin))
-	return nil
+	return failClosed(settle(ctx, a.client, result, pluginAnswered(a.env.Stdin)))
 }
 
 func pluginAnswered(stdin io.Reader) bool {
@@ -201,11 +210,11 @@ func hookRelay(ctx context.Context, a *app, query handoff.Query, wait time.Durat
 			return err
 		case result.Status == handoff.StatusComments:
 			err = waker.Wake(ctx, query.Session, result.Text)
-			settle(ctx, a.client, result, err == nil)
+			settleErr := settle(ctx, a.client, result, err == nil)
 			if errors.Is(err, agents.ErrSessionBusy) || errors.Is(err, agents.ErrSessionClosed) {
-				return nil
+				return settleErr
 			}
-			return err
+			return errors.Join(err, settleErr)
 		case result.Status != handoff.StatusTimeout:
 			return nil
 		}
@@ -243,8 +252,7 @@ func hookHold(ctx context.Context, a *app, query handoff.Query, wait time.Durati
 		return err
 	}
 	err = writeJSONLine(a, map[string]string{"decision": "block", "reason": result.Text})
-	settle(ctx, a.client, result, err == nil)
-	return err
+	return errors.Join(err, settle(ctx, a.client, result, err == nil))
 }
 
 func hookPrompt(ctx context.Context, a *app, query handoff.Query) error {
@@ -259,19 +267,22 @@ func hookPrompt(ctx context.Context, a *app, query handoff.Query) error {
 	err = writeJSONLine(a, map[string]any{
 		"hookSpecificOutput": map[string]string{"hookEventName": "UserPromptSubmit", "additionalContext": result.Text},
 	})
-	settle(ctx, a.client, result, err == nil)
-	return err
+	return errors.Join(err, settle(ctx, a.client, result, err == nil))
 }
 
-func settle(ctx context.Context, c *client.Client, result handoff.Result, delivered bool) {
+func settle(ctx context.Context, c *client.Client, result handoff.Result, delivered bool) error {
 	if result.Handoff == "" {
-		return
+		return nil
 	}
 	action := "release"
 	if delivered {
 		action = "confirm"
 	}
-	_ = c.Do(ctx, http.MethodPost, "/api/handoffs/"+url.PathEscape(result.Handoff)+"/"+action, struct{}{}, nil)
+	err := c.Do(ctx, http.MethodPost, "/api/handoffs/"+url.PathEscape(result.Handoff)+"/"+action, struct{}{}, nil)
+	if err != nil {
+		return fmt.Errorf("%s handoff: %w", action, err)
+	}
+	return nil
 }
 
 func writeJSONLine(a *app, value any) error {

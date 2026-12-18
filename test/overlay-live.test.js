@@ -270,7 +270,7 @@ test('a change that failed to load stays unseen, so the next connection tells it
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   t.mock.method(Math, 'random', () => 0.5);
   FakeSocket.made = [];
-  const stop = listen('/s/token/api/socket', () => Promise.reject(new Error('offline')), {
+  const stop = listen('/s/token/api/socket', () => Promise.resolve(false), {
     since: '1.0',
     doc: new FakeDocument(),
     Socket: FakeSocket,

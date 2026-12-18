@@ -6,7 +6,8 @@ import { listen } from './live.js';
 import { MODES } from './state.js';
 import { readJson, readStored, writeJson, writeStored } from './storage.js';
 import { wantsDark } from './theme.js';
-import { ERROR_TOAST_MS, isTypingEvent } from './util.js';
+import { isTypingEvent } from './keys.js';
+import { ERROR_TOAST_MS } from './util.js';
 
 const isGone = (error) => [404, 410].includes(error.status);
 
@@ -45,7 +46,7 @@ export function usePageData({ onNewVersion, onServerVersion, flash, name }) {
     const onFailed = (error) => flash(`Couldn't load the latest comments: ${error.message}`, ERROR_TOAST_MS);
     return listen(
       withName(`${PAGE_API}/socket`, name),
-      (event, reason) => onLive(event, reason, { reload, onReload, onBusy, onFailed }),
+      (event, reason) => hasHandledLive(event, reason, { reload, onReload, onBusy, onFailed }),
       {
         since: SHIPPED_VIEW?.stamp,
         onVersion: onServerVersion,
@@ -57,25 +58,27 @@ export function usePageData({ onNewVersion, onServerVersion, flash, name }) {
   return { ...data, reload };
 }
 
-async function onLive(event, reason, { reload, onReload, onBusy, onFailed }) {
+// Resolves to false when the change could not be loaded, so Live tells it again.
+async function hasHandledLive(event, reason, { reload, onReload, onBusy, onFailed }) {
   if (event === 'reload') {
     onReload();
-    return;
+    return true;
   }
   if (event === 'busy') {
     onBusy(reason);
-    return;
+    return true;
   }
   try {
     await reload();
   } catch (error) {
     if (isGone(error)) {
       onReload();
-      return;
+      return true;
     }
     onFailed(error);
-    throw error;
+    return false;
   }
+  return true;
 }
 
 export function useDismissOnPressOutside(ref, isActive, onDismiss) {
@@ -165,30 +168,26 @@ export function useVisibleLayer() {
   return ref;
 }
 
-export function useOverview({ page, threads, agent }, isOpen, flash) {
-  const [overview, setOverview] = useState({ pages: [], update: null });
-  const [asks, setAsks] = useState(0);
-  useEffect(() => {
-    let isStale = false;
-    const load = async () => {
-      try {
-        const data = await request('GET', '/api/overview');
-        if (!isStale) {
-          setOverview({ pages: data.pages, update: data.update });
-        }
-      } catch (error) {
-        if (!isStale) {
-          flash(`Couldn't load the pages: ${error.message}`, ERROR_TOAST_MS);
-        }
+export function useOverview() {
+  const [overview, setOverview] = useState(null);
+  const [problem, setProblem] = useState('');
+  const latest = useRef(0);
+  const reload = useCallback(async () => {
+    latest.current += 1;
+    const asked = latest.current;
+    try {
+      const next = await request('GET', '/api/overview');
+      if (asked === latest.current) {
+        setOverview(next);
+        setProblem('');
       }
-    };
-    void load();
-    return () => {
-      isStale = true;
-    };
-  }, [threads.length, agent.state, page?.status, asks, isOpen, flash]);
-  const reload = useCallback(() => setAsks((count) => count + 1), []);
-  return { pages: overview.pages, update: overview.update, fusenVersion: overview.update?.current ?? '', reload };
+    } catch (error) {
+      if (asked === latest.current) {
+        setProblem(error.message);
+      }
+    }
+  }, []);
+  return { overview, problem, reload };
 }
 
 const PRINT_KEY = `fusen:published:${KEYS_FORMAT}:${PAGE_ID}`;

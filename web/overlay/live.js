@@ -35,12 +35,8 @@ class Live {
     if (version) {
       this.#onVersion?.(version);
     }
-    if (event) {
-      try {
-        await this.#onEvent(event);
-      } catch {
-        return;
-      }
+    if (event && (await this.#onEvent(event)) === false) {
+      return;
     }
     if (!stamp || order <= this.#stamped) {
       return;

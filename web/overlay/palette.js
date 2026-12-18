@@ -372,10 +372,10 @@ function keyAction(event, { ask, selected, isInSearch, actions }) {
   }
 }
 
-export function PagesPalette({ pages, fusenVersion, hereId, room, isPage = false, onOpen, onClose, onRemoved }) {
+export function PagesPalette({ overview, hereId, room, isPage = false, onOpen, onClose, onRemoved }) {
   const input = useRef();
   const rows = useRef();
-  const list = usePageList(pages, hereId);
+  const list = usePageList(overview.pages, hereId);
   const select = (id) => {
     list.setWanted(id);
     reveal(rows.current, list.layout.order, id);
@@ -419,7 +419,7 @@ export function PagesPalette({ pages, fusenVersion, hereId, room, isPage = false
         ${layout.blocks.map((block) => html`<${Block} key=${block.key} block=${block} view=${view} />`)}
         ${layout.blocks.length === 0 && html`<${Empty} query=${query} filter=${filter} />`}
       </div>
-      <${Footer} view=${view} query=${query} version=${fusenVersion} />
+      <${Footer} view=${view} query=${query} version=${overview.update?.current ?? ''} />
     </div>
   `;
   if (isPage) {

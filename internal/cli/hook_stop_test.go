@@ -134,3 +134,19 @@ func TestAPluginWithNoStdinNeverAnswered(t *testing.T) {
 		t.Error("only a full ok line is an answer")
 	}
 }
+
+func TestReadHookInputReportsWhatItCannotRead(t *testing.T) {
+	t.Parallel()
+	input, err := readHookInput(Env{Stdin: strings.NewReader(`{"session_id":"s1","cwd":"/work"}`)})
+	if err != nil || input.SessionID != "s1" || input.Cwd != "/work" {
+		t.Errorf("good input: %+v, %v", input, err)
+	}
+	_, err = readHookInput(Env{Stdin: strings.NewReader("")})
+	if err != nil {
+		t.Errorf("empty input: %v", err)
+	}
+	_, err = readHookInput(Env{Stdin: strings.NewReader("{not json")})
+	if err == nil {
+		t.Error("malformed input was accepted")
+	}
+}

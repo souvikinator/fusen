@@ -126,7 +126,7 @@ func (s *Server) guestShell(page *store.Page, base string) *overlay.Shell {
 	return &overlay.Shell{
 		PageID:      page.ID,
 		API:         base + "/api",
-		Role:        overlay.RoleGuest,
+		Role:        people.RoleGuest,
 		Title:       page.Title,
 		Frame:       base + "/content",
 		FrameOrigin: "null",

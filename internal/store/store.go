@@ -2,6 +2,7 @@ package store
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -190,6 +191,17 @@ func commentsOf(d *state) map[string]*Comment { return d.Comments }
 func gistsOf(d *state) map[string]*Gist { return d.Gists }
 
 func cloudflareOf(d *state) map[string]*Cloudflare { return d.Cloudflare }
+
+// matchSecret reads every record and compares in constant time, so timing doesn't leak how close a guess was.
+func matchSecret[T any](records map[string]*T, secretOf func(*T) string, given string) *T {
+	var match *T
+	for _, record := range records {
+		if subtle.ConstantTimeCompare([]byte(secretOf(record)), []byte(given)) == 1 {
+			match = record
+		}
+	}
+	return match
+}
 
 func lookup[T any](s *Store, table func(*state) map[string]*T, id string) (T, bool) {
 	s.mu.Lock()

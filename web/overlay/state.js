@@ -12,9 +12,6 @@ export const initialUi = {
   hasPages: false,
 };
 
-// Mirrors SHORTCUTS in probe.js, which cannot import this file.
-export const SHORTCUT_KEYS = ['c', 'v', 'p', 'escape'];
-
 const withoutPopovers = (state) => ({
   ...state,
   openId: null,

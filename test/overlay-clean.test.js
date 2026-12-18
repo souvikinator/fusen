@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cleanAnchor, cleanBubble, cleanChanges, cleanKeys, cleanPoints } from '../web/overlay/clean.js';
+import { cleanKeys } from '../web/overlay/changes.js';
+import { cleanAnchor, cleanBubble, cleanChanges, cleanPoints } from '../web/overlay/clean.js';
 
 test('an anchor keeps only the fields fusen uses, at the sizes it allows', () => {
   const anchor = cleanAnchor({ quote: 'q'.repeat(3000), selector: 'p', x: 4, y: -1, text: 7, onclick: 'evil()' });

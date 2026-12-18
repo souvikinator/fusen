@@ -1,7 +1,7 @@
 import { html, useCallback, useEffect, useLayoutEffect, useRef } from '/_fusen/vendor/htm-preact.js';
 import { SITE } from './api.js';
 import { onMenuKeys, useFocusFirstRow } from './components.js';
-import { barBox, dockStart, placePop, roomAt, spotOf, unionOf } from './geometry.js';
+import { barBox, clamp, dockStart, placePop, roomAt, spotOf, unionOf } from './geometry.js';
 import { Icon, Logo } from './icons.js';
 import { firstLine } from './markdown.js';
 import {
@@ -120,7 +120,7 @@ export function useBarDrag(spot, keep, setBox) {
       keep(null);
     } else if (step) {
       const from = spot ?? { fx: 0.5, fy: 1 };
-      keep({ fx: Math.min(1, Math.max(0, from.fx + step[0])), fy: Math.min(1, Math.max(0, from.fy + step[1])) });
+      keep({ fx: clamp(from.fx + step[0], 0, 1), fy: clamp(from.fy + step[1], 0, 1) });
     } else {
       return;
     }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
 import { FRAME_ORIGIN } from './api.js';
-import { cleanAnchor, cleanBubble, cleanChanges, cleanKeys, cleanPoints, point, text } from './clean.js';
-import { SHORTCUT_KEYS } from './state.js';
+import { cleanKeys } from './changes.js';
+import { cleanAnchor, cleanBubble, cleanChanges, cleanPoints, point, text } from './clean.js';
+import { SHORTCUT_KEYS } from './keys.js';
 import { DARKEN } from './styles.js';
 
 const frameElement = document.querySelector('#fusen-page');

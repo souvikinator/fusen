@@ -971,3 +971,16 @@ func TestAHostileFileNameStaysTextForGuests(t *testing.T) {
 		t.Errorf("the guest's view: %d\n%s", status, view)
 	}
 }
+
+func TestListingSharesSaysWhyItCannotMakeLinks(t *testing.T) {
+	t.Parallel()
+	h := newHarnessWithEnv(t, func(string) string { return "" })
+	h.server.guests.address = func() (net.IP, error) { return nil, ErrNoWifi }
+	var listed struct {
+		Warning string `json:"warning"`
+	}
+	status := h.do(http.MethodGet, "/api/shares", nil, &listed)
+	if status != http.StatusOK || listed.Warning == "" {
+		t.Errorf("status %d, warning %q", status, listed.Warning)
+	}
+}

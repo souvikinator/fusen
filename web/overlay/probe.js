@@ -1,5 +1,6 @@
 import { anchorFromPoint, anchorFromSelection, besideText, lastLineRect, placeThreads } from './anchors.js';
-import { blockKeys, changed, drift, readBlocks, rememberPage, takeChanges } from './changes.js';
+import { blockKeys, changed, cleanKeys, drift, readBlocks, rememberPage, takeChanges } from './changes.js';
+import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
 import { FRAME as FRAME_CSS, PAGE as PAGE_CSS } from './styles.js';
 import { surfaceColor, themePlan } from './theme.js';
 import { allViews, viewFor, viewOf, watchFrames } from './views.js';
@@ -8,8 +9,6 @@ const script = document.querySelector('script[data-fusen-probe]');
 const PAGE_ID = script.dataset.fusenProbe;
 const SHELLS = new Set((script.dataset.fusenShell ?? '').split(' ').filter(Boolean));
 const SCROLL_KEY = `fusen:scroll:${PAGE_ID}`;
-// Mirrors SHORTCUT_KEYS in state.js; the probe loads alone and cannot import it.
-const SHORTCUTS = new Set(['c', 'v', 'p', 'escape']);
 const FLASH_MS = 1200;
 const UPDATE_GLOW_MS = 4500;
 
@@ -84,9 +83,6 @@ function onScroll() {
   });
 }
 
-const isTyping = (event) =>
-  event.composedPath().some((node) => ['TEXTAREA', 'INPUT', 'SELECT'].includes(node.tagName) || node.isContentEditable);
-
 function onClick(event) {
   if (state.mode !== 'comment') {
     send('click');
@@ -127,7 +123,7 @@ function onMouseUp(event) {
 function onKeyDown(event) {
   const key = event.key.toLowerCase();
   const isPlain = !event.metaKey && !event.ctrlKey && !event.altKey;
-  if (isPlain && !event.defaultPrevented && SHORTCUTS.has(key) && !isTyping(event)) {
+  if (isPlain && !event.defaultPrevented && SHORTCUT_KEYS.includes(key) && !isTypingEvent(event)) {
     send('key', { key });
   }
 }
@@ -197,9 +193,6 @@ function dismissChanges() {
   refreshChanges();
 }
 
-// Mirrors cleanKeys in clean.js; the probe loads alone and cannot import it.
-const isKeys = (keys) => Array.isArray(keys) && keys.every((key) => typeof key === 'string');
-
 function reloadForEdit() {
   storage?.setItem(SCROLL_KEY, JSON.stringify([scrollX, scrollY]));
   rememberPage(PAGE_ID, storage);
@@ -261,21 +254,21 @@ const handlers = {
   nextChange,
   dismissChanges,
   compare({ keys }) {
-    state.published = isKeys(keys) ? keys : null;
+    state.published = Array.isArray(keys) ? cleanKeys(keys) : null;
     refreshChanges();
   },
   remember() {
     send('blocks', { keys: blockKeys(document) });
   },
   mark({ keys }) {
-    if (!isKeys(keys)) {
+    if (!Array.isArray(keys)) {
       return;
     }
-    state.edited = keys;
+    state.edited = cleanKeys(keys);
     state.isUpdate = true;
     state.position = -1;
     const page = refreshChanges();
-    glow(changed(keys, page), 'fusenUpdated', UPDATE_GLOW_MS);
+    glow(changed(state.edited, page), 'fusenUpdated', UPDATE_GLOW_MS);
   },
 };
 

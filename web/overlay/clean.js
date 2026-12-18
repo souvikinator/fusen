@@ -1,9 +1,10 @@
+import { clamp } from './geometry.js';
 import limits from './limits.js';
 
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
 export const text = (value, limit) => (typeof value === 'string' ? value.slice(0, limit) : undefined);
 export const point = (value) => (isNumber(value?.x) && isNumber(value?.y) ? { x: value.x, y: value.y } : null);
-const fraction = (value) => (isNumber(value) ? Math.min(1, Math.max(0, value)) : undefined);
+const fraction = (value) => (isNumber(value) ? clamp(value, 0, 1) : undefined);
 
 export function cleanAnchor(anchor) {
   if (!anchor || typeof anchor !== 'object') {
@@ -45,12 +46,3 @@ export function cleanChanges(message) {
     unpublished: isNumber(message.unpublished) ? count(message.unpublished) : null,
   };
 }
-
-const KEYS_LIMIT = 50_000;
-const KEY_LENGTH = 16;
-
-// Mirrors isKeys in probe.js, which cannot import this file.
-export const cleanKeys = (keys) =>
-  Array.isArray(keys)
-    ? keys.slice(0, KEYS_LIMIT).map((key) => (typeof key === 'string' ? key.slice(0, KEY_LENGTH) : ''))
-    : [];
