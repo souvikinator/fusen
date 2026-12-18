@@ -53,6 +53,7 @@ async function pageIsIsolated({ tab, check, port: PORT }) {
   );
   const tabTitle = await evalIn(null, 'return document.title');
   check('tab title comes from the page', tabTitle.startsWith('Latency RCA'), tabTitle);
+  await waitFor(() => shell(`return (q('.toolbar .pagename .t')?.textContent ?? '') !== ''`));
   const bar = await shell(
     `const name = q('.toolbar .pagename'); return { names: qa('.toolbar button').map((b) => named(b)), quiet: qa('.toolbar button.tool').every((b) => b.textContent.trim() === '' && b.dataset.tip === named(b)), pages: name && { tag: name.tagName, popup: name.getAttribute('aria-haspopup'), title: name.querySelector('.t')?.textContent ?? '', afterGrip: name.previousElementSibling?.classList.contains('grip') }, status: named(q('.toolbar .status')) }`,
   );
