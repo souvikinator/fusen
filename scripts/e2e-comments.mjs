@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { waitFor } from './e2e-lib.mjs';
+import { sleep, waitFor } from './e2e-lib.mjs';
 
 const handedOver = async ({ child, said }) => {
   let code = 'timeout';
@@ -111,6 +111,19 @@ async function firstComment({ tab, check, api, pageId }) {
   );
   await cdp('Input.insertText', { text: 'Show p95 too' });
   check('the send button comes on with text', await shell(`return !sendBtn().disabled`));
+  const boxAt = () =>
+    shell(
+      `const r = q('.pop').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), q('.pop textarea').value]`,
+    );
+  const before = await boxAt();
+  await inPage(`parent.postMessage({ fusen: 'pin', anchor: { quote: 'fake' }, x: 400, y: 400 }, '*'); return 1`);
+  await sleep(300);
+  const after = await boxAt();
+  check(
+    'a page posting a pin cannot move a comment box that is open',
+    JSON.stringify(after) === JSON.stringify(before),
+    JSON.stringify({ before, after }),
+  );
   const lineHeight = await shell(`return q('.pop textarea').offsetHeight`);
   const pressEnter = async (modifiers = 0) => {
     await cdp('Input.dispatchKeyEvent', {
