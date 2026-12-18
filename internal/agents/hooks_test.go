@@ -38,6 +38,7 @@ func TestAQuotedHookIsStillRecognisedAsFusens(t *testing.T) {
 		hookCommand("/Users/a b/fusen", "stop", "claude"),
 		`"/Users/a b/fusen" hook stop --agent claude`,
 		hookCommand("/usr/local/bin/fusen", "prompt", ""),
+		hookCommand("/usr/local/bin/fusen", "interrupt", ""),
 	}
 	for _, command := range commands {
 		if !fusenHook.MatchString(command) {

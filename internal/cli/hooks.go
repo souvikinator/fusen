@@ -56,6 +56,7 @@ var hookEvents = []hookEvent{
 	{"stop", "End the agent's turn, handing it comments the way the agent takes them", hookStop},
 	{"relay", "Wait for comments, then start a turn with them in the agent's session", hookRelay},
 	{"prompt", "Add waiting comments to the user's next prompt", hookPrompt},
+	{"interrupt", "Tell fusen the agent's turn ended without anyone listening", hookInterrupt},
 }
 
 func hookCmd(ctx context.Context, a *app) *cobra.Command {
@@ -279,6 +280,10 @@ func hookPrompt(ctx context.Context, a *app, query handoff.Query, _ time.Duratio
 		"hookSpecificOutput": map[string]string{"hookEventName": "UserPromptSubmit", "additionalContext": result.Text},
 	})
 	return errors.Join(err, settle(ctx, a.client, result, err == nil))
+}
+
+func hookInterrupt(ctx context.Context, a *app, query handoff.Query, _ time.Duration) error {
+	return a.client.Do(ctx, http.MethodPost, "/api/turn-ended?"+queryString(query), struct{}{}, nil)
 }
 
 func settle(ctx context.Context, c *client.Client, result handoff.Result, delivered bool) error {

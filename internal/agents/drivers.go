@@ -55,7 +55,18 @@ var claude = Driver{
 			AsyncRewake: true,
 			Timeout:     int(ListenTimeout.Seconds()),
 		}
-		err := in.Changes.Hooks(filepath.Join(dir, "settings.json"), stop, in.promptHook())
+		interrupt := commandHook{
+			Type:    commandHookType,
+			Command: hookCommand(in.Executable, "interrupt", ""),
+			Timeout: int(InterruptTimeout.Seconds()),
+		}
+		rows := []hookRow{
+			{"Stop", stop},
+			{"StopFailure", stop},
+			{"UserPromptSubmit", in.promptHook()},
+			{"Interrupt", interrupt},
+		}
+		err := in.Changes.Hooks(filepath.Join(dir, "settings.json"), rows)
 		if err != nil {
 			return "", err
 		}
@@ -88,7 +99,8 @@ var codex = Driver{
 			Timeout:       int(HoldTimeout.Seconds()),
 			StatusMessage: "Waiting for your fusen comments · model idle, no tokens used · Esc to chat, Finish in fusen to end",
 		}
-		err := in.Changes.Hooks(filepath.Join(dir, "hooks.json"), stop, in.promptHook())
+		rows := []hookRow{{"Stop", stop}, {"UserPromptSubmit", in.promptHook()}}
+		err := in.Changes.Hooks(filepath.Join(dir, "hooks.json"), rows)
 		if err != nil {
 			return "", err
 		}

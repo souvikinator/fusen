@@ -15,6 +15,8 @@ const (
 	ListenTimeout = 24 * time.Hour
 	// HoldTimeout is for the Stop hook that holds the end of a turn.
 	HoldTimeout = time.Hour
+	// InterruptTimeout is for the Interrupt hook, which only signals.
+	InterruptTimeout = 10 * time.Second
 )
 
 const commandHookType = "command"
@@ -27,8 +29,14 @@ type commandHook struct {
 	StatusMessage string `json:"statusMessage,omitempty"`
 }
 
+// hookRow is a hook fusen installs on one of an agent's events.
+type hookRow struct {
+	event string
+	hook  commandHook
+}
+
 var (
-	fusenHook = regexp.MustCompile(`fusen(\.js)?["']? hook (listen|stop|prompt)( --agent [\w-]+)?$`)
+	fusenHook = regexp.MustCompile(`fusen(\.js)?["']? hook (listen|stop|prompt|interrupt)( --agent [\w-]+)?$`)
 	shellSafe = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
 )
 
@@ -47,23 +55,19 @@ func shellQuote(text string) string {
 	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }
 
-func setFusenHooks(settings *object, stop, prompt commandHook) (bool, error) {
+func setFusenHooks(settings *object, rows []hookRow) (bool, error) {
 	hooks, err := parseObject(settings.get("hooks"))
 	if err != nil {
 		return false, fmt.Errorf("hooks: %w", err)
 	}
-	events := []struct {
-		name string
-		hook commandHook
-	}{{"Stop", stop}, {"UserPromptSubmit", prompt}}
 	found := false
-	for _, event := range events {
-		groups, had, eventErr := withFusenHook(hooks.get(event.name), event.hook)
-		if eventErr != nil {
-			return false, fmt.Errorf("hooks.%s: %w", event.name, eventErr)
+	for _, row := range rows {
+		groups, had, rowErr := withFusenHook(hooks.get(row.event), row.hook)
+		if rowErr != nil {
+			return false, fmt.Errorf("hooks.%s: %w", row.event, rowErr)
 		}
 		found = found || had
-		hooks.set(event.name, groups)
+		hooks.set(row.event, groups)
 	}
 	raw, err := json.Marshal(hooks)
 	if err != nil {

@@ -308,3 +308,79 @@ func TestInstallLeavesCodexConfigAlone(t *testing.T) {
 		t.Errorf("install didn't say hooks are off: %q", note)
 	}
 }
+
+func claudeHooks(t *testing.T, home string) map[string][]commandHook {
+	t.Helper()
+	var settings hookFile
+	readJSON(t, filepath.Join(home, ".claude", "settings.json"), &settings)
+	byEvent := map[string][]commandHook{}
+	for event, groups := range settings.Hooks {
+		for _, group := range groups {
+			byEvent[event] = append(byEvent[event], group.Hooks...)
+		}
+	}
+	return byEvent
+}
+
+func TestClaudeGetsHooksForEveryWayATurnEnds(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	install(t, claude, home, "/opt/bin/fusen", false)
+	got := claudeHooks(t, home)
+	stop := commandHook{Type: "command", Command: "/opt/bin/fusen hook stop --agent claude", AsyncRewake: true, Timeout: int(ListenTimeout.Seconds())}
+	want := map[string]commandHook{
+		"Stop":             stop,
+		"StopFailure":      stop,
+		"UserPromptSubmit": {Type: "command", Command: "/opt/bin/fusen hook prompt"},
+		"Interrupt":        {Type: "command", Command: "/opt/bin/fusen hook interrupt", Timeout: int(InterruptTimeout.Seconds())},
+	}
+	if len(got) != len(want) {
+		t.Errorf("events = %v, want %d of them", got, len(want))
+	}
+	for event, hook := range want {
+		if len(got[event]) != 1 || got[event][0] != hook {
+			t.Errorf("%s hooks = %+v, want [%+v]", event, got[event], hook)
+		}
+	}
+}
+
+func TestCodexStillGetsOnlyStopAndPrompt(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	install(t, codex, home, "/opt/bin/fusen", false)
+	var settings hookFile
+	readJSON(t, filepath.Join(home, ".codex", "hooks.json"), &settings)
+	if len(settings.Hooks) != 2 || len(settings.Hooks["Stop"]) != 1 || len(settings.Hooks["UserPromptSubmit"]) != 1 {
+		t.Errorf("codex hooks = %+v", settings.Hooks)
+	}
+}
+
+func TestInstallingOverAnOldClaudeInstallAddsTheNewEventsOnce(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".claude", "settings.json"), `{"hooks": {
+	  "Stop": [
+	    {"hooks": [{"type": "command", "command": "say done"}]},
+	    {"hooks": [{"type": "command", "command": "/opt/bin/fusen hook stop --agent claude", "asyncRewake": true, "timeout": 86400}]}
+	  ],
+	  "Interrupt": [{"hooks": [{"type": "command", "command": "say stopped"}]}],
+	  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "/opt/bin/fusen hook prompt"}]}]
+	}}`)
+
+	changes, _ := install(t, claude, home, "/opt/bin/fusen", false)
+	if !changes.Found || changes.Changed == 0 {
+		t.Errorf("upgrade: found %v, %d changed; want found and changed", changes.Found, changes.Changed)
+	}
+	got := claudeHooks(t, home)
+	if len(got["StopFailure"]) != 1 || len(got["Stop"]) != 2 || got["Stop"][0].Command != "say done" {
+		t.Errorf("Stop = %+v, StopFailure = %+v", got["Stop"], got["StopFailure"])
+	}
+	if len(got["Interrupt"]) != 2 || got["Interrupt"][0].Command != "say stopped" || got["Interrupt"][1].Command != "/opt/bin/fusen hook interrupt" {
+		t.Errorf("Interrupt = %+v", got["Interrupt"])
+	}
+
+	again, _ := install(t, claude, home, "/opt/bin/fusen", false)
+	if again.Changed != 0 {
+		t.Errorf("the second install changed something: %v", again.Log)
+	}
+}

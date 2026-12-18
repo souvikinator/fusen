@@ -288,6 +288,34 @@ func TestTheBackgroundListenerWakesTheAgent(t *testing.T) {
 	}
 }
 
+func TestAnInterruptEndsWorkingWhenNoListenerIsLeft(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	id := w.openPage("interrupt.html", "<p>x</p>")
+	listening := w.holdStopAsync("s8", "--agent", "claude")
+	w.comment(id, "make the title shorter", nil)
+	receive(t, listening)
+	state := func() string {
+		var view struct{ Agent struct{ State string } }
+		w.api(http.MethodGet, "/api/pages/"+id, nil, &view)
+		return view.Agent.State
+	}
+	working := state()
+	if working != "working" {
+		t.Fatalf("after the comments woke the agent, got %q", working)
+	}
+
+	interrupted := w.hook("interrupt", "s8", "--agent", "claude")
+
+	if interrupted.code != 0 {
+		t.Fatalf("interrupt hook: %+v", interrupted)
+	}
+	ended := state()
+	if ended != "offline" {
+		t.Errorf("after the interrupt, got %q", ended)
+	}
+}
+
 func TestAListenerReconnectsAfterARestart(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

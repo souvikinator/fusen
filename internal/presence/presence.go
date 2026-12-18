@@ -133,6 +133,19 @@ func (t *Tracker) Detach(session string, reason Reason) {
 	t.onChange(session)
 }
 
+// TurnEnded records that the session's turn ended with nobody listening, so it is no longer working.
+func (t *Tracker) TurnEnded(session string) {
+	t.mu.Lock()
+	current := t.sessions[session]
+	if current == nil || current.attached {
+		t.mu.Unlock()
+		return
+	}
+	current.reason = ReasonIdle
+	t.mu.Unlock()
+	t.onChange(session)
+}
+
 func (t *Tracker) arm(e *entry, wait time.Duration, do func()) {
 	stopTimer(e)
 	if !t.closed {

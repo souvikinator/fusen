@@ -53,6 +53,7 @@ func (s *Server) ownerHandler() http.Handler {
 	byKey("POST /api/comments/{comment}/reply", api(s.log, s.reply))
 	byKey("GET /api/pending", api(s.log, s.pending))
 	byKey("GET /api/wait", http.HandlerFunc(s.wait))
+	byKey("POST /api/turn-ended", api(s.log, s.turnEnded))
 	byKey("POST /api/handoffs/{handoff}/confirm", api(s.log, s.confirmHandoff))
 	byKey("POST /api/handoffs/{handoff}/release", api(s.log, s.releaseHandoff))
 	byKey("POST /api/stop", api(s.log, s.stop))
@@ -413,6 +414,11 @@ func (s *Server) releaseHandoff(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return map[string]any{"released": count}, nil
+}
+
+func (s *Server) turnEnded(r *http.Request) (any, error) {
+	s.presence.TurnEnded(handoffQuery(r).Session)
+	return map[string]any{"ok": true}, nil
 }
 
 func (s *Server) pending(r *http.Request) (any, error) {

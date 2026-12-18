@@ -225,3 +225,56 @@ func TestCloseStopsEveryTimerAndStartsNoMore(t *testing.T) {
 		t.Errorf("after Close a session's state = %s, want %s", got.State, Working)
 	}
 }
+
+func TestATurnThatEndedStopsWorking(t *testing.T) {
+	t.Parallel()
+	var told []string
+	tracker, _ := newTracker(func(session string) { told = append(told, session) })
+	tracker.Attach("s", ModeWake, "claude")
+	tracker.Detach("s", ReasonComments)
+	told = nil
+
+	tracker.TurnEnded("s")
+
+	got := tracker.Of("s")
+	if got.State != Offline || got.Agent != "claude" {
+		t.Errorf("got %+v, want offline", got)
+	}
+	if len(told) != 1 || told[0] != "s" {
+		t.Errorf("told %v, want one change for s", told)
+	}
+}
+
+func TestATurnThatEndedChangesNothingWhileSomeoneListens(t *testing.T) {
+	t.Parallel()
+	told := 0
+	tracker, _ := newTracker(func(string) { told++ })
+	tracker.Attach("s", ModeWake, "claude")
+	told = 0
+
+	tracker.TurnEnded("s")
+
+	got := tracker.Of("s")
+	if got.State != Listening {
+		t.Errorf("got %+v, want listening", got)
+	}
+	if told != 0 {
+		t.Errorf("told %d times, want none", told)
+	}
+}
+
+func TestATurnThatEndedChangesNothingForAnUnknownSession(t *testing.T) {
+	t.Parallel()
+	told := 0
+	tracker, _ := newTracker(func(string) { told++ })
+
+	tracker.TurnEnded("nobody")
+
+	got := tracker.Of("nobody")
+	if got.State != Offline {
+		t.Errorf("got %+v, want offline", got)
+	}
+	if told != 0 {
+		t.Errorf("told %d times, want none", told)
+	}
+}
