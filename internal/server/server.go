@@ -3,7 +3,6 @@ package server
 
 import (
 	"log/slog"
-	"net"
 	"sync"
 	"time"
 
@@ -93,14 +92,7 @@ func New(opts Options) (*Server, error) {
 	s.presence = presence.New(s.presenceChanged)
 	s.handoff = handoff.New(st, s.presence, s.pageURL)
 	s.watcher = watch.New(func(pageID string) { s.hub.publish(pageID, eventReload) })
-	s.guests = newGuestListener(opts.Config.GuestPort, logger, s.guestHandler(), func(ip net.IP) bool {
-		for _, share := range st.AllActiveShares() {
-			if ip == nil || onNetwork(share.Network, ip) {
-				return true
-			}
-		}
-		return false
-	})
+	s.guests = newGuestListener(opts.Config.GuestPort, logger, s.guestHandler(), st.AllActiveShares)
 	pruned, err := st.PruneShares(time.Now().Add(-sharesKeptFor))
 	if err != nil {
 		logger.Warn("prune old links", "err", err)

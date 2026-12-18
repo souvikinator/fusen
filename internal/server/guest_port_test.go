@@ -8,7 +8,11 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/souvikinator/fusen/internal/store"
 )
+
+func loopbackShares() []store.Share { return []store.Share{{Network: "127.0.0.0/8"}} }
 
 type deadListener struct{ net.Listener }
 
@@ -18,7 +22,7 @@ func (deadListener) Addr() net.Addr            { return &net.TCPAddr{IP: net.IPv
 
 func TestAGuestPortThatDiedIsOpenedAgain(t *testing.T) {
 	t.Parallel()
-	g := newGuestListener(0, quietLogger(), http.NotFoundHandler(), func(net.IP) bool { return true })
+	g := newGuestListener(0, quietLogger(), http.NotFoundHandler(), loopbackShares)
 	g.address = func() (net.IP, error) { return net.IPv4(127, 0, 0, 1), nil }
 	var listens atomic.Int32
 	g.listen = func(ctx context.Context, address string) (net.Listener, error) {
@@ -50,7 +54,7 @@ func TestAGuestPortThatDiedIsOpenedAgain(t *testing.T) {
 
 func TestAGuestPortThatFailedToOpenIsTriedAgainSoon(t *testing.T) {
 	t.Parallel()
-	g := newGuestListener(0, quietLogger(), http.NotFoundHandler(), func(net.IP) bool { return true })
+	g := newGuestListener(0, quietLogger(), http.NotFoundHandler(), loopbackShares)
 	g.address = func() (net.IP, error) { return net.IPv4(127, 0, 0, 1), nil }
 	g.retry = 10 * time.Millisecond
 	var listens atomic.Int32

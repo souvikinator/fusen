@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/souvikinator/fusen/internal/cloudflare"
-	"github.com/souvikinator/fusen/internal/store"
 )
 
 func (s *Server) renewShells(ctx context.Context, client *cloudflare.Client) error {
@@ -17,9 +16,6 @@ func (s *Server) renewShells(ctx context.Context, client *cloudflare.Client) err
 	for _, record := range s.store.CloudflarePages() {
 		if ctx.Err() != nil {
 			break
-		}
-		if record.RenderedBy == s.version || !onWorker(&record, &conn) {
-			continue
 		}
 		err := s.renewShell(ctx, record.PageID, &conn)
 		if err != nil {
@@ -40,12 +36,9 @@ func (s *Server) renewShell(ctx context.Context, pageID string, conn *cloudflare
 	if !ok {
 		return nil
 	}
-	latest, err := s.store.LatestVersion(pageID)
-	if errors.Is(err, store.ErrNoVersion) {
+	latest, ok := s.store.LatestVersion(pageID)
+	if !ok {
 		return nil
-	}
-	if err != nil {
-		return err
 	}
 	if latest.Number != record.Version {
 		return nil

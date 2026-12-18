@@ -62,7 +62,7 @@ func (s *Server) ownerHandler() http.Handler {
 }
 
 func (s *Server) health(*http.Request) (any, error) {
-	return map[string]any{"pid": os.Getpid(), fusenVersionKey: s.version}, nil
+	return map[string]any{"pid": os.Getpid(), versionKey: s.version}, nil
 }
 
 func (s *Server) stop(*http.Request) (any, error) {
@@ -261,7 +261,7 @@ func (s *Server) addComment(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	text, err := commentText(req.Body)
+	text, err := commentText(req.Body, maxCommentRunes)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +276,7 @@ func (s *Server) addComment(r *http.Request) (any, error) {
 }
 
 func nullIfEmpty(raw json.RawMessage) store.Anchor {
-	if len(raw) == 0 || string(raw) == "null" {
+	if emptyAnchor(raw) {
 		return nil
 	}
 	return raw
@@ -295,7 +295,7 @@ func (s *Server) reply(r *http.Request) (any, error) {
 	if !ok {
 		return nil, errNoCommentToReplyTo
 	}
-	text, err := commentText(req.Body)
+	text, err := commentText(req.Body, maxCommentRunes)
 	if err != nil {
 		return nil, err
 	}

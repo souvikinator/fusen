@@ -475,21 +475,21 @@ func TestVersionsCountUpAndSharesExpire(t *testing.T) {
 	t.Parallel()
 	s, dir := newStore(t)
 	page := mustOpenPage(t, s, filepath.Join(dir, "a.html"))
-	_, err := s.LatestVersion(page.ID)
-	if !errors.Is(err, ErrNoVersion) {
-		t.Fatalf("latest before publishing: %v", err)
+	_, ok := s.LatestVersion(page.ID)
+	if ok {
+		t.Fatal("a page has a latest version before publishing")
 	}
-	_, replaced, err := s.AddVersion(Version{PageID: page.ID, File: "/v1.html", Bytes: 10})
+	_, replaced, err := s.AddVersion(NewVersion{PageID: page.ID, File: "/v1.html", Bytes: 10})
 	if err != nil || len(replaced) != 0 {
 		t.Fatalf("first version: %v %v", replaced, err)
 	}
-	_, replaced, err = s.AddVersion(Version{PageID: page.ID, File: "/v2.html", Bytes: 10, Checksum: "ab"})
+	_, replaced, err = s.AddVersion(NewVersion{PageID: page.ID, File: "/v2.html", Bytes: 10, Checksum: "ab"})
 	if err != nil || len(replaced) != 1 || replaced[0] != "/v1.html" {
 		t.Fatalf("a new version should replace the old one: %v %v", replaced, err)
 	}
-	latest, err := s.LatestVersion(page.ID)
-	if err != nil || latest.Number != 2 || latest.File != "/v2.html" || latest.Checksum != "ab" {
-		t.Fatalf("latest = %+v %v", latest, err)
+	latest, ok := s.LatestVersion(page.ID)
+	if !ok || latest.Number != 2 || latest.File != "/v2.html" || latest.Checksum != "ab" {
+		t.Fatalf("latest = %+v %v", latest, ok)
 	}
 
 	share := func(token string, expiresAt *Time) Share {

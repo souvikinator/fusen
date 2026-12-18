@@ -201,22 +201,22 @@ func (d *state) rootOf(commentID string) *Comment {
 
 // DeleteComment deletes a message, its question-answer pair, or a whole thread from its root.
 func (s *Store) DeleteComment(pageID, id string) error {
-	return s.delete(pageID, id, "", true)
+	return s.delete(pageID, id, func(thread *Thread) (deletion, error) { return thread.ownerDeletion(id), nil })
 }
 
 // DeleteCommentBy deletes a guest's own message, withdrawing it if others depend on it.
 func (s *Store) DeleteCommentBy(pageID, guestID, id string) error {
-	return s.delete(pageID, id, guestID, false)
+	return s.delete(pageID, id, func(thread *Thread) (deletion, error) { return thread.guestDeletion(id, guestID) })
 }
 
-func (s *Store) delete(pageID, id, guestID string, isOwner bool) error {
+func (s *Store) delete(pageID, id string, planFor func(*Thread) (deletion, error)) error {
 	return s.write(func(d *state) ([]string, error) {
 		comment := d.Comments[id]
 		if comment == nil || comment.PageID != pageID {
 			return nil, ErrNoComment
 		}
 		thread := d.threadOf(d.rootOf(id))
-		plan, err := thread.planDeletion(id, guestID, isOwner)
+		plan, err := planFor(&thread)
 		if err != nil {
 			return nil, err
 		}

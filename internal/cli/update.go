@@ -319,7 +319,10 @@ func (u *updater) rollBack(ctx context.Context, failed *stepError) error {
 
 func (u *updater) finishFailure(failed *stepError) (step, message string) {
 	status, ok, err := update.ReadStatus(u.a.cfg.UpdateStatusFile())
-	if err == nil && ok && status.State == update.Failed && status.To == u.to {
+	if err != nil {
+		u.a.printf("Couldn't read the update status: %v\n", err)
+	}
+	if ok && status.State == update.Failed && status.To == u.to {
 		return status.Step, status.Error
 	}
 	u.record(update.Failed, failed.step, failed.err.Error())

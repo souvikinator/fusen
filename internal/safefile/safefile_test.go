@@ -64,3 +64,21 @@ func TestCreateKeepsTheFileThatWasThereFirst(t *testing.T) {
 		t.Errorf("the folder holds %v, want only the file (%v)", entries, err)
 	}
 }
+
+func TestWritePrivateMakesThePrivateFolderFirst(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "state")
+	file := filepath.Join(dir, "logins.json")
+	err := safefile.WritePrivate(file, []byte("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	folder, err := os.Stat(dir)
+	if err != nil || folder.Mode().Perm() != safefile.PrivateDir {
+		t.Errorf("folder: %v %v", folder, err)
+	}
+	info, err := os.Stat(file)
+	if err != nil || info.Mode().Perm() != safefile.PrivateFile {
+		t.Errorf("file: %v %v", info, err)
+	}
+}

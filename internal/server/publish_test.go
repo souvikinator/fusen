@@ -718,9 +718,9 @@ func TestGistPublishingKeepsOneGistPerPage(t *testing.T) {
 	if status != http.StatusBadGateway || !strings.Contains(out.Error, "not logged in") {
 		t.Fatalf("failing publish: %d %+v", status, out)
 	}
-	_, err := h.server.store.LatestVersion(id)
-	if !errors.Is(err, store.ErrNoVersion) {
-		t.Fatalf("a failed publish left a version behind: %v", err)
+	_, published := h.server.store.LatestVersion(id)
+	if published {
+		t.Fatal("a failed publish left a version behind")
 	}
 
 	h.gist.fail = nil

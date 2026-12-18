@@ -84,9 +84,9 @@ func (t cloudflareTarget) view(ctx context.Context, pageID string, _ *snapshot.R
 			"Your Worker no longer has this page (was it deleted or deployed afresh?), so the link doesn't work. "+
 				"Publish to Cloudflare again to put it back.")
 	}
-	view.Link, view.QR = record.Link, qrRows(record.Link)
+	view.Link, view.QR = record.Link, qrRows(t.s.log, record.Link)
 	if record.Phone != "" {
-		view.Phone, view.PhoneQR = record.Phone, qrRows(record.Phone)
+		view.Phone, view.PhoneQR = record.Phone, qrRows(t.s.log, record.Phone)
 	}
 	view.Version, view.ExpiresAt = record.Version, record.ExpiresAt
 	return view
@@ -241,7 +241,7 @@ func (s *Server) openOnPhone(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"phone": record.Phone, "qr": qrRows(record.Phone)}, nil
+	return map[string]any{"phone": record.Phone, "qr": qrRows(s.log, record.Phone)}, nil
 }
 
 func (s *Server) closePhone(r *http.Request) (any, error) {

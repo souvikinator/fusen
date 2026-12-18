@@ -163,11 +163,11 @@ func TestAPageWhoseCopyIsGoneDoesNotStopTheOthersOrTheSync(t *testing.T) {
 		record.RenderedBy = "v0.9.0"
 		h.setRecord(&record)
 	}
-	lost, err := h.server.store.LatestVersion(id)
-	if err != nil {
-		t.Fatal(err)
+	lost, ok := h.server.store.LatestVersion(id)
+	if !ok {
+		t.Fatal("the page has no version")
 	}
-	err = os.Remove(lost.File)
+	err := os.Remove(lost.File)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,11 +195,11 @@ func TestTheSyncConnectsEvenWhenAPageCannotBeRenewed(t *testing.T) {
 	record, _ := h.server.store.CloudflareOf(id)
 	record.RenderedBy = "v0.9.0"
 	h.setRecord(&record)
-	lost, err := h.server.store.LatestVersion(id)
-	if err != nil {
-		t.Fatal(err)
+	lost, ok := h.server.store.LatestVersion(id)
+	if !ok {
+		t.Fatal("the page has no version")
 	}
-	err = os.Remove(lost.File)
+	err := os.Remove(lost.File)
 	if err != nil {
 		t.Fatal(err)
 	}

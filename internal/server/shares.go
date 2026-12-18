@@ -34,7 +34,7 @@ func (s *Server) shareViews(ctx context.Context, shares []store.Share) ([]shareV
 		}
 		if baseErr == nil && !view.Paused {
 			view.Link = base + "/s/" + share.Token + "/"
-			view.QR = qrRows(view.Link)
+			view.QR = qrRows(s.log, view.Link)
 		}
 		views = append(views, view)
 	}

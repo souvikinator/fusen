@@ -49,8 +49,16 @@ type Gist struct {
 	UpdatedAt Time   `json:"updatedAt"`
 }
 
+// NewVersion is a published copy to record.
+type NewVersion struct {
+	PageID   string
+	File     string
+	Bytes    int64
+	Checksum string
+}
+
 // AddVersion records a new published copy and returns the replaced versions' files to delete.
-func (s *Store) AddVersion(v Version) (added Version, replaced []string, err error) {
+func (s *Store) AddVersion(v NewVersion) (added Version, replaced []string, err error) {
 	err = s.write(func(d *state) ([]string, error) {
 		if d.Pages[v.PageID] == nil {
 			return nil, ErrNoPage
@@ -92,15 +100,15 @@ func (d *state) nextVersion(pageID string) int {
 	return 1
 }
 
-// LatestVersion returns the page's published version.
-func (s *Store) LatestVersion(pageID string) (Version, error) {
+// LatestVersion returns the page's published version, if there is one.
+func (s *Store) LatestVersion(pageID string) (Version, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	latest := s.data.latestVersion(pageID)
 	if latest == nil {
-		return Version{}, ErrNoVersion
+		return Version{}, false
 	}
-	return *latest, nil
+	return *latest, true
 }
 
 func (d *state) latestVersion(pageID string) *Version {
@@ -240,7 +248,14 @@ func (s *Store) ForgetGist(pageID string) error {
 
 // SetGist remembers where the page was published as a gist.
 func (s *Store) SetGist(gist Gist) error {
-	return remember(s, gistsOf, gist.PageID, &gist, func(at Time) { gist.UpdatedAt = at })
+	return s.write(func(d *state) ([]string, error) {
+		if d.Pages[gist.PageID] == nil {
+			return nil, ErrNoPage
+		}
+		gist.UpdatedAt = d.now()
+		d.Gists[gist.PageID] = &gist
+		return []string{gist.PageID}, nil
+	})
 }
 
 // GistOf returns where the page was published as a gist, if it was.

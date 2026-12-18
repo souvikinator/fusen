@@ -20,10 +20,9 @@ const (
 )
 
 const (
-	pageKey         = "page"
-	commentKey      = "comment"
-	versionKey      = "version"
-	fusenVersionKey = "version"
+	pageKey    = "page"
+	commentKey = "comment"
+	versionKey = "version"
 )
 
 type httpError struct {
@@ -135,12 +134,12 @@ func decode(r *http.Request, v any) error {
 	}
 }
 
-func commentText(body string) (string, error) {
+func commentText(body string, maxRunes int) (string, error) {
 	text := strings.TrimFunc(body, plain.IsSpace)
 	switch {
 	case text == "":
 		return "", errorf(http.StatusBadRequest, "body is required")
-	case len([]rune(text)) > maxCommentRunes:
+	case len([]rune(text)) > maxRunes:
 		return "", errorf(http.StatusRequestEntityTooLarge, "comment is too long")
 	default:
 		return text, nil

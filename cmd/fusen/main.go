@@ -30,10 +30,8 @@ func main() {
 	if err != nil {
 		executable = os.Args[0]
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		home = ""
-	}
+	// An unknown home is reported by config.FromEnv when something needs it.
+	home, _ := os.UserHomeDir()
 	env := cli.Env{
 		Stdin:            os.Stdin,
 		StdinIsTerminal:  isTerminal(os.Stdin),

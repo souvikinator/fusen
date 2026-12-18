@@ -174,8 +174,8 @@ func (a *app) fail(cmd *cobra.Command, err error) int {
 	if errors.Is(err, errUsage) {
 		_, _ = fmt.Fprintf(a.env.Stderr, "usage: %s\n", usageOf(cmd))
 	}
-	var closed failClosedError
-	if failsOpen(cmd) && !errors.As(err, &closed) {
+	_, closed := errors.AsType[failClosedError](err)
+	if failsOpen(cmd) && !closed {
 		return 0
 	}
 	return 1

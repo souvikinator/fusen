@@ -214,17 +214,6 @@ func lookup[T any](s *Store, table func(*state) map[string]*T, id string) (T, bo
 	return *record, true
 }
 
-func remember[T any](s *Store, table func(*state) map[string]*T, pageID string, record *T, stamp func(Time)) error {
-	return s.write(func(d *state) ([]string, error) {
-		if d.Pages[pageID] == nil {
-			return nil, ErrNoPage
-		}
-		stamp(d.now())
-		table(d)[pageID] = record
-		return []string{pageID}, nil
-	})
-}
-
 func forget[T any](s *Store, table func(*state) map[string]*T, pageID string) error {
 	return s.write(func(d *state) ([]string, error) {
 		if table(d)[pageID] == nil {

@@ -7,9 +7,12 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/souvikinator/fusen/internal/store"
 )
 
 const (
@@ -18,14 +21,14 @@ const (
 )
 
 type guestListener struct {
-	port     int
-	log      *slog.Logger
-	handler  http.Handler
-	isWanted func(ip net.IP) bool
-	address  func() (net.IP, error)
-	listen   func(ctx context.Context, address string) (net.Listener, error)
-	kick     chan struct{}
-	retry    time.Duration
+	port    int
+	log     *slog.Logger
+	handler http.Handler
+	shares  func() []store.Share
+	address func() (net.IP, error)
+	listen  func(ctx context.Context, address string) (net.Listener, error)
+	kick    chan struct{}
+	retry   time.Duration
 
 	mu      sync.Mutex
 	srv     *http.Server
@@ -34,13 +37,13 @@ type guestListener struct {
 	closed  bool
 }
 
-func newGuestListener(port int, log *slog.Logger, handler http.Handler, isWanted func(ip net.IP) bool) *guestListener {
+func newGuestListener(port int, log *slog.Logger, handler http.Handler, shares func() []store.Share) *guestListener {
 	return &guestListener{
-		port:     port,
-		log:      log,
-		handler:  handler,
-		isWanted: isWanted,
-		address:  LANAddress,
+		port:    port,
+		log:     log,
+		handler: handler,
+		shares:  shares,
+		address: LANAddress,
 		listen: func(ctx context.Context, address string) (net.Listener, error) {
 			return (&net.ListenConfig{}).Listen(ctx, "tcp", address)
 		},
@@ -86,7 +89,8 @@ func (g *guestListener) wait(ctx context.Context, d time.Duration) {
 func (g *guestListener) reconcile(ctx context.Context) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.closed || !g.isWanted(nil) {
+	shares := g.shares()
+	if g.closed || len(shares) == 0 {
 		g.stopLocked(ctx)
 		return "", nil
 	}
@@ -95,7 +99,7 @@ func (g *guestListener) reconcile(ctx context.Context) (string, error) {
 		g.stopLocked(ctx)
 		return "", err
 	}
-	if !g.isWanted(ip) {
+	if !slices.ContainsFunc(shares, func(share store.Share) bool { return onNetwork(share.Network, ip) }) {
 		g.stopLocked(ctx)
 		return "", nil
 	}
@@ -153,7 +157,7 @@ func (g *guestListener) stopLocked(ctx context.Context) {
 	if g.srv == nil {
 		return
 	}
-	shutdown(ctx, g.srv)
+	shutdown(ctx, g.log, g.srv)
 	<-g.done
 	g.log.Info("guest port closed", "address", "http://"+g.current)
 	g.srv, g.current = nil, ""

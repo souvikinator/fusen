@@ -73,8 +73,8 @@ type olderFile struct {
 	Secret string `json:"secret"`
 }
 
-// SecretFile is where the connection's secret is kept, beside file.
-func SecretFile(file string) string { return strings.TrimSuffix(file, filepath.Ext(file)) + ".secret" }
+// secretFile is where the connection's secret is kept, beside file.
+func secretFile(file string) string { return strings.TrimSuffix(file, filepath.Ext(file)) + ".secret" }
 
 // Load reads the connection from file and its secret from beside it.
 func Load(file string) (Connection, error) {
@@ -101,7 +101,7 @@ func Load(file string) (Connection, error) {
 }
 
 func loadSecret(file string, raw []byte) (string, error) {
-	secret, exists, err := safefile.Read(SecretFile(file))
+	secret, exists, err := safefile.Read(secretFile(file))
 	if err != nil {
 		return "", fmt.Errorf("read cloudflare connection: %w", err)
 	}
@@ -122,25 +122,25 @@ func Save(file string, conn *Connection) error {
 	if err != nil {
 		return fmt.Errorf("save cloudflare connection: %w", err)
 	}
-	err = os.MkdirAll(filepath.Dir(file), safefile.PrivateDir)
-	if err != nil {
-		return fmt.Errorf("save cloudflare connection: %w", err)
-	}
-	err = safefile.Write(SecretFile(file), []byte(conn.Secret+"\n"), safefile.PrivateFile)
-	if err != nil {
-		return fmt.Errorf("save cloudflare connection: %w", err)
-	}
-	err = safefile.Write(file, append(raw, '\n'), safefile.PrivateFile)
+	err = writeFiles(file, append(raw, '\n'), conn.Secret)
 	if err != nil {
 		return fmt.Errorf("save cloudflare connection: %w", err)
 	}
 	return nil
 }
 
+func writeFiles(file string, raw []byte, secret string) error {
+	err := safefile.WritePrivate(secretFile(file), []byte(secret+"\n"))
+	if err != nil {
+		return err
+	}
+	return safefile.WritePrivate(file, raw)
+}
+
 // Forget deletes the connection's files.
 func Forget(file string) error {
 	var failed []error
-	for _, each := range []string{file, SecretFile(file)} {
+	for _, each := range []string{file, secretFile(file)} {
 		err := os.Remove(each)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			failed = append(failed, err)

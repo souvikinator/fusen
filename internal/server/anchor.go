@@ -21,8 +21,13 @@ type anchorShape struct {
 	Y        *float64 `json:"y,omitempty"`
 }
 
+func emptyAnchor(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) == 0 || string(trimmed) == "null"
+}
+
 func guestAnchor(raw json.RawMessage) (store.Anchor, error) {
-	if len(bytes.TrimSpace(raw)) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+	if emptyAnchor(raw) {
 		return nil, nil
 	}
 	anchor, err := decodeAnchor(raw)

@@ -30,7 +30,7 @@ func TestConnectionIsSavedForTheOwnerOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, saved := range []string{file, SecretFile(file)} {
+	for _, saved := range []string{file, secretFile(file)} {
 		var info fs.FileInfo
 		info, err = os.Stat(saved)
 		if err != nil || info.Mode().Perm() != 0o600 {
@@ -56,7 +56,7 @@ func TestConnectionIsSavedForTheOwnerOnly(t *testing.T) {
 	if !errors.Is(err, ErrNotConnected) {
 		t.Errorf("after forgetting: %v", err)
 	}
-	_, err = os.Stat(SecretFile(file))
+	_, err = os.Stat(secretFile(file))
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the secret is still saved after forgetting: %v", err)
 	}
@@ -208,7 +208,7 @@ func TestConnectionKeepsItsAccountAndLoadsOldFiles(t *testing.T) {
 	if err != nil || got != saved {
 		t.Fatalf("round trip: %+v %v", got, err)
 	}
-	err = os.Remove(SecretFile(file))
+	err = os.Remove(secretFile(file))
 	if err != nil {
 		t.Fatal(err)
 	}

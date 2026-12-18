@@ -48,16 +48,12 @@ type Handoff struct {
 	pageURL  func(pageID string) string
 
 	mu        sync.Mutex
-	listeners map[string]*listener
-}
-
-type listener struct {
-	superseded chan struct{}
+	listeners map[string]chan struct{}
 }
 
 // New returns a Handoff over st that reports listeners to tracker.
 func New(st *store.Store, tracker *presence.Tracker, pageURL func(pageID string) string) *Handoff {
-	return &Handoff{store: st, presence: tracker, pageURL: pageURL, listeners: map[string]*listener{}}
+	return &Handoff{store: st, presence: tracker, pageURL: pageURL, listeners: map[string]chan struct{}{}}
 }
 
 // Pull returns what is waiting right now, without waiting.
@@ -71,7 +67,7 @@ func (h *Handoff) Pull(q Query) (Result, error) {
 
 // Wait holds until there are comments, nothing is under review, or the wait ends.
 func (h *Handoff) Wait(ctx context.Context, q Query, timeout time.Duration) (Result, error) {
-	var mine *listener
+	var mine chan struct{}
 	if q.Session != "" {
 		mine = h.claim(q)
 	}
@@ -92,7 +88,7 @@ func (h *Handoff) Wait(ctx context.Context, q Query, timeout time.Duration) (Res
 		select {
 		case <-changed:
 		case <-again.C:
-		case <-mine.supersededChan():
+		case <-mine:
 			return Result{Status: StatusSuperseded}, nil
 		case <-timer.C:
 			h.finish(q.Session, mine, presence.ReasonTimeout)
@@ -104,7 +100,7 @@ func (h *Handoff) Wait(ctx context.Context, q Query, timeout time.Duration) (Res
 	return Result{}, fmt.Errorf("listener went away: %w", ctx.Err())
 }
 
-func (h *Handoff) handOver(ctx context.Context, session string, mine *listener, result Result) (Result, error) {
+func (h *Handoff) handOver(ctx context.Context, session string, mine chan struct{}, result Result) (Result, error) {
 	if ctx.Err() != nil && result.Handoff != "" {
 		_, releaseErr := h.store.Release(result.Handoff)
 		h.finish(session, mine, presence.ReasonGone)
@@ -114,13 +110,6 @@ func (h *Handoff) handOver(ctx context.Context, session string, mine *listener, 
 	return result, nil
 }
 
-func (l *listener) supersededChan() <-chan struct{} {
-	if l == nil {
-		return nil
-	}
-	return l.superseded
-}
-
 func reasonFor(status Status) presence.Reason {
 	if status == StatusComments {
 		return presence.ReasonComments
@@ -128,20 +117,20 @@ func reasonFor(status Status) presence.Reason {
 	return presence.ReasonIdle
 }
 
-func (h *Handoff) claim(q Query) *listener {
-	mine := &listener{superseded: make(chan struct{})}
+func (h *Handoff) claim(q Query) chan struct{} {
+	mine := make(chan struct{})
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	older := h.listeners[q.Session]
-	if older != nil {
-		close(older.superseded)
+	older, ok := h.listeners[q.Session]
+	if ok {
+		close(older)
 	}
 	h.listeners[q.Session] = mine
 	h.presence.Attach(q.Session, q.Mode, q.Agent)
 	return mine
 }
 
-func (h *Handoff) finish(session string, mine *listener, reason presence.Reason) {
+func (h *Handoff) finish(session string, mine chan struct{}, reason presence.Reason) {
 	if mine == nil {
 		return
 	}

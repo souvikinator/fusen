@@ -108,9 +108,9 @@ func (s *Server) guestPage(w http.ResponseWriter, r *http.Request) {
 		s.guestErrorPage(w, err)
 		return
 	}
-	_, err = s.store.LatestVersion(share.PageID)
-	if err != nil {
-		s.guestErrorPage(w, err)
+	_, ok := s.store.LatestVersion(share.PageID)
+	if !ok {
+		s.guestErrorPage(w, store.ErrNoVersion)
 		return
 	}
 	page, ok := s.store.Page(share.PageID)
@@ -149,9 +149,9 @@ func (s *Server) guestContent(w http.ResponseWriter, r *http.Request) {
 		s.guestErrorPage(w, err)
 		return
 	}
-	version, err := s.store.LatestVersion(share.PageID)
-	if err != nil {
-		s.guestErrorPage(w, err)
+	version, ok := s.store.LatestVersion(share.PageID)
+	if !ok {
+		s.guestErrorPage(w, store.ErrNoVersion)
 		return
 	}
 	page, err := readPageFile(version.File)
@@ -201,17 +201,13 @@ func asGuest(comment store.Comment, viewer string) guestComment {
 	return guestComment{Comment: comment, Mine: mine}
 }
 
-func hiddenFromGuests(comment, root *store.Comment) bool {
-	return comment.Private || root.Private
-}
-
 func sharedThread(thread *store.Thread, withPrivate bool) (store.Thread, bool) {
-	if !withPrivate && hiddenFromGuests(&thread.Comment, &thread.Comment) {
+	if !withPrivate && thread.Private {
 		return store.Thread{}, false
 	}
 	public := store.Thread{Comment: forPublic(thread.Comment), Replies: []store.Comment{}}
 	for i := range thread.Replies {
-		if withPrivate || !hiddenFromGuests(&thread.Replies[i], &thread.Comment) {
+		if withPrivate || (!thread.Replies[i].Private && !thread.Private) {
 			public.Replies = append(public.Replies, forPublic(thread.Replies[i]))
 		}
 	}
@@ -257,14 +253,15 @@ func (s *Server) guestView(r *http.Request) (any, error) {
 	if !ok {
 		return nil, store.ErrNoPage
 	}
-	version, err := s.store.LatestVersion(page.ID)
-	if err != nil {
-		return nil, err
+	version, ok := s.store.LatestVersion(page.ID)
+	if !ok {
+		return nil, store.ErrNoVersion
 	}
+	viewer := s.guestID(r)
 	return map[string]any{
 		pageKey:    map[string]any{"id": page.ID, "title": page.Title, "status": store.PageReview},
-		"threads":  s.guestThreads(page.ID, s.guestID(r)),
-		"people":   s.peopleSeen(page.ID, people.KeyOf(s.guestID(r))),
+		"threads":  s.guestThreads(page.ID, viewer),
+		"people":   s.peopleSeen(page.ID, people.KeyOf(viewer)),
 		"agent":    agentView{State: presence.Offline},
 		versionKey: map[string]any{"number": version.Number, "createdAt": version.CreatedAt},
 	}, nil
@@ -383,7 +380,7 @@ func (s *Server) isPrivate(comment *store.Comment) bool {
 	if !ok {
 		root = *comment
 	}
-	return hiddenFromGuests(comment, &root)
+	return comment.Private || root.Private
 }
 
 func (s *Server) isHidden(comment *store.Comment) bool {
@@ -459,16 +456,7 @@ func (s *Server) guestDelete(r *http.Request) (any, error) {
 }
 
 // Guest rules here must match web/worker/rules.js; shared cases live in test/rules/guest-*.json.
-func guestText(body string) (string, error) {
-	text, err := commentText(body)
-	if err != nil {
-		return "", err
-	}
-	if len([]rune(text)) > web.Limits().CommentRunes {
-		return "", errorf(http.StatusRequestEntityTooLarge, "comment is too long")
-	}
-	return text, nil
-}
+func guestText(body string) (string, error) { return commentText(body, web.Limits().CommentRunes) }
 
 func guestName(name string) string {
 	clean := strings.Map(func(r rune) rune {

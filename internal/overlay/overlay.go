@@ -26,17 +26,14 @@ type Shell struct {
 	Site        string
 }
 
-const sandboxAll = "allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads"
+// SandboxGuest gives a shared copy no origin, so its scripts can't use the guest's cookie.
+const SandboxGuest = "allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads"
 
 // SandboxOwner keeps the page's origin but blocks navigating the shell without a click.
-const SandboxOwner = sandboxAll + " allow-same-origin allow-top-navigation-by-user-activation"
-
-// SandboxGuest gives a shared copy no origin, so its scripts can't use the guest's cookie.
-const SandboxGuest = sandboxAll
+const SandboxOwner = SandboxGuest + " allow-same-origin allow-top-navigation-by-user-activation"
 
 // ShellHTML is the shell page.
 func ShellHTML(shell *Shell) []byte {
-	attr := html.EscapeString
 	var out strings.Builder
 	out.WriteString(`<!doctype html><html lang="en"><head><meta charset="utf-8">`)
 	out.WriteString(`<meta name="viewport" content="width=device-width, initial-scale=1">`)
@@ -45,17 +42,17 @@ func ShellHTML(shell *Shell) []byte {
 	out.WriteString(`<style>html,body{margin:0;height:100%;overflow:hidden;background:#fff}` +
 		`#fusen-page{position:fixed;inset:0;width:100%;height:100%;border:0;display:block;background:#fff}</style>`)
 	out.WriteString(`</head><body>`)
-	out.WriteString(`<iframe id="fusen-page" title="` + attr(shell.Title) + `" src="` + attr(shell.Frame) + `"`)
+	out.WriteString(`<iframe id="fusen-page" title="` + html.EscapeString(shell.Title) + `" src="` + html.EscapeString(shell.Frame) + `"`)
 	if shell.Sandbox != "" {
-		out.WriteString(` sandbox="` + attr(shell.Sandbox) + `"`)
+		out.WriteString(` sandbox="` + html.EscapeString(shell.Sandbox) + `"`)
 	}
 	out.WriteString(` allow="clipboard-write; fullscreen"></iframe>`)
 	out.WriteString(`<script type="module" src="/_fusen/app.js"` +
-		` data-fusen-page="` + attr(shell.PageID) + `"` +
-		` data-fusen-api="` + attr(shell.API) + `"` +
-		` data-fusen-role="` + attr(string(shell.Role)) + `"` +
-		` data-fusen-frame-origin="` + attr(shell.FrameOrigin) + `"` +
-		` data-fusen-site="` + attr(shell.Site) + `"></script>`)
+		` data-fusen-page="` + html.EscapeString(shell.PageID) + `"` +
+		` data-fusen-api="` + html.EscapeString(shell.API) + `"` +
+		` data-fusen-role="` + html.EscapeString(string(shell.Role)) + `"` +
+		` data-fusen-frame-origin="` + html.EscapeString(shell.FrameOrigin) + `"` +
+		` data-fusen-site="` + html.EscapeString(shell.Site) + `"></script>`)
 	out.WriteString(`</body></html>`)
 	return []byte(out.String())
 }

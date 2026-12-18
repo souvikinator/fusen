@@ -78,7 +78,7 @@ func (c *cloudSync) setAway(away map[string][]people.Person) {
 	before := c.away
 	c.away = away
 	c.awayMu.Unlock()
-	for _, pageID := range slices.Collect(maps.Keys(before)) {
+	for pageID := range before {
 		_, isStill := away[pageID]
 		if !isStill {
 			c.s.tellPeople(pageID, nil)

@@ -52,12 +52,8 @@ type hookEvent struct {
 
 var hookEvents = []hookEvent{
 	{"stop", "End the agent's turn, handing it comments the way the agent takes them", hookStop},
-	{"relay", "Wait for comments, then start a turn with them in the agent's session", func(ctx context.Context, a *app, query handoff.Query, timeout time.Duration) error {
-		return hookRelay(ctx, a, query, cmp.Or(timeout, a.cfg.ListenWait, defaultListenWait))
-	}},
-	{"prompt", "Add waiting comments to the user's next prompt", func(ctx context.Context, a *app, query handoff.Query, _ time.Duration) error {
-		return hookPrompt(ctx, a, query)
-	}},
+	{"relay", "Wait for comments, then start a turn with them in the agent's session", hookRelay},
+	{"prompt", "Add waiting comments to the user's next prompt", hookPrompt},
 }
 
 func hookCmd(ctx context.Context, a *app) *cobra.Command {
@@ -151,7 +147,10 @@ func hookWake(ctx context.Context, a *app, query handoff.Query, wait time.Durati
 	if err != nil {
 		return errors.Join(fmt.Errorf("pass the comments on: %w", err), settleErr)
 	}
-	return errors.Join(&exitError{code: wakeExitCode}, settleErr)
+	if settleErr != nil {
+		_, _ = fmt.Fprintf(a.env.Stderr, "fusen: %v\n", settleErr)
+	}
+	return &exitError{code: wakeExitCode}
 }
 
 func hookPlugin(ctx context.Context, a *app, query handoff.Query, wait time.Duration) error {
@@ -193,7 +192,7 @@ func reaches(ctx context.Context, waker agents.Waker, session string) bool {
 	return waker.Reaches(ctx, session) == nil
 }
 
-func hookRelay(ctx context.Context, a *app, query handoff.Query, wait time.Duration) error {
+func hookRelay(ctx context.Context, a *app, query handoff.Query, timeout time.Duration) error {
 	waker, ok, err := a.waker(query.Agent)
 	if err != nil {
 		return err
@@ -202,7 +201,7 @@ func hookRelay(ctx context.Context, a *app, query handoff.Query, wait time.Durat
 		return fmt.Errorf("%w: fusen can't wake %q sessions", errUsage, query.Agent)
 	}
 	query.Mode = presence.ModeWake
-	deadline := time.Now().Add(wait)
+	deadline := time.Now().Add(cmp.Or(timeout, a.cfg.ListenWait, defaultListenWait))
 	for time.Now().Before(deadline) {
 		result, err := holdForComments(ctx, a.client, query, min(maxRound, time.Until(deadline)))
 		switch {
@@ -255,7 +254,7 @@ func hookHold(ctx context.Context, a *app, query handoff.Query, wait time.Durati
 	return errors.Join(err, settle(ctx, a.client, result, err == nil))
 }
 
-func hookPrompt(ctx context.Context, a *app, query handoff.Query) error {
+func hookPrompt(ctx context.Context, a *app, query handoff.Query, _ time.Duration) error {
 	var result handoff.Result
 	err := a.client.Do(ctx, http.MethodGet, "/api/pending?"+queryString(query), nil, &result)
 	if err != nil {

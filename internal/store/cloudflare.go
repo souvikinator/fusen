@@ -19,7 +19,14 @@ type Cloudflare struct {
 
 // SetCloudflare remembers where the page is published on the Worker.
 func (s *Store) SetCloudflare(record Cloudflare) error {
-	return remember(s, cloudflareOf, record.PageID, &record, func(at Time) { record.UpdatedAt = at })
+	return s.write(func(d *state) ([]string, error) {
+		if d.Pages[record.PageID] == nil {
+			return nil, ErrNoPage
+		}
+		record.UpdatedAt = d.now()
+		d.Cloudflare[record.PageID] = &record
+		return []string{record.PageID}, nil
+	})
 }
 
 // CloudflareOf returns where the page is published on the Worker, if it is.

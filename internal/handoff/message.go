@@ -85,15 +85,24 @@ func formatComment(comment *store.Comment, threadOf lookup) (lines []string, has
 	if comment.Private {
 		privacy = " It is private: only the user sees this question and your answer."
 	}
-	if !comment.IsReply() {
-		header := fmt.Sprintf("[%s] %s, from %s:%s", comment.ID, describeAnchor(comment.Anchor), speaker(comment), privacy)
-		return append([]string{header}, quoteBody(comment.Body)...), comment.Author == store.AuthorGuest
+	var root store.Thread
+	found := false
+	if comment.IsReply() {
+		root, found = threadOf(string(comment.ParentID))
 	}
-	root, ok := threadOf(string(comment.ParentID))
-	if !ok {
-		header := fmt.Sprintf("[%s] Reply from %s:%s", comment.ID, speaker(comment), privacy)
-		return append([]string{header}, quoteBody(comment.Body)...), comment.Author == store.AuthorGuest
+	var header string
+	switch {
+	case found:
+		return formatFollowUp(comment, &root, privacy)
+	case comment.IsReply():
+		header = fmt.Sprintf("[%s] Reply from %s:%s", comment.ID, speaker(comment), privacy)
+	default:
+		header = fmt.Sprintf("[%s] %s, from %s:%s", comment.ID, describeAnchor(comment.Anchor), speaker(comment), privacy)
 	}
+	return append([]string{header}, quoteBody(comment.Body)...), comment.Author == store.AuthorGuest
+}
+
+func formatFollowUp(comment *store.Comment, root *store.Thread, privacy string) (lines []string, hasGuests bool) {
 	lines = []string{fmt.Sprintf("[%s] Follow-up in the thread %s:%s", comment.ID, describeAnchor(root.Anchor), privacy)}
 	earlier := root.Messages()
 	for i := range earlier {

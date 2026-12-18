@@ -210,8 +210,8 @@ func (s *Server) publishedState(r *http.Request) (any, error) {
 }
 
 func (s *Server) latestVersion(pageID string) *store.Version {
-	version, err := s.store.LatestVersion(pageID)
-	if err == nil {
+	version, ok := s.store.LatestVersion(pageID)
+	if ok {
 		return &version
 	}
 	return nil
@@ -381,7 +381,7 @@ func (s *Server) saveVersion(pageID string, html []byte, checksum string) (store
 	if joined != nil {
 		return store.Version{}, fmt.Errorf("save version: %w", errors.Join(joined, inside.Remove(versions, file.Name())))
 	}
-	version, replaced, err := s.store.AddVersion(store.Version{PageID: pageID, File: file.Name(), Bytes: int64(len(html)), Checksum: checksum})
+	version, replaced, err := s.store.AddVersion(store.NewVersion{PageID: pageID, File: file.Name(), Bytes: int64(len(html)), Checksum: checksum})
 	if err != nil {
 		return store.Version{}, errors.Join(err, inside.Remove(versions, file.Name()))
 	}
@@ -441,5 +441,3 @@ func (s *Server) pageAndTarget(r *http.Request) (store.Page, target, error) {
 	place, err := s.publishing.target(r.PathValue("target"))
 	return page, place, err
 }
-
-var errNoExpiry = errorf(http.StatusBadRequest, "links here don't expire")

@@ -55,6 +55,7 @@ func (c Cache) read() (cached, error) {
 	}
 	err = json.Unmarshal(data, &saved)
 	if err != nil {
+		// The cache is only a shortcut: a damaged one costs a fresh check, which rewrites it.
 		saved = cached{}
 	}
 	return saved, nil

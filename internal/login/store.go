@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
 
 	"golang.org/x/oauth2"
@@ -56,11 +54,7 @@ func (s *Store) write(all map[string]saved) error {
 	if err != nil {
 		return fmt.Errorf("save logins: %w", err)
 	}
-	err = os.MkdirAll(filepath.Dir(s.file), safefile.PrivateDir)
-	if err != nil {
-		return fmt.Errorf("save logins: %w", err)
-	}
-	return safefile.Write(s.file, append(data, '\n'), safefile.PrivateFile)
+	return safefile.WritePrivate(s.file, append(data, '\n'))
 }
 
 // Save keeps the service's token and the client it came from.
@@ -89,6 +83,50 @@ func (s *Store) Forget(service Service) error {
 	}
 	delete(all, service.Name)
 	return s.write(all)
+}
+
+// Has reports whether the store keeps a token for the service from clientID.
+func (s *Store) Has(service Service, clientID string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all, err := s.load()
+	if err != nil {
+		return false, err
+	}
+	_, ok := keptToken(all, service, clientID)
+	return ok, nil
+}
+
+func keptToken(all map[string]saved, service Service, clientID string) (saved, bool) {
+	kept, ok := all[service.Name]
+	return kept, ok && kept.ClientID == clientID && kept.Token != nil
+}
+
+// Renew passes renew the service's token for clientID, under the store's lock, and saves what
+// it returns if the access token changed. It reports false when there is no such token.
+func (s *Store) Renew(service Service, clientID string, renew func(*oauth2.Token) (*oauth2.Token, error)) (*oauth2.Token, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	all, err := s.load()
+	if err != nil {
+		return nil, false, err
+	}
+	kept, ok := keptToken(all, service, clientID)
+	if !ok {
+		return nil, false, nil
+	}
+	fresh, err := renew(kept.Token)
+	if err != nil {
+		return nil, true, err
+	}
+	if fresh.AccessToken != kept.Token.AccessToken {
+		all[service.Name] = saved{ClientID: clientID, Token: fresh}
+		err = s.write(all)
+		if err != nil {
+			return nil, true, err
+		}
+	}
+	return fresh, true, nil
 }
 
 // Tokens gives a service's access token whenever a call needs one.
@@ -140,14 +178,7 @@ func (l *Logins) Connected(service Service) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	l.Store.mu.Lock()
-	defer l.Store.mu.Unlock()
-	all, err := l.Store.load()
-	if err != nil {
-		return false, err
-	}
-	kept, ok := all[service.Name]
-	return ok && kept.ClientID == clientID && kept.Token != nil, nil
+	return l.Store.Has(service, clientID)
 }
 
 // Tokens gives the service's token, refreshing and saving it once it expires.
@@ -167,27 +198,18 @@ func (t *source) Token(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	store := t.logins.Store
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	all, err := store.load()
+	fresh, ok, err := t.logins.Store.Renew(t.service, clientID, func(tok *oauth2.Token) (*oauth2.Token, error) {
+		fresh, refreshErr := t.service.config(clientID).TokenSource(ctx, tok).Token()
+		if refreshErr != nil {
+			return nil, fmt.Errorf("%w: %w: run `fusen connect %s` to log in again", errExpired, refreshErr, t.service.Name)
+		}
+		return fresh, nil
+	})
 	if err != nil {
 		return "", err
 	}
-	kept, ok := all[t.service.Name]
-	if !ok || kept.ClientID != clientID || kept.Token == nil {
+	if !ok {
 		return "", fmt.Errorf("%w to %s: run `fusen connect %s`", ErrNotConnected, t.service.Label, t.service.Name)
-	}
-	fresh, err := t.service.config(clientID).TokenSource(ctx, kept.Token).Token()
-	if err != nil {
-		return "", fmt.Errorf("%w: %w: run `fusen connect %s` to log in again", errExpired, err, t.service.Name)
-	}
-	if fresh.AccessToken != kept.Token.AccessToken {
-		all[t.service.Name] = saved{ClientID: clientID, Token: fresh}
-		err = store.write(all)
-		if err != nil {
-			return "", err
-		}
 	}
 	return fresh.AccessToken, nil
 }

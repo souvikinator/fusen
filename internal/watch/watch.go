@@ -33,33 +33,35 @@ func stat(path string) fingerprint {
 type Poller struct {
 	onChange func(key string)
 
-	mu    sync.Mutex
-	files map[string]string
-	seen  map[string]fingerprint
+	mu      sync.Mutex
+	watched map[string]target
+}
+
+type target struct {
+	path string
+	seen fingerprint
 }
 
 // New returns a Poller that calls onChange(key) when a watched file changes.
 func New(onChange func(key string)) *Poller {
-	return &Poller{onChange: onChange, files: map[string]string{}, seen: map[string]fingerprint{}}
+	return &Poller{onChange: onChange, watched: map[string]target{}}
 }
 
 // Watch starts watching path under key, keeping its baseline if it already watches path.
 func (p *Poller) Watch(key, path string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.files[key] == path {
+	if p.watched[key].path == path {
 		return
 	}
-	p.files[key] = path
-	p.seen[key] = stat(path)
+	p.watched[key] = target{path: path, seen: stat(path)}
 }
 
 // Forget stops watching key.
 func (p *Poller) Forget(key string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	delete(p.files, key)
-	delete(p.seen, key)
+	delete(p.watched, key)
 }
 
 // Run checks the files every interval until ctx ends.
@@ -80,16 +82,16 @@ func (p *Poller) Run(ctx context.Context) {
 
 func (p *Poller) changed() []string {
 	p.mu.Lock()
-	files := maps.Clone(p.files)
+	all := maps.Clone(p.watched)
 	p.mu.Unlock()
 
 	var keys []string
-	for key, path := range files {
-		current := stat(path)
+	for key, each := range all {
+		current := stat(each.path)
 		p.mu.Lock()
-		before, watched := p.seen[key]
-		if watched && !current.same(before) {
-			p.seen[key] = current
+		now, stillWatched := p.watched[key]
+		if stillWatched && now.path == each.path && !current.same(now.seen) {
+			p.watched[key] = target{path: now.path, seen: current}
 			keys = append(keys, key)
 		}
 		p.mu.Unlock()

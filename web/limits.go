@@ -49,10 +49,10 @@ func readData(name string, out any) {
 		panic(fmt.Sprintf("web: %s: %v", name, err))
 	}
 	_, value, found := bytes.Cut(data, []byte("\nexport default "))
-	value = bytes.TrimSuffix(bytes.TrimSpace(value), []byte(";"))
 	if !found {
 		panic(fmt.Sprintf("web: %s doesn't say `export default`", name))
 	}
+	value = bytes.TrimSuffix(bytes.TrimSpace(value), []byte(";"))
 	err = json.Unmarshal(value, out)
 	if err != nil {
 		panic(fmt.Sprintf("web: %s: %v", name, err))

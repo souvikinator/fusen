@@ -50,13 +50,6 @@ func (t *Thread) without(remove []string) deletion {
 	return deletion{remove: remove}
 }
 
-func (t *Thread) planDeletion(id, guestID string, isOwner bool) (deletion, error) {
-	if isOwner {
-		return t.ownerDeletion(id), nil
-	}
-	return t.guestDeletion(id, guestID)
-}
-
 func (t *Thread) ownerDeletion(id string) deletion {
 	question := id
 	asked := t.find(t.find(id).AskID)

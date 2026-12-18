@@ -141,6 +141,8 @@ func (t *gistTarget) upload(ctx context.Context, job *publishJob) (func() error,
 	}, nil
 }
 
+var errNoExpiry = errorf(http.StatusBadRequest, "links here don't expire")
+
 func (*gistTarget) setExpiry(context.Context, string, *store.Time) error { return errNoExpiry }
 
 func (t *gistTarget) takeDown(ctx context.Context, pageID string) error {

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 
 	"github.com/skip2/go-qrcode"
@@ -37,8 +38,8 @@ func (t wifiTarget) view(ctx context.Context, pageID string, _ *snapshot.Result)
 	}
 	views, portErr := t.s.shareViews(ctx, shares[:1])
 	view.Link, view.QR, view.ExpiresAt = views[0].Link, views[0].QR, views[0].ExpiresAt
-	version, err := t.s.store.LatestVersion(pageID)
-	if err == nil {
+	version, ok := t.s.store.LatestVersion(pageID)
+	if ok {
 		view.Version = version.Number
 	}
 	if portErr != nil && view.State == stateLive {
@@ -120,9 +121,10 @@ func (s *Server) sharesHere(pageID string) []store.Share {
 	return here
 }
 
-func qrRows(link string) []string {
+func qrRows(log *slog.Logger, link string) []string {
 	code, err := qrcode.New(link, qrcode.Medium)
 	if err != nil {
+		log.Warn("draw a QR code", "link", link, "err", err)
 		return nil
 	}
 	code.DisableBorder = true
