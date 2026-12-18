@@ -3,6 +3,7 @@ package snapshot
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -43,17 +44,23 @@ const (
 	srcAttr  = "src"
 	hrefAttr = "href"
 	cssType  = "text/css"
+	jsType   = "text/javascript"
+	oggType  = "audio/ogg"
+
+	srcsetAttr = "srcset"
+	styleTag   = "style"
+	scriptTag  = "script"
 )
 
 var inlinable = map[string][]string{
-	"img":    {srcAttr},
-	"source": {srcAttr},
-	"video":  {srcAttr, "poster"},
-	"audio":  {srcAttr},
-	"script": {srcAttr},
-	"link":   {hrefAttr},
-	"input":  {srcAttr},
-	"image":  {hrefAttr, "xlink:href"},
+	"img":     {srcAttr},
+	"source":  {srcAttr},
+	"video":   {srcAttr, "poster"},
+	"audio":   {srcAttr},
+	scriptTag: {srcAttr},
+	"link":    {hrefAttr},
+	"input":   {srcAttr},
+	"image":   {hrefAttr, "xlink:href"},
 }
 
 var addresses = map[string][]string{
@@ -112,7 +119,7 @@ type builder struct {
 func (b *builder) rewrite(page []byte) ([]byte, error) {
 	var out bytes.Buffer
 	tokens := html.NewTokenizer(bytes.NewReader(page))
-	inStyle := false
+	inside := ""
 	for {
 		kind := tokens.Next()
 		if kind == html.ErrorToken {
@@ -121,31 +128,36 @@ func (b *builder) rewrite(page []byte) ([]byte, error) {
 			}
 			return nil, fmt.Errorf("read page: %w", tokens.Err())
 		}
-		rendered, opensStyle, err := b.token(tokens, kind, inStyle)
+		rendered, opens, err := b.token(tokens, kind, inside)
 		if err != nil {
 			return nil, err
 		}
 		out.Write(rendered)
-		inStyle = opensStyle
+		inside = opens
 	}
 }
 
-func (b *builder) token(tokens *html.Tokenizer, kind html.TokenType, inStyle bool) (rendered []byte, opensStyle bool, err error) {
+func (b *builder) token(tokens *html.Tokenizer, kind html.TokenType, inside string) (rendered []byte, opens string, err error) {
 	raw := bytes.Clone(tokens.Raw())
 	switch {
-	case kind == html.TextToken && inStyle:
+	case kind == html.TextToken && inside == styleTag:
 		css, err := b.inlineCSS(raw, "")
-		return css, false, err
+		return css, "", err
+	case kind == html.TextToken && inside == scriptTag:
+		b.scanScript("a <script> in the page", "", raw)
+		return raw, "", nil
 	case kind == html.StartTagToken, kind == html.SelfClosingTagToken:
 		token := tokens.Token()
-		opensStyle = kind == html.StartTagToken && token.Data == "style"
+		if kind == html.StartTagToken && (token.Data == styleTag || token.Data == scriptTag) {
+			opens = token.Data
+		}
 		changed, err := b.inlineTag(&token)
 		if err != nil || !changed {
-			return raw, opensStyle, err
+			return raw, opens, err
 		}
-		return []byte(token.String()), opensStyle, nil
+		return []byte(token.String()), opens, nil
 	default:
-		return raw, false, nil
+		return raw, "", nil
 	}
 }
 
@@ -157,37 +169,93 @@ func (b *builder) inlineTag(token *html.Token) (bool, error) {
 	changed := false
 	for i := range token.Attr {
 		attr := &token.Attr[i]
-		var (
-			value string
-			err   error
-		)
-		switch {
-		case slices.Contains(attrs, attr.Key):
-			value, err = b.dataURL(attr.Val, "")
-		case attr.Key == "style" && strings.Contains(attr.Val, "url("):
-			var css []byte
-			css, err = b.inlineCSS([]byte(attr.Val), "")
-			value = string(css)
-		default:
-			b.noteAddress(token.Data, attr)
-			continue
-		}
+		value, err := b.inlineAttr(token.Data, attrs, attr)
 		if err != nil {
 			return false, err
 		}
-		if value != "" && value != attr.Val {
+		if value != attr.Val {
 			attr.Val = value
 			changed = true
 		}
 	}
+	kept := slices.DeleteFunc(token.Attr, func(attr html.Attribute) bool { return attr.Key == srcsetAttr && attr.Val == "" })
+	if len(kept) != len(token.Attr) {
+		token.Attr = kept
+		changed = true
+	}
 	return changed, nil
 }
 
-func (b *builder) noteAddress(tag string, attr *html.Attribute) {
-	if attr.Key == "srcset" && attr.Val != "" {
-		b.skip(fmt.Sprintf("srcset on <%s>: viewers get the src image instead", tag))
-		return
+func (b *builder) inlineAttr(tag string, attrs []string, attr *html.Attribute) (string, error) {
+	switch {
+	case slices.Contains(attrs, attr.Key):
+		inlined, err := b.dataURL(attr.Val, "")
+		return cmp.Or(inlined, attr.Val), err
+	case attr.Key == srcsetAttr && (tag == "img" || tag == "source"):
+		return b.inlineSrcset(attr.Val)
+	case attr.Key == styleTag && strings.Contains(attr.Val, "url("):
+		css, err := b.inlineCSS([]byte(attr.Val), "")
+		return string(css), err
+	default:
+		b.noteAddress(tag, attr)
+		return attr.Val, nil
 	}
+}
+
+// inlineSrcset returns "" when one of its images stays out, so the tag drops the srcset and shows its src.
+func (b *builder) inlineSrcset(srcset string) (string, error) {
+	candidates := parseSrcset(srcset)
+	local := false
+	for i, candidate := range candidates {
+		_, ok := localPath(candidate.url)
+		if !ok {
+			continue
+		}
+		local = true
+		inlined, err := b.dataURL(candidate.url, "")
+		if err != nil || inlined == "" {
+			return "", err
+		}
+		candidates[i].url = inlined
+	}
+	if !local {
+		return srcset, nil
+	}
+	parts := make([]string, len(candidates))
+	for i, candidate := range candidates {
+		parts[i] = strings.TrimSpace(candidate.url + " " + candidate.descriptor)
+	}
+	return strings.Join(parts, ", "), nil
+}
+
+type srcsetCandidate struct{ url, descriptor string }
+
+// parseSrcset splits like browsers do: a URL runs to the next space, so data: URLs keep their commas.
+func parseSrcset(srcset string) []srcsetCandidate {
+	var candidates []srcsetCandidate
+	rest := srcset
+	for {
+		rest = strings.TrimLeft(rest, " \t\n\r\f,")
+		if rest == "" {
+			return candidates
+		}
+		end := strings.IndexAny(rest, " \t\n\r\f")
+		if end < 0 {
+			end = len(rest)
+		}
+		address := rest[:end]
+		rest = rest[end:]
+		if strings.HasSuffix(address, ",") {
+			candidates = append(candidates, srcsetCandidate{url: strings.TrimRight(address, ",")})
+			continue
+		}
+		descriptor, after, _ := strings.Cut(rest, ",")
+		rest = after
+		candidates = append(candidates, srcsetCandidate{url: address, descriptor: strings.TrimSpace(descriptor)})
+	}
+}
+
+func (b *builder) noteAddress(tag string, attr *html.Attribute) {
 	if !slices.Contains(addresses[tag], attr.Key) {
 		return
 	}
@@ -259,11 +327,20 @@ func isStylesheet(ref string) bool {
 }
 
 func (b *builder) dataURL(ref, dir string) (string, error) {
+	rooted, ok := rootedPath(ref)
+	if ok {
+		b.skip(rooted + ": starts with /, so it isn't in the page's folder; use a path relative to the page")
+		return "", nil
+	}
 	rel, ok := localPath(ref)
 	if !ok {
 		return "", nil
 	}
 	rel = path.Join(dir, rel)
+	if rel == ".." || strings.HasPrefix(rel, "../") {
+		b.skip(rel + ": is outside the page's folder, so it's never published")
+		return "", nil
+	}
 	if IsHidden(rel) {
 		b.skip(rel + ": hidden files are never published")
 		return "", nil
@@ -279,6 +356,9 @@ func (b *builder) dataURL(ref, dir string) (string, error) {
 	kind := MediaType(rel)
 	if isText(kind) {
 		b.scan(rel, data)
+	}
+	if kind == jsType {
+		b.scanScript(rel, path.Dir(rel), data)
 	}
 	if kind == cssType {
 		data, err = b.inlineCSS(data, path.Dir(rel))
@@ -326,13 +406,26 @@ func (b *builder) read(rel string) ([]byte, error) {
 	return data, nil
 }
 
-func localPath(ref string) (string, bool) {
-	ref = strings.TrimSpace(ref)
-	parsed, err := url.Parse(ref)
-	if err != nil || parsed.Scheme != "" || parsed.Host != "" || parsed.Path == "" || strings.HasPrefix(parsed.Path, "/") {
+// filePath is the path in ref when ref points at a file on the same site.
+func filePath(ref string) (string, bool) {
+	parsed, err := url.Parse(strings.TrimSpace(ref))
+	if err != nil || parsed.Scheme != "" || parsed.Host != "" || parsed.Path == "" {
 		return "", false
 	}
-	clean := path.Clean(parsed.Path)
+	return parsed.Path, true
+}
+
+func rootedPath(ref string) (string, bool) {
+	file, ok := filePath(ref)
+	return file, ok && strings.HasPrefix(file, "/")
+}
+
+func localPath(ref string) (string, bool) {
+	file, ok := filePath(ref)
+	if !ok || strings.HasPrefix(file, "/") {
+		return "", false
+	}
+	clean := path.Clean(file)
 	if clean == "." {
 		return "", false
 	}
@@ -350,12 +443,15 @@ func IsHidden(rel string) bool {
 }
 
 var mediaTypes = map[string]string{
-	".html": "text/html", ".htm": "text/html", ".css": cssType, ".js": "text/javascript", ".mjs": "text/javascript",
+	".html": "text/html", ".htm": "text/html", ".css": cssType, ".js": jsType, ".mjs": jsType,
 	".json": "application/json", ".txt": "text/plain", ".csv": "text/csv", ".pdf": "application/pdf",
 	".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 	".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif", ".ico": "image/x-icon",
-	".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".wav": "audio/wav",
-	".woff": "font/woff", ".woff2": "font/woff2",
+	".bmp": "image/bmp", ".apng": "image/apng",
+	".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".ogv": "video/ogg", ".mov": "video/quicktime",
+	".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": oggType,
+	".oga": oggType, ".opus": oggType, ".flac": "audio/flac",
+	".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf",
 }
 
 // MediaType is a file's media type, going by its name.

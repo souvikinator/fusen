@@ -206,7 +206,7 @@ func TestInlinesCSSURLsAndReportsWhatStaysOut(t *testing.T) {
 	skipped := strings.Join(got.Skipped, "\n")
 	for _, want := range []string{
 		"css/more.css: @import", "other.html (<a href>)", "embed.html (<iframe src>)",
-		"srcset on <img>", "notes.txt (<object data>)", "x.png: not found",
+		"x@2x.png: not found", "notes.txt (<object data>)", "x.png: not found",
 	} {
 		if !strings.Contains(skipped, want) {
 			t.Errorf("skipped lacks %q:\n%s", want, skipped)
@@ -288,5 +288,110 @@ func TestInlinesSVGImagesAndReportsSpriteFiles(t *testing.T) {
 	}
 	if len(result.Skipped) != 1 || !strings.Contains(result.Skipped[0], "sprite.svg") {
 		t.Errorf("skipped = %q, want only the sprite file", result.Skipped)
+	}
+}
+
+func TestInlinesEveryImageASrcsetLists(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, dir, "a.png", "A")
+	write(t, dir, "a@2x.png", "B")
+	write(t, dir, "page.html", `<picture><source srcset="a@2x.png 2x, a.png 1x" media="(min-width: 1px)">`+
+		`<img src="a.png" srcset="a.png 1x,a@2x.png 2x, https://example.com/c.png 3x"></picture>`)
+	result, err := Build(filepath.Join(dir, "page.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(result.HTML)
+	for _, want := range []string{
+		`<source srcset="data:image/png;base64,Qg== 2x, data:image/png;base64,QQ== 1x" media="(min-width: 1px)">`,
+		`srcset="data:image/png;base64,QQ== 1x, data:image/png;base64,Qg== 2x, https://example.com/c.png 3x"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("output lacks %s:\n%s", want, got)
+		}
+	}
+	if len(result.Skipped) != 0 {
+		t.Errorf("skipped = %q", result.Skipped)
+	}
+}
+
+func TestDropsASrcsetWithAnImageThatCantBeBuiltIn(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, dir, "a.png", "A")
+	write(t, dir, "page.html", `<img src="a.png" srcset="a.png 1x, gone.png 2x" alt="x">`)
+	result, err := Build(filepath.Join(dir, "page.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(result.HTML), `<img src="data:image/png;base64,QQ==" alt="x">`) {
+		t.Errorf("the srcset stayed:\n%s", result.HTML)
+	}
+	want := "gone.png: not found in the page's folder"
+	if !slices.Equal(result.Skipped, []string{want}) {
+		t.Errorf("skipped = %q", result.Skipped)
+	}
+}
+
+func TestSplitsASrcsetLikeBrowsersDo(t *testing.T) {
+	t.Parallel()
+	got := parseSrcset(" a.png, b.png 2x ,  data:image/png;base64,QQ== 3x,c.png 100w")
+	want := []srcsetCandidate{{"a.png", ""}, {"b.png", "2x"}, {"data:image/png;base64,QQ==", "3x"}, {"c.png", "100w"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("parseSrcset = %q", got)
+	}
+}
+
+func TestGivesAudioVideoAndFontsTheirTypes(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		"a.m4a": "audio/mp4", "a.ogg": "audio/ogg", "a.opus": "audio/ogg", "a.flac": "audio/flac", "a.aac": "audio/aac",
+		"a.mov": "video/quicktime", "a.ogv": "video/ogg", "a.TTF": "font/ttf", "a.otf": "font/otf",
+	} {
+		if MediaType(name) != want {
+			t.Errorf("MediaType(%s) = %s, want %s", name, MediaType(name), want)
+		}
+	}
+}
+
+func TestReportsWhatScriptsLoadWhileTheyRun(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, dir, "js/mod.js", "import { x } from './util.js';\nimport 'lit';\nconst d = await import(\"../lazy.js\");\n"+
+		"export * from './more.js';\nfetch('https://example.com/a');\nfetch(`data/b.json`);")
+	write(t, dir, "page.html", `<script type="module" src="js/mod.js"></script>`+
+		`<script>fetch("files/data.json").then(r => r.json())</script>`)
+	result, err := Build(filepath.Join(dir, "page.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"js/mod.js: imports js/util.js, which isn't built in, so the script fails for viewers",
+		"js/mod.js: imports lazy.js, which isn't built in, so the script fails for viewers",
+		"js/mod.js: imports js/more.js, which isn't built in, so the script fails for viewers",
+		"js/mod.js: loads data/b.json while it runs, which viewers can't get",
+		"a <script> in the page: loads files/data.json while it runs, which viewers can't get",
+	}
+	if !slices.Equal(result.Skipped, want) {
+		t.Errorf("skipped =\n%s", strings.Join(result.Skipped, "\n"))
+	}
+}
+
+func TestSaysPlainlyWhyRootedAndOutsidePathsStayOut(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, dir, "page.html", `<img src="/img/a.png"><img src="../b.png"><p style="background:url(/c.png)">`)
+	result, err := Build(filepath.Join(dir, "page.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"/img/a.png: starts with /, so it isn't in the page's folder; use a path relative to the page",
+		"../b.png: is outside the page's folder, so it's never published",
+		"/c.png: starts with /, so it isn't in the page's folder; use a path relative to the page",
+	}
+	if !slices.Equal(result.Skipped, want) {
+		t.Errorf("skipped =\n%s", strings.Join(result.Skipped, "\n"))
 	}
 }

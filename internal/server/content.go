@@ -29,7 +29,8 @@ func (s *Server) ownerOrigins() []string {
 }
 
 func contentOnly(framers []string, next http.Handler) http.Handler {
-	ancestors := "frame-ancestors " + strings.Join(framers, " ")
+	// 'self': a page can frame another page from its folder.
+	ancestors := "frame-ancestors 'self' " + strings.Join(framers, " ")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		switch {

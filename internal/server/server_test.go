@@ -193,7 +193,7 @@ func TestServesTheShellAndThePageFromItsOwnOrigin(t *testing.T) {
 		t.Errorf("framed page: %d\n%s", status, page)
 	}
 	policy := header.Get("Content-Security-Policy")
-	if policy != "frame-ancestors http://127.0.0.1:4747 http://localhost:4747 http://fusen.localhost:4747" {
+	if policy != "frame-ancestors 'self' http://127.0.0.1:4747 http://localhost:4747 http://fusen.localhost:4747" {
 		t.Errorf("framed page policy: %q", policy)
 	}
 	status, _, _ = h.getContent("/c/not-a-key/")
