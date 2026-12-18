@@ -200,3 +200,27 @@ func TestWhileAliveIgnoresPidsThatAreNotProcesses(t *testing.T) {
 		cancel()
 	}
 }
+
+func TestExistsSeesLiveAndKilledProcesses(t *testing.T) {
+	t.Parallel()
+	cmd := startSleep(t)
+	if !proc.Exists(cmd.Process.Pid) {
+		t.Error("a running process does not exist")
+	}
+	err := cmd.Process.Kill()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, killed := errors.AsType[*exec.ExitError](cmd.Wait())
+	if !killed {
+		t.Fatal("the killed process did not report an exit error")
+	}
+	if proc.Exists(cmd.Process.Pid) {
+		t.Error("a reaped process still exists")
+	}
+	for _, pid := range []int{-1, 0} {
+		if proc.Exists(pid) {
+			t.Errorf("pid %d exists", pid)
+		}
+	}
+}

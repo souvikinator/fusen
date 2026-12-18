@@ -70,5 +70,10 @@ func gone(pid int, isParent bool) bool {
 	if isParent && os.Getppid() != pid {
 		return true
 	}
-	return errors.Is(unix.Kill(pid, 0), unix.ESRCH)
+	return !Exists(pid)
+}
+
+// Exists reports whether a process with this pid exists.
+func Exists(pid int) bool {
+	return pid > 0 && !errors.Is(unix.Kill(pid, 0), unix.ESRCH)
 }

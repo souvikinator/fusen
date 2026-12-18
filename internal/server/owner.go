@@ -386,11 +386,16 @@ func (s *Server) refreshWatch(pageID string) {
 
 func handoffQuery(r *http.Request) handoff.Query {
 	query := r.URL.Query()
+	owner, err := strconv.Atoi(query.Get("owner"))
+	if err != nil || owner < 0 {
+		owner = 0
+	}
 	return handoff.Query{
 		Session: query.Get("session"),
 		Cwd:     query.Get("cwd"),
 		Agent:   query.Get("agent"),
 		Mode:    presence.ParseMode(query.Get("mode")),
+		Owner:   owner,
 	}
 }
 

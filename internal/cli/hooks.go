@@ -312,6 +312,7 @@ func queryValues(query handoff.Query) map[string]string {
 		"cwd":     query.Cwd,
 		"agent":   query.Agent,
 		"mode":    string(query.Mode),
+		"owner":   strconv.Itoa(query.Owner),
 	}
 }
 

@@ -53,12 +53,18 @@ func TestAStopHookEndsQuietlyWhenItsOwnerIsGone(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t)
+			w.openPage("owned.html", "<p>x</p>")
 			owner := startOwner(t)
 			if c.flags(0) == nil {
 				w.parent = owner.Process.Pid
 			}
 			flags := append([]string{"--agent", "claude", "--timeout", "30s"}, c.flags(owner.Process.Pid)...)
 			done := w.holdStopAsync("s1", flags...)
+			select {
+			case early := <-done:
+				t.Fatalf("the hook ended while its owner was alive: %+v", early)
+			default:
+			}
 
 			killOwner(t, owner)
 			began := time.Now()
@@ -102,4 +108,29 @@ func TestTheRelayWatchesTheAgentNotTheHookThatStartedIt(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAStopHookTurnedAwayByAnotherLiveAgentExitsQuietlyAtOnce(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.openPage("owned.html", "<p>x</p>")
+	first := startOwner(t)
+	holding := w.holdStopAsync("s1", "--agent", "claude", "--timeout", "30s", "--owner", strconv.Itoa(first.Process.Pid))
+
+	began := time.Now()
+	got := w.hook("stop", "s1", "--agent", "claude", "--timeout", "30s", "--owner", strconv.Itoa(os.Getpid()))
+	if got.code != 0 || got.out != "" || got.errOut != "" {
+		t.Errorf("a turned-away hook must exit quietly: %+v", got)
+	}
+	waited := time.Since(began)
+	if waited > 5*time.Second {
+		t.Errorf("the turned-away hook waited %v", waited)
+	}
+	select {
+	case early := <-holding:
+		t.Fatalf("the first owner's hook ended early: %+v", early)
+	default:
+	}
+	killOwner(t, first)
+	receive(t, holding)
 }

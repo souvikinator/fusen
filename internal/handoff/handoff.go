@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/souvikinator/fusen/internal/presence"
+	"github.com/souvikinator/fusen/internal/proc"
 	"github.com/souvikinator/fusen/internal/store"
 )
 
@@ -22,6 +23,8 @@ const (
 	StatusIdle       Status = "idle"
 	StatusTimeout    Status = "timeout"
 	StatusSuperseded Status = "superseded"
+	// StatusTaken means another live agent process already listens for the session.
+	StatusTaken Status = "taken"
 )
 
 // Result is the answer an agent gets.
@@ -49,17 +52,29 @@ type Handoff struct {
 	presence *presence.Tracker
 	pageURL  func(pageID string) string
 
+	exists func(pid int) bool
+
 	mu        sync.Mutex
-	listeners map[string]chan struct{}
+	listeners map[string]listener
+}
+
+// listener is the open wait for a session and the agent process it belongs to.
+type listener struct {
+	done  chan struct{}
+	owner int
 }
 
 // New returns a Handoff over st that reports listeners to tracker.
 func New(st *store.Store, tracker *presence.Tracker, pageURL func(pageID string) string) *Handoff {
-	return &Handoff{store: st, presence: tracker, pageURL: pageURL, listeners: map[string]chan struct{}{}}
+	return &Handoff{store: st, presence: tracker, pageURL: pageURL, exists: proc.Exists, listeners: map[string]listener{}}
 }
 
 // Pull returns what is waiting right now, without waiting.
+// Comments are left for the listener when another live agent process holds the session.
 func (h *Handoff) Pull(q Query) (Result, error) {
+	if h.heldByAnother(q) {
+		return Result{Status: StatusNone}, nil
+	}
 	result, done, err := h.check(q)
 	if err != nil || done {
 		return result, err
@@ -71,7 +86,11 @@ func (h *Handoff) Pull(q Query) (Result, error) {
 func (h *Handoff) Wait(ctx context.Context, q Query, timeout time.Duration) (Result, error) {
 	var mine chan struct{}
 	if q.Session != "" {
-		mine = h.claim(q)
+		var ok bool
+		mine, ok = h.claim(q)
+		if !ok {
+			return Result{Status: StatusTaken}, nil
+		}
 	}
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -119,17 +138,32 @@ func reasonFor(status Status) presence.Reason {
 	return presence.ReasonIdle
 }
 
-func (h *Handoff) claim(q Query) chan struct{} {
-	mine := make(chan struct{})
+// claim makes q the session's listener, or reports false when another live agent process holds it.
+func (h *Handoff) claim(q Query) (mine chan struct{}, claimed bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.heldByAnotherLocked(q) {
+		return nil, false
+	}
 	older, ok := h.listeners[q.Session]
 	if ok {
-		close(older)
+		close(older.done)
 	}
-	h.listeners[q.Session] = mine
+	mine = make(chan struct{})
+	h.listeners[q.Session] = listener{done: mine, owner: q.Owner}
 	h.presence.Attach(q.Session, q.Mode, q.Agent)
-	return mine
+	return mine, true
+}
+
+func (h *Handoff) heldByAnother(q Query) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.heldByAnotherLocked(q)
+}
+
+func (h *Handoff) heldByAnotherLocked(q Query) bool {
+	held, ok := h.listeners[q.Session]
+	return ok && held.owner != 0 && q.Owner != 0 && held.owner != q.Owner && h.exists(held.owner)
 }
 
 func (h *Handoff) finish(session string, mine chan struct{}, reason presence.Reason) {
@@ -138,7 +172,7 @@ func (h *Handoff) finish(session string, mine chan struct{}, reason presence.Rea
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.listeners[session] != mine {
+	if h.listeners[session].done != mine {
 		return
 	}
 	delete(h.listeners, session)
