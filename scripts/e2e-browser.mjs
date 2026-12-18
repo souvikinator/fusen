@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { agents } from './e2e-agents.mjs';
 import { threadCard } from './e2e-card.mjs';
 import { commentsAndAgent } from './e2e-comments.mjs';
 import { commentsInFrames } from './e2e-frames.mjs';
@@ -153,6 +154,7 @@ await commentsInFrames(world);
 await threadCard({ check, tab, fusen, project, port: PORT });
 await pinsOnHiddenText(world);
 await narrowAndPhone(world);
+await agents({ check, fusen, api, project, env, bin: BIN, port: PORT });
 idle.child.kill();
 
 console.log('LOGS', JSON.stringify(logs.filter((l) => !l.includes('favicon')).slice(0, 30)));
