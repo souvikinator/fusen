@@ -208,7 +208,14 @@ async function turnOffAndOn({ tab, check, footer, wifiSwitch, confirmText }) {
   );
   await shell(`q('.confirm .btn.ink').click(); return 1`);
   const link = await waitFor(() => shell(`return q('.linkrow input')?.value ?? ''`), 5000);
-  check('the page can be shared again after turning it off', /^http:\/\/[\d.]+:/.test(link || ''), link);
+  check(
+    'the page can be shared again after turning it off',
+    /^http:\/\/[\d.]+:/.test(link || ''),
+    link ||
+      JSON.stringify(
+        await shell(`return { toast: q('.toast')?.textContent ?? '', confirm: q('.confirm')?.textContent ?? '' }`),
+      ),
+  );
   const again = await footer();
   check('and it is still version 2', again.version === 'Version 2', JSON.stringify(again));
   return link;
@@ -340,24 +347,71 @@ async function guestOpensOneTabTooMany({ tab, check, chrome, shots, home, link }
     await toast(),
   );
   fs.rmSync(settings);
+  // Close the tab itself, not just our connection to it, so the main tab is the only one left in front.
+  await extra.cdp('Page.close');
   extra.close();
   await tab.cdp('Page.bringToFront');
+  await waitFor(() => tab.shell(`return document.visibilityState === 'visible'`));
 }
+
+// When a tap opened nothing: how old the page frame is, then tap again and list the input events it sees.
+async function lostTap({ shell, inPage, click }, at) {
+  const before = await inPage(
+    `return { age: Math.round(performance.now()), path: location.pathname + location.search }`,
+  );
+  await inPage(
+    `window.__c = []; for (const type of ['pointerdown', 'mousedown', 'click']) document.addEventListener(type, (e) => window.__c.push(type + ' ' + e.clientX + ',' + e.clientY + ' ' + e.target.tagName), true); return 1`,
+  );
+  await click(at.x, at.y);
+  await sleep(800);
+  return {
+    before,
+    events: await inPage(`return window.__c ?? 'frame reloaded'`),
+    seen: await inPage(`return [document.visibilityState, document.hasFocus(), innerWidth, innerHeight]`),
+    shell: await shell(
+      `return [document.visibilityState, document.hasFocus(), innerWidth, document.getElementById('fusen-page').getAttribute('src')]`,
+    ),
+    opened: await shell(`return !!q('.pop textarea, .sheet textarea')`),
+  };
+}
+
+const guestState = async ({ shell, evalIn }) => ({
+  pins: await shell(`return qa('button.pin').map((pin) => pin.textContent + '@' + pin.style.transform)`),
+  toast: await shell(`return q('.toast')?.textContent ?? ''`),
+  view: await shell(
+    `const api = document.querySelector('script[data-fusen-api]').dataset.fusenApi; const view = await (await fetch(api)).json(); return view.threads.map((t) => ({ author: t.author, body: t.body.slice(0, 30), anchor: t.anchor }))`,
+  ),
+  heard: await evalIn(null, `return window.__heard.filter((line) => !/^(points|scroll) /.test(line)).slice(-12)`),
+});
 
 async function guestOnPhone({ tab, check, link }) {
   const { cdp, shell, inPage, navigate, click, pressKey } = tab;
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
   await navigate(link);
+  await waitFor(() => shell(`return qa('button.pin').length >= 1`));
   await shell(`tool('Comment').click(); return 1`);
   await waitFor(async () => (await inPage(`return document.documentElement.dataset.fusenMode`)) === 'comment');
   const guestPhoneLead = await inPage(
     `const r = document.getElementById('title').getBoundingClientRect(); return { x: r.left + 30, y: r.top + 8 }`,
   );
   await click(guestPhoneLead.x, guestPhoneLead.y);
-  check(
-    'phone: a new guest is asked for their name on the sheet',
-    await waitFor(() => shell(`return !!q('.sheet input.name')`)),
-  );
+  const asked = await waitFor(() => shell(`return !!q('.sheet input.name')`));
+  if (!asked) {
+    console.log('PROBE2', JSON.stringify(await lostTap(tab, guestPhoneLead)));
+    console.log(
+      'PHONE DEBUG',
+      JSON.stringify({
+        at: guestPhoneLead,
+        under: await shell(
+          `const el = document.elementFromPoint(${guestPhoneLead.x}, ${guestPhoneLead.y}); return el ? el.tagName + '.' + el.className : null`,
+        ),
+        mode: await inPage(`return document.documentElement.dataset.fusenMode ?? 'none'`),
+        sheet: await shell(`return q('.sheet')?.outerHTML.slice(0, 300) ?? null`),
+        ...(await guestState(tab)),
+      }),
+    );
+  }
+  check('phone: a new guest is asked for their name on the sheet', asked);
   await pressKey('Escape');
   await pressKey('Escape');
   await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false });
@@ -376,6 +430,7 @@ async function guestComments({ tab, check, api, pageId, link }) {
   if (!guestComposer) {
     console.log(
       'GUEST DEBUG',
+      JSON.stringify(await lostTap(tab, lead2)),
       JSON.stringify(
         {
           mode: await inPage(`return document.documentElement.dataset.fusenMode ?? 'none'`),
@@ -399,7 +454,11 @@ async function guestComments({ tab, check, api, pageId, link }) {
   await shell(`q('.pop textarea').focus(); return 1`);
   await cdp('Input.insertText', { text: 'From a guest' });
   await shell(`sendBtn().click(); return 1`);
-  check('guest can comment through the shell', await waitFor(() => shell(`return qa('button.pin').length === 2`)));
+  const posted = await waitFor(() => shell(`return qa('button.pin').length === 2`));
+  if (!posted) {
+    console.log('GUEST POST DEBUG', JSON.stringify(await guestState(tab), null, 1));
+  }
+  check('guest can comment through the shell', posted);
   await shell(
     `qa('button.pin').sort((a, b) => parseInt(b.textContent) - parseInt(a.textContent))[0].click(); return 1`,
   );

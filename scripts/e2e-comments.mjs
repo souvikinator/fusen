@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { waitFor } from './e2e-lib.mjs';
+import { sleep, waitFor } from './e2e-lib.mjs';
 
 const handedOver = async ({ child, said }) => {
   let code = 'timeout';
@@ -53,6 +53,7 @@ async function pageIsIsolated({ tab, check, port: PORT }) {
   );
   const tabTitle = await evalIn(null, 'return document.title');
   check('tab title comes from the page', tabTitle.startsWith('Latency RCA'), tabTitle);
+  await waitFor(() => shell(`return (q('.toolbar .pagename .t')?.textContent ?? '') !== ''`));
   const bar = await shell(
     `const name = q('.toolbar .pagename'); return { names: qa('.toolbar button').map((b) => named(b)), quiet: qa('.toolbar button.tool').every((b) => b.textContent.trim() === '' && b.dataset.tip === named(b)), pages: name && { tag: name.tagName, popup: name.getAttribute('aria-haspopup'), title: name.querySelector('.t')?.textContent ?? '', afterGrip: name.previousElementSibling?.classList.contains('grip') }, status: named(q('.toolbar .status')) }`,
   );
@@ -111,6 +112,19 @@ async function firstComment({ tab, check, api, pageId }) {
   );
   await cdp('Input.insertText', { text: 'Show p95 too' });
   check('the send button comes on with text', await shell(`return !sendBtn().disabled`));
+  const boxAt = () =>
+    shell(
+      `const r = q('.pop').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), q('.pop textarea').value]`,
+    );
+  const before = await boxAt();
+  await inPage(`parent.postMessage({ fusen: 'pin', anchor: { quote: 'fake' }, x: 400, y: 400 }, '*'); return 1`);
+  await sleep(300);
+  const after = await boxAt();
+  check(
+    'a page posting a pin cannot move a comment box that is open',
+    JSON.stringify(after) === JSON.stringify(before),
+    JSON.stringify({ before, after }),
+  );
   const lineHeight = await shell(`return q('.pop textarea').offsetHeight`);
   const pressEnter = async (modifiers = 0) => {
     await cdp('Input.dispatchKeyEvent', {
