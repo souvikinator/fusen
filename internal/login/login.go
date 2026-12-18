@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"html"
 	"net"
 	"net/http"
 	"net/url"
@@ -16,6 +15,7 @@ import (
 	"golang.org/x/oauth2/endpoints"
 
 	"github.com/souvikinator/fusen/internal/token"
+	"github.com/souvikinator/fusen/web"
 )
 
 // Flow is how a service logs the owner in.
@@ -157,13 +157,11 @@ func (s Service) browser(ctx context.Context, clientID string, prompt Prompt) (*
 	mux := http.NewServeMux()
 	mux.HandleFunc(back.Path, func(w http.ResponseWriter, r *http.Request) {
 		answer := readCallback(r, state)
-		message := "Logged in to " + s.Label + ". You can close this tab."
-		if answer.err != nil {
-			message = "fusen couldn't log in: " + answer.err.Error()
-		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = fmt.Fprintf(w, "<!doctype html><title>fusen</title><p style=\"font:16px system-ui;margin:3em\">%s</p>",
-			html.EscapeString(message))
+		if answer.err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+		}
+		_, _ = w.Write(s.callbackPage(answer.err))
 		select {
 		case answers <- answer:
 		default:
@@ -190,6 +188,19 @@ func (s Service) browser(ctx context.Context, clientID string, prompt Prompt) (*
 			return nil, fmt.Errorf("trade the code for a token: %w", err)
 		}
 		return tok, nil
+	}
+}
+
+// callbackPage words each outcome itself: the request's error text never reaches the page.
+func (s Service) callbackPage(err error) []byte {
+	again := " Run fusen connect " + s.Name + " again in your terminal."
+	switch {
+	case err == nil:
+		return web.Notice("", "Logged in to "+s.Label, "You can close this tab. fusen finishes the setup in your terminal.")
+	case errors.Is(err, errDenied):
+		return web.Notice("", "Couldn't log in to "+s.Label, s.Label+" said no, so fusen has no access."+again)
+	default:
+		return web.Notice("", "Couldn't log in to "+s.Label, "This login link is old or was opened twice."+again)
 	}
 }
 

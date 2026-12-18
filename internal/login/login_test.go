@@ -254,9 +254,9 @@ func TestTheCallbackPageShowsARefusalAsText(t *testing.T) {
 	if !errors.Is(err, errDenied) {
 		t.Errorf("err = %v", err)
 	}
-	if !strings.HasPrefix(kind, "text/html") || strings.Contains(page, "<img") || strings.Contains(page, "<script") ||
-		!strings.Contains(page, "&lt;img src=x onerror=alert(1)&gt; &lt;/p&gt;&lt;script&gt;") {
-		t.Errorf("the callback page (%s) carries the refusal as markup:\n%s", kind, page)
+	if !strings.HasPrefix(kind, "text/html") || strings.Contains(page, "onerror") || strings.Contains(page, "alert(1)") ||
+		!strings.Contains(page, "Cloudflare said no") {
+		t.Errorf("the callback page (%s) repeats what the request carried, or misses the refusal:\n%s", kind, page)
 	}
 }
 
@@ -547,5 +547,29 @@ func TestAnUnreadableCredentialsFileIsReported(t *testing.T) {
 	_, syntax := errors.AsType[*json.SyntaxError](err)
 	if !syntax {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestTheCallbackPageLooksLikeFusensOtherNotices(t *testing.T) {
+	t.Parallel()
+	service := Service{Name: "cloudflare", Label: "Cloudflare"}
+	cases := []struct {
+		err  error
+		want []string
+	}{
+		{nil, []string{"<h1>Logged in to Cloudflare</h1>", "You can close this tab."}},
+		{fmt.Errorf("%w: access_denied", errDenied), []string{"<h1>Couldn&#39;t log in to Cloudflare</h1>", "Cloudflare said no", "Run fusen connect cloudflare again"}},
+		{errState, []string{"<h1>Couldn&#39;t log in to Cloudflare</h1>", "old or was opened twice"}},
+	}
+	for _, c := range cases {
+		page := string(service.callbackPage(c.err))
+		for _, want := range append(c.want, `class="note"`, "--card:") {
+			if !strings.Contains(page, want) {
+				t.Errorf("the page for %+v is missing %q", c.err, want)
+			}
+		}
+		if strings.Contains(page, "See how fusen works") || strings.Contains(page, "{{") {
+			t.Errorf("the page for %+v has the site pitch or an unfilled slot", c.err)
+		}
 	}
 }
