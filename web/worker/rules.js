@@ -98,7 +98,7 @@ export function cleanAnchor(anchor) {
   if (typeof anchor !== 'object' || Array.isArray(anchor)) {
     throw new HttpError(400, 'anchor must be an object of text fields');
   }
-  const clean = { ...anchorText(anchor), ...anchorPoint(anchor) };
+  const clean = { ...anchorText(anchor), ...anchorOpens(anchor), ...anchorPoint(anchor) };
   return Object.keys(clean).length > 0 ? clean : null;
 }
 
@@ -114,6 +114,18 @@ function anchorText(anchor) {
     }
   }
   return clean;
+}
+
+function anchorOpens({ opens }) {
+  if (isAbsent(opens)) {
+    return {};
+  }
+  const isUnfit = (selector) =>
+    typeof selector !== 'string' || selector === '' || runes(selector) > limits.anchorOpens.runes;
+  if (!Array.isArray(opens) || opens.length > limits.anchorOpens.count || opens.some((selector) => isUnfit(selector))) {
+    throw new HttpError(400, 'anchor is too long');
+  }
+  return opens.length > 0 ? { opens } : {};
 }
 
 function anchorPoint({ x, y }) {

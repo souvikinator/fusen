@@ -18,7 +18,7 @@ const TABS = `<!doctype html><title>Two tabs</title>
 </script>`;
 
 export async function pinsOnHiddenText({ tab, check, fusen, project, port: PORT }) {
-  const { shell, inPage, navigate } = tab;
+  const { shell, inPage, navigate, click, cdp } = tab;
   fs.writeFileSync(path.join(project, 'tabs.html'), TABS);
   const url = fusen('open', 'tabs.html', '--session', 'e2e', '--title', 'Two tabs').match(pageLink(PORT))[0];
   const pageId = url.match(/p_[0-9a-f]+/)[0];
@@ -44,4 +44,51 @@ export async function pinsOnHiddenText({ tab, check, fusen, project, port: PORT 
 
   await inPage(`document.getElementById('first').click(); return 1`);
   check('closing the tab hides the pin again', await waitFor(async () => (await pins()) === 0));
+
+  await showFromList(tab, 'Is this right?');
+  check(
+    'Show on a comment it cannot uncover says the part is hidden',
+    await waitFor(() => shell(`return (q('.toast')?.textContent ?? '').includes('hidden right now')`)),
+  );
+
+  const at = (id) =>
+    inPage(
+      `const r = document.getElementById('${id}').getBoundingClientRect(); return { x: r.left + 10, y: r.top + 8 }`,
+    );
+  const second = await at('second');
+  await click(second.x, second.y);
+  await waitFor(() => inPage(`return !document.getElementById('two').hidden`));
+  await shell(`tool('Comment').click(); return 1`);
+  await waitFor(async () => (await inPage(`return document.documentElement.dataset.fusenMode`)) === 'comment');
+  const tucked = await at('tucked');
+  await click(tucked.x, tucked.y);
+  await waitFor(() => shell(`return !!q('.pop textarea')`));
+  await shell(`q('.pop textarea').focus(); return 1`);
+  await cdp('Input.insertText', { text: 'Behind the second tab' });
+  await shell(`sendBtn().click(); return 1`);
+  await waitFor(async () => (await pins()) === 1);
+  const response = await fetch(`http://127.0.0.1:${PORT}/api/pages/${pageId}`, { headers: { 'x-fusen': '1' } });
+  const threads = await response.json();
+  const saved = threads.threads.find((thread) => thread.body === 'Behind the second tab');
+  check(
+    'a comment remembers the tab it was made on',
+    JSON.stringify(saved?.anchor?.opens) === JSON.stringify(['#second']),
+    JSON.stringify(saved?.anchor),
+  );
+
+  await inPage(`document.getElementById('first').click(); return 1`);
+  await waitFor(async () => (await pins()) === 0);
+  await showFromList(tab, 'Behind the second tab');
+  const opened = await waitFor(
+    async () => (await inPage(`return !document.getElementById('two').hidden`)) && (await pins()) === 2,
+  );
+  check('Show opens the closed tab and draws the pin', opened, `${await pins()} pins`);
+}
+
+async function showFromList({ shell }, body) {
+  if (!(await shell(`return !!q('.citem')`))) {
+    await shell(`tool('Comments').click(); return 1`);
+  }
+  await waitFor(() => shell(`return qa('.citem').some((row) => row.textContent.includes(${JSON.stringify(body)}))`));
+  await shell(`qa('.citem').find((row) => row.textContent.includes(${JSON.stringify(body)})).click(); return 1`);
 }

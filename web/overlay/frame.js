@@ -57,6 +57,11 @@ const heard = (shell) => ({
     frameElement.style.filter = message.invert === true ? DARKEN : '';
   },
   changes: (message) => shell.setChanges(cleanChanges(message)),
+  uncovered: (message) => {
+    if (typeof message.id === 'string') {
+      shell.dispatch({ type: 'uncovered', id: message.id, isShown: message.isShown === true });
+    }
+  },
   blocks: (message) => shell.onBlocks(cleanKeys(message.keys)),
 });
 

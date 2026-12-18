@@ -5,11 +5,21 @@ export const text = (value, limit) => (typeof value === 'string' ? value.slice(0
 export const point = (value) => (isNumber(value?.x) && isNumber(value?.y) ? { x: value.x, y: value.y } : null);
 const fraction = (value) => (isNumber(value) ? Math.min(1, Math.max(0, value)) : undefined);
 
+const cleanOpens = (opens) => {
+  const kept = Array.isArray(opens)
+    ? opens
+        .map((selector) => text(selector, limits.anchorOpens.runes))
+        .filter(Boolean)
+        .slice(-limits.anchorOpens.count)
+    : [];
+  return kept.length > 0 ? kept : undefined;
+};
+
 export function cleanAnchor(anchor) {
   if (!anchor || typeof anchor !== 'object') {
     return null;
   }
-  const clean = { x: fraction(anchor.x), y: fraction(anchor.y) };
+  const clean = { x: fraction(anchor.x), y: fraction(anchor.y), opens: cleanOpens(anchor.opens) };
   for (const [field, limit] of Object.entries(limits.anchor)) {
     clean[field] = text(anchor[field], limit);
   }
