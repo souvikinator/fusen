@@ -212,7 +212,9 @@ async function turnOffAndOn({ tab, check, footer, wifiSwitch, confirmText }) {
     'the page can be shared again after turning it off',
     /^http:\/\/[\d.]+:/.test(link || ''),
     link ||
-      (await shell(`return { toast: q('.toast')?.textContent ?? '', confirm: q('.confirm')?.textContent ?? '' }`)),
+      JSON.stringify(
+        await shell(`return { toast: q('.toast')?.textContent ?? '', confirm: q('.confirm')?.textContent ?? '' }`),
+      ),
   );
   const again = await footer();
   check('and it is still version 2', again.version === 'Version 2', JSON.stringify(again));
