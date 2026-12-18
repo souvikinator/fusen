@@ -20,6 +20,7 @@ import (
 	"github.com/souvikinator/fusen/internal/handoff"
 	"github.com/souvikinator/fusen/internal/pause"
 	"github.com/souvikinator/fusen/internal/presence"
+	"github.com/souvikinator/fusen/internal/proc"
 )
 
 const (
@@ -42,6 +43,7 @@ type hookFlags struct {
 	agent   string
 	session string
 	timeout time.Duration
+	owner   int
 }
 
 type hookEvent struct {
@@ -69,6 +71,7 @@ func hookCmd(ctx context.Context, a *app) *cobra.Command {
 	cmd.PersistentFlags().StringVar(&flags.agent, "agent", "", "agent name")
 	cmd.PersistentFlags().StringVar(&flags.session, "session", "", "session id")
 	cmd.PersistentFlags().DurationVar(&flags.timeout, "timeout", 0, "how long to wait, e.g. 30s (default per event)")
+	cmd.PersistentFlags().IntVar(&flags.owner, "owner", 0, "agent process the hook belongs to (default: the process that started the hook)")
 	for _, event := range hookEvents {
 		cmd.AddCommand(&cobra.Command{
 			Use:   event.name,
@@ -96,8 +99,17 @@ func runHook(ctx context.Context, a *app, flags hookFlags, event hookEvent) erro
 		Session: cmp.Or(flags.session, input.SessionID),
 		Cwd:     cmp.Or(input.Cwd, a.env.Cwd),
 		Agent:   flags.agent,
+		Owner:   cmp.Or(flags.owner, a.env.Parent),
 	}
-	return event.run(ctx, a, query, flags.timeout)
+	ownerCtx, stop := proc.WhileAlive(ctx, query.Owner)
+	defer stop()
+	err := event.run(ownerCtx, a, query, flags.timeout)
+	// Nobody is left to tell when the owner went away mid-wait.
+	ownerGone := errors.Is(err, context.Canceled) && ownerCtx.Err() != nil && ctx.Err() == nil
+	if ownerGone {
+		return nil
+	}
+	return err
 }
 
 func readHookInput(env Env) (hookInput, error) {
@@ -181,7 +193,7 @@ func hookWaker(ctx context.Context, a *app, query handoff.Query, wait time.Durat
 	}
 	canRelay := ok && query.Session != "" && reaches(ctx, waker, query.Session)
 	if canRelay {
-		return a.env.Detach(query.Cwd, a.cfg.LogFile(), "hook", "relay", "--agent", query.Agent, "--session", query.Session)
+		return a.env.Detach(query.Cwd, a.cfg.LogFile(), "hook", "relay", "--agent", query.Agent, "--session", query.Session, "--owner", strconv.Itoa(query.Owner))
 	}
 	return hookHold(ctx, a, query, wait)
 }

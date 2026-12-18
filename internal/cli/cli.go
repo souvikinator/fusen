@@ -26,6 +26,7 @@ type Env struct {
 	StderrIsTerminal bool
 	Getenv           func(string) string
 	Cwd              string
+	Parent           int
 	Home             string
 	Executable       string
 	Version          string

@@ -41,6 +41,7 @@ func main() {
 		StderrIsTerminal: isTerminal(os.Stderr),
 		Getenv:           os.Getenv,
 		Cwd:              cwd,
+		Parent:           os.Getppid(),
 		Home:             home,
 		Executable:       executable,
 		Version:          currentVersion(),

@@ -34,6 +34,7 @@ type world struct {
 	stopped    chan struct{}
 	onTerminal bool
 	detached   chan ran
+	parent     int
 }
 
 func newWorld(t *testing.T) *world {
@@ -112,6 +113,7 @@ func (w *world) restart() {
 type ran struct {
 	code        int
 	out, errOut string
+	args        []string
 }
 
 func (w *world) run(stdin string, args ...string) ran {
@@ -123,6 +125,7 @@ func (w *world) run(stdin string, args ...string) ran {
 		Stderr:           &errOut,
 		Getenv:           w.getenv,
 		Cwd:              w.project,
+		Parent:           w.parent,
 		Home:             w.home,
 		Executable:       "/usr/local/bin/fusen",
 		Version:          "test",
@@ -132,7 +135,7 @@ func (w *world) run(stdin string, args ...string) ran {
 		},
 	}
 	code := Run(context.Background(), args, env)
-	return ran{code: code, out: out.String(), errOut: errOut.String()}
+	return ran{code: code, out: out.String(), errOut: errOut.String(), args: args}
 }
 
 func (w *world) hook(event, session string, flags ...string) ran {

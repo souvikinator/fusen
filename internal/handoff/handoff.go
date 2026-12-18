@@ -37,6 +37,8 @@ type Query struct {
 	Cwd     string
 	Agent   string
 	Mode    presence.Mode
+	// Owner is the agent process asking; 0 when unknown.
+	Owner int
 }
 
 const recheck = store.HandoffLease / 4
