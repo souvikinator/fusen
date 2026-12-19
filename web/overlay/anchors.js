@@ -127,10 +127,27 @@ export const besideText = (rect, offset) => ({
   y: rect.top + offset.y + scrollY + rect.height / 2 + PIN_OFFSET.y,
 });
 
-const isShown = (hit) => (hit.range ?? hit.element).getClientRects().length > 0;
+const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
+
+// checkVisibility also catches content-visibility: hidden, which is how a closed <details> hides its
+// content while keeping its boxes, so getClientRects alone still finds them.
+const elementOfHit = (hit) => hit.element ?? elementOf(hit.range.startContainer);
+
+const locate = (anchor, view, index) => locateQuote(anchor, index) ?? locateElement(anchor, view.doc);
+
+function isShown(hit) {
+  return elementOfHit(hit).checkVisibility() && (hit.range ?? hit.element).getClientRects().length > 0;
+}
+
+// The element a comment is on, shown or not, so the page can be asked to show it.
+export function targetOf(anchor, viewFor) {
+  const view = viewFor(anchor?.frame);
+  const hit = view ? locate(anchor, view, textIndex(view.doc)) : null;
+  return hit ? elementOfHit(hit) : null;
+}
 
 function pinPoint(anchor, view, index) {
-  const hit = locateQuote(anchor, index) ?? locateElement(anchor, view.doc);
+  const hit = locate(anchor, view, index);
   if (!hit || !isShown(hit)) {
     return null;
   }

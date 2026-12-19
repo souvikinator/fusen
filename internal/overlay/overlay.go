@@ -99,7 +99,7 @@ func InjectProbe(page []byte, probe Probe) []byte {
 
 var moduleName = regexp.MustCompile(`^[a-z-]+\.js$`)
 
-var probeModules = []string{"probe.js", "anchors.js", "changes.js", "diff.js", "theme.js", "styles.js", "tokens.js", "colors.js", "views.js", "keys.js"}
+var probeModules = []string{"probe.js", "anchors.js", "changes.js", "diff.js", "theme.js", "styles.js", "tokens.js", "colors.js", "views.js", "keys.js", "reveal.js"}
 
 const moduleType = "text/javascript; charset=utf-8"
 

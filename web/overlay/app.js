@@ -61,9 +61,14 @@ function useReveal(frame, clear) {
   );
 }
 
-function useGotoFlash({ ui, dispatch, pins, reveal }) {
+function useGotoFlash({ ui, dispatch, pins, reveal, post }) {
   const revealed = useRef(null);
   const target = pins.find(({ thread }) => thread.id === ui.flashId);
+  useEffect(() => {
+    if (ui.flashId !== null) {
+      post('show', { id: ui.flashId });
+    }
+  }, [ui.flashId, post]);
   useEffect(() => {
     if (ui.flashId === null) {
       revealed.current = null;
@@ -209,7 +214,7 @@ function App() {
   useEffect(() => frame.post('open', { id: ui.openId }), [ui.openId, frame.post]);
   const pins = usePins(numbered, ui, frame);
   const reveal = useReveal(frame, clear);
-  useGotoFlash({ ui, dispatch, pins, reveal });
+  useGotoFlash({ ui, dispatch, pins, reveal, post: frame.post });
   const look = useLook(data, seen);
   const guest = IS_GUEST ? guestName : undefined;
   const app = {

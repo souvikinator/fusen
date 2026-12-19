@@ -1,6 +1,7 @@
-import { anchorFromPoint, anchorFromSelection, besideText, lastLineRect, placeThreads } from './anchors.js';
+import { anchorFromPoint, anchorFromSelection, besideText, lastLineRect, placeThreads, targetOf } from './anchors.js';
 import { blockKeys, changed, cleanKeys, drift, readBlocks, rememberPage, takeChanges } from './changes.js';
 import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
+import { revealElement } from './reveal.js';
 import { FRAME as FRAME_CSS, PAGE as PAGE_CSS } from './styles.js';
 import { surfaceColor, themePlan } from './theme.js';
 import { allViews, viewFor, viewOf, watchFrames } from './views.js';
@@ -83,7 +84,12 @@ function onScroll() {
   });
 }
 
+// Only the person's clicks count: a click from script, the page's own or the tab fusen clicks to show
+// a comment, must not close the comment it opened or drop a pin.
 function onClick(event) {
+  if (!event.isTrusted) {
+    return;
+  }
   if (state.mode !== 'comment') {
     send('click');
     return;
@@ -226,6 +232,15 @@ const handlers = {
   open({ id }) {
     state.openId = isId(id) ? id : null;
     highlight();
+  },
+  show({ id }) {
+    const thread = state.threads.find((candidate) => candidate.id === id);
+    const target = thread ? targetOf(thread.anchor, viewFor) : null;
+    if (!target) {
+      return;
+    }
+    revealElement(target);
+    place();
   },
   mode({ mode }) {
     state.mode = mode === 'comment' ? 'comment' : 'browse';
