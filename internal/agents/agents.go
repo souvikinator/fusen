@@ -7,7 +7,7 @@ import "slices"
 type Delivery int
 
 const (
-	// DeliverByWaker relays comments into the session from outside, or holds the turn open.
+	// DeliverByWaker relays comments into the session from outside: a background listener starts a turn in it.
 	DeliverByWaker Delivery = iota
 	// DeliverByExitCode wakes the agent by exiting with code 2, comments on stderr.
 	DeliverByExitCode
@@ -22,9 +22,12 @@ type Driver struct {
 	SessionVariables []string
 	Delivery         Delivery
 	WakeVia          string
-	configDir        func(in *InstallContext) string
-	install          func(in *InstallContext, dir string) (note string, err error)
-	waker            func(in *InstallContext) Waker
+	// UnattendedWhen says, from a hook's environment, that nobody attends the session (a headless
+	// run); nil when the agent gives no such sign.
+	UnattendedWhen func(getenv func(string) string) bool
+	configDir      func(in *InstallContext) string
+	install        func(in *InstallContext, dir string) (note string, err error)
+	waker          func(in *InstallContext) Waker
 }
 
 // Drivers are the agents fusen supports.
@@ -65,18 +68,15 @@ func FromEnvironment(getenv func(string) string) (session, agent string) {
 	return session, ""
 }
 
+// Unattended reports whether the hook's environment says nobody attends the agent's session.
+func (d Driver) Unattended(getenv func(string) string) bool {
+	return d.UnattendedWhen != nil && d.UnattendedWhen(getenv)
+}
+
 // Waker returns what starts turns in the agent's sessions from outside, or nil if nothing can.
 func (d Driver) Waker(in *InstallContext) Waker {
 	if d.waker == nil {
 		return nil
 	}
 	return d.waker(in)
-}
-
-// CanWake reports whether fusen can start turns in the agent's sessions from outside.
-func (d Driver) CanWake() bool { return d.waker != nil }
-
-// WakeDrivers returns the agents fusen can wake from outside.
-func WakeDrivers() []Driver {
-	return slices.DeleteFunc(slices.Clone(Drivers), func(d Driver) bool { return !d.CanWake() })
 }

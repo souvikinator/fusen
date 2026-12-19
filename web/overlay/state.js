@@ -379,7 +379,6 @@ export function agentStatus(agent, threads) {
     isWorking,
     tip:
       isWorking && busy > 0 ? `Agent is working on ${busy}` : `${AGENT_TEXT[agent.state] ?? AGENT_TEXT.offline}${name}`,
-    canRelease: agent.mode === 'hold' && agent.state === 'listening',
   };
 }
 
@@ -391,7 +390,7 @@ const BAR_TOOLS = {
 
 export const barTools = (viewer, isFolded) => (isFolded ? [] : BAR_TOOLS[viewer]);
 
-export function menuRows(viewer, { canRelease, isDone, canUpdate = false, hasSite = false }) {
+export function menuRows(viewer, { isDone, canUpdate = false, hasSite = false }) {
   const rows = [];
   if (viewer === 'owner' && canUpdate) {
     rows.push('update');
@@ -402,8 +401,6 @@ export function menuRows(viewer, { canRelease, isDone, canUpdate = false, hasSit
   rows.push('theme');
   if (viewer === 'owner' && isDone) {
     rows.push('reopenReview');
-  } else if (viewer === 'owner' && canRelease) {
-    rows.push('finish');
   }
   rows.push('fold');
   if (hasSite) {

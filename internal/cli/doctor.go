@@ -184,10 +184,8 @@ func doctorWake(ctx context.Context, a *app, driver agents.Driver) []check {
 	switch {
 	case err != nil:
 		return []check{{false, driver.Label + ": " + err.Error(), ""}}
-	case waker == nil:
-		return nil
 	case !ok:
-		return []check{{true, driver.Label + ": idle sessions hold each turn open (--wake hold)", "to wake them through the daemon instead: fusen install " + driver.Name + " --wake daemon"}}
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, doctorTimeout)
 	defer cancel()

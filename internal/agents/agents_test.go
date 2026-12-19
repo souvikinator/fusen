@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -102,9 +103,9 @@ func TestInstallKeepsUserConfigAndIsIdempotent(t *testing.T) {
 	if len(stop) != 2 || stop[0].Hooks[0].Command != "say done" {
 		t.Fatalf("Stop groups = %+v", stop)
 	}
-	wake := stop[1].Hooks[0]
-	if wake.Command != `'/opt/fusen bin/fusen' hook stop --agent claude` || !wake.AsyncRewake || wake.StatusMessage != "" {
-		t.Errorf("claude stop hook = %+v", wake)
+	ended := stop[1].Hooks[0]
+	if ended.Command != `'/opt/fusen bin/fusen' hook turn-ended --agent claude` || ended.AsyncRewake {
+		t.Errorf("claude stop hook = %+v", ended)
 	}
 	_, statErr := os.Stat(settings + ".bak")
 	if statErr != nil {
@@ -113,12 +114,12 @@ func TestInstallKeepsUserConfigAndIsIdempotent(t *testing.T) {
 
 	var codex hookFile
 	readJSON(t, filepath.Join(home, ".codex", "hooks.json"), &codex)
-	hold := codex.Hooks["Stop"][len(codex.Hooks["Stop"])-1].Hooks[0]
-	if !strings.HasSuffix(hold.Command, "hook stop --agent codex") || hold.AsyncRewake || !strings.Contains(hold.StatusMessage, "no tokens used") {
-		t.Errorf("codex stop hook = %+v", hold)
+	ended = codex.Hooks["Stop"][len(codex.Hooks["Stop"])-1].Hooks[0]
+	if !strings.HasSuffix(ended.Command, "hook turn-ended --agent codex") || ended.AsyncRewake {
+		t.Errorf("codex stop hook = %+v", ended)
 	}
-	if len(codex.Hooks["UserPromptSubmit"]) != 1 {
-		t.Error("codex has no prompt hook")
+	if len(codex.Hooks["UserPromptSubmit"]) != 1 || len(codex.Hooks["UserPromptSubmit"][0].Hooks) != 2 {
+		t.Error("codex has no prompt hooks")
 	}
 
 	for _, file := range []string{
@@ -288,7 +289,7 @@ func TestInstallingTwiceUnderAnyNameAddsOneHook(t *testing.T) {
 	var settings hookFile
 	readJSON(t, filepath.Join(home, ".claude", "settings.json"), &settings)
 	stop := settings.Hooks["Stop"]
-	if len(stop) != 1 || stop[0].Hooks[0].Command != "/opt/bin/tg hook stop --agent claude" {
+	if len(stop) != 1 || stop[0].Hooks[0].Command != "/opt/bin/tg hook turn-ended --agent claude" {
 		t.Errorf("Stop hooks = %+v", stop)
 	}
 }
@@ -327,35 +328,55 @@ func TestClaudeGetsHooksForEveryWayATurnEnds(t *testing.T) {
 	home := t.TempDir()
 	install(t, claude, home, "/opt/bin/fusen", false)
 	got := claudeHooks(t, home)
-	stop := commandHook{Type: "command", Command: "/opt/bin/fusen hook stop --agent claude", AsyncRewake: true, Timeout: int(ListenTimeout.Seconds())}
-	want := map[string]commandHook{
-		"Stop":             stop,
-		"StopFailure":      stop,
-		"UserPromptSubmit": {Type: "command", Command: "/opt/bin/fusen hook prompt"},
-		"Interrupt":        {Type: "command", Command: "/opt/bin/fusen hook interrupt", Timeout: int(InterruptTimeout.Seconds())},
+	ended := commandHook{Type: "command", Command: "/opt/bin/fusen hook turn-ended --agent claude", Timeout: int(TurnEndTimeout.Seconds())}
+	listen := commandHook{Type: "command", Command: "/opt/bin/fusen hook listen --agent claude", AsyncRewake: true, Timeout: int(ListenTimeout.Seconds())}
+	pending := commandHook{Type: "command", Command: "/opt/bin/fusen hook pending-comments --agent claude"}
+	want := map[string][]commandHook{
+		"Stop":             {ended},
+		"StopFailure":      {ended},
+		"Interrupt":        {ended},
+		"UserPromptSubmit": {pending, listen},
 	}
 	if len(got) != len(want) {
 		t.Errorf("events = %v, want %d of them", got, len(want))
 	}
-	for event, hook := range want {
-		if len(got[event]) != 1 || got[event][0] != hook {
-			t.Errorf("%s hooks = %+v, want [%+v]", event, got[event], hook)
+	for event, hooks := range want {
+		if !slices.Equal(got[event], hooks) {
+			t.Errorf("%s hooks = %+v, want %+v", event, got[event], hooks)
 		}
 	}
 }
 
-func TestCodexStillGetsOnlyStopAndPrompt(t *testing.T) {
+func TestCodexGetsExactlyTheStopAndPromptHooks(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	install(t, codex, home, "/opt/bin/fusen", false)
 	var settings hookFile
 	readJSON(t, filepath.Join(home, ".codex", "hooks.json"), &settings)
-	if len(settings.Hooks) != 2 || len(settings.Hooks["Stop"]) != 1 || len(settings.Hooks["UserPromptSubmit"]) != 1 {
-		t.Errorf("codex hooks = %+v", settings.Hooks)
+	got := map[string][]commandHook{}
+	for event, groups := range settings.Hooks {
+		for _, group := range groups {
+			got[event] = append(got[event], group.Hooks...)
+		}
+	}
+	want := map[string][]commandHook{
+		"Stop": {{Type: "command", Command: "/opt/bin/fusen hook turn-ended --agent codex", Timeout: int(TurnEndTimeout.Seconds())}},
+		"UserPromptSubmit": {
+			{Type: "command", Command: "/opt/bin/fusen hook pending-comments --agent codex"},
+			{Type: "command", Command: "/opt/bin/fusen hook listen --agent codex"},
+		},
+	}
+	if len(got) != len(want) {
+		t.Errorf("codex events = %+v, want %d of them", got, len(want))
+	}
+	for event, hooks := range want {
+		if !slices.Equal(got[event], hooks) {
+			t.Errorf("%s hooks = %+v, want %+v", event, got[event], hooks)
+		}
 	}
 }
 
-func TestInstallingOverAnOldClaudeInstallAddsTheNewEventsOnce(t *testing.T) {
+func TestInstallingOverEveryOldRowLeavesOnlyTheNewOnes(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	writeFile(t, filepath.Join(home, ".claude", "settings.json"), `{"hooks": {
@@ -363,8 +384,19 @@ func TestInstallingOverAnOldClaudeInstallAddsTheNewEventsOnce(t *testing.T) {
 	    {"hooks": [{"type": "command", "command": "say done"}]},
 	    {"hooks": [{"type": "command", "command": "/opt/bin/fusen hook stop --agent claude", "asyncRewake": true, "timeout": 86400}]}
 	  ],
-	  "Interrupt": [{"hooks": [{"type": "command", "command": "say stopped"}]}],
-	  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "/opt/bin/fusen hook prompt"}]}]
+	  "StopFailure": [{"hooks": [{"type": "command", "command": "/opt/bin/fusen hook stop --agent claude", "asyncRewake": true, "timeout": 86400}]}],
+	  "Interrupt": [
+	    {"hooks": [{"type": "command", "command": "say stopped"}]},
+	    {"hooks": [{"type": "command", "command": "/opt/bin/fusen hook ended", "timeout": 10}]}
+	  ],
+	  "UserPromptSubmit": [
+	    {"hooks": [{"type": "command", "command": "say typed"}]},
+	    {"hooks": [{"type": "command", "command": "/opt/bin/fusen hook prompt --agent claude"}, {"type": "command", "command": "/opt/bin/fusen hook listen --agent claude", "asyncRewake": true}]}
+	  ]
+	}}`)
+	writeFile(t, filepath.Join(home, ".codex", "hooks.json"), `{"hooks": {
+	  "Stop": [{"hooks": [{"type": "command", "command": "/opt/bin/fusen hook stop --agent codex", "timeout": 3600, "statusMessage": "Waiting for your fusen comments"}]}],
+	  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "/opt/bin/fusen hook prompt --agent codex"}]}]
 	}}`)
 
 	changes, _ := install(t, claude, home, "/opt/bin/fusen", false)
@@ -372,15 +404,58 @@ func TestInstallingOverAnOldClaudeInstallAddsTheNewEventsOnce(t *testing.T) {
 		t.Errorf("upgrade: found %v, %d changed; want found and changed", changes.Found, changes.Changed)
 	}
 	got := claudeHooks(t, home)
-	if len(got["StopFailure"]) != 1 || len(got["Stop"]) != 2 || got["Stop"][0].Command != "say done" {
-		t.Errorf("Stop = %+v, StopFailure = %+v", got["Stop"], got["StopFailure"])
+	commands := func(event string) []string {
+		out := make([]string, 0, len(got[event]))
+		for _, hook := range got[event] {
+			out = append(out, hook.Command)
+		}
+		return out
 	}
-	if len(got["Interrupt"]) != 2 || got["Interrupt"][0].Command != "say stopped" || got["Interrupt"][1].Command != "/opt/bin/fusen hook interrupt" {
-		t.Errorf("Interrupt = %+v", got["Interrupt"])
+	for event, want := range map[string][]string{
+		"Stop":             {"say done", "/opt/bin/fusen hook turn-ended --agent claude"},
+		"StopFailure":      {"/opt/bin/fusen hook turn-ended --agent claude"},
+		"Interrupt":        {"say stopped", "/opt/bin/fusen hook turn-ended --agent claude"},
+		"UserPromptSubmit": {"say typed", "/opt/bin/fusen hook pending-comments --agent claude", "/opt/bin/fusen hook listen --agent claude"},
+	} {
+		if !slices.Equal(commands(event), want) {
+			t.Errorf("%s = %v, want %v", event, commands(event), want)
+		}
 	}
-
 	again, _ := install(t, claude, home, "/opt/bin/fusen", false)
 	if again.Changed != 0 {
 		t.Errorf("the second install changed something: %v", again.Log)
+	}
+
+	install(t, codex, home, "/opt/bin/fusen", false)
+	raw, err := os.ReadFile(filepath.Join(home, ".codex", "hooks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, old := range []string{"hook stop", "hook prompt", "statusMessage"} {
+		if strings.Contains(string(raw), old) {
+			t.Errorf("codex still has %q:\n%s", old, raw)
+		}
+	}
+}
+
+func TestOnlyClaudeCanTellAHeadlessRunFromItsEnvironment(t *testing.T) {
+	t.Parallel()
+	env := func(value string) func(string) string {
+		return func(name string) string {
+			if name == "CLAUDE_CODE_SESSION_ATTENDED" {
+				return value
+			}
+			return ""
+		}
+	}
+	for _, driver := range Drivers {
+		canTell := driver.Name == "claude"
+		got := driver.Unattended(env("0"))
+		if got != canTell {
+			t.Errorf("%s: unattended with the variable at 0 = %v, want %v", driver.Name, got, canTell)
+		}
+		if driver.Unattended(env("1")) || driver.Unattended(env("")) {
+			t.Errorf("%s: an attended run counts as unattended", driver.Name)
+		}
 	}
 }

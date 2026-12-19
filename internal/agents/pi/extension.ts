@@ -12,7 +12,7 @@ interface PiContext {
 
 interface PiExtensionApi {
   on(
-    event: 'agent_settled' | 'agent_end' | 'session_shutdown',
+    event: 'agent_start' | 'agent_settled' | 'agent_end' | 'session_shutdown',
     handler: (event: unknown, context: PiContext) => void,
   ): void;
   sendUserMessage(text: string, options?: { deliverAs?: 'steer' | 'followUp' }): Promise<void>;
@@ -21,17 +21,7 @@ interface PiExtensionApi {
 const FUSEN = '__FUSEN_EXECUTABLE__';
 const AGENT = '__FUSEN_AGENT__';
 
-async function passOn(
-  stdout: Readable,
-  stdin: Writable,
-  deliver: (text: string) => Promise<void>,
-): Promise<string | null> {
-  const lines = createInterface({ input: stdout })[Symbol.asyncIterator]();
-  const first = await lines.next();
-  if (first.done) {
-    return null;
-  }
-  const text = (JSON.parse(first.value) as { text: string }).text;
+async function answer(stdin: Writable, text: string, deliver: (text: string) => Promise<void>): Promise<void> {
   let reply = 'failed\n';
   try {
     await deliver(text);
@@ -39,16 +29,39 @@ async function passOn(
   } finally {
     stdin.end(reply);
   }
-  return text;
 }
 
-async function hearOnce(
-  session: string,
-  cwd: string,
-  signal: AbortSignal,
+// The listener prints {"listening":true} once it has marked the turn started, then {"text":…} when
+// comments arrive.
+async function readLines(
+  stdout: Readable,
+  stdin: Writable,
   deliver: (text: string) => Promise<void>,
-): Promise<string | null> {
-  const child = spawn(FUSEN, ['hook', 'stop', '--agent', AGENT, '--session', session], { cwd, signal });
+  onListening: () => void,
+): Promise<void> {
+  const lines = createInterface({ input: stdout });
+  for await (const line of lines) {
+    const message = JSON.parse(line) as { listening?: boolean; text: string };
+    if (message.listening) {
+      onListening();
+    } else {
+      await answer(stdin, message.text, deliver);
+    }
+  }
+}
+
+interface Listener {
+  session: string;
+  cwd: string;
+  signal: AbortSignal;
+}
+
+async function hear(
+  { session, cwd, signal }: Listener,
+  deliver: (text: string) => Promise<void>,
+  onListening: () => void,
+): Promise<void> {
+  const child = spawn(FUSEN, ['hook', 'listen', '--agent', AGENT, '--session', session], { cwd, signal });
   child.stdin.on('error', () => {
     // the hook already ended: its exit code says how it went
   });
@@ -58,56 +71,99 @@ async function hearOnce(
     said += chunk;
   });
   const closed = once(child, 'close') as Promise<[number | null]>;
-  const [[code], heard] = await Promise.all([closed, passOn(child.stdout, child.stdin, deliver)]);
+  const [[code]] = await Promise.all([closed, readLines(child.stdout, child.stdin, deliver, onListening)]);
   if (code !== 0) {
     throw new Error(`fusen refused to listen: ${said.trim().replace(/^fusen: /u, '')}`);
   }
-  return heard;
+}
+
+// Tells fusen the turn ended, so the page stops showing the agent working, and comments can go out.
+async function tellTurnEnded(context: PiContext): Promise<void> {
+  const session = context.sessionManager.getSessionId();
+  const child = spawn(FUSEN, ['hook', 'turn-ended', '--agent', AGENT, '--session', session], {
+    cwd: context.cwd,
+    stdio: 'ignore',
+  });
+  const [code] = (await once(child, 'close')) as [number | null];
+  if (code !== 0) {
+    throw new Error(`fusen hook turn-ended failed with exit code ${String(code)}`);
+  }
+}
+
+async function after(earlier: Promise<void> | undefined, tell: () => Promise<void>): Promise<void> {
+  await earlier;
+  await tell();
 }
 
 export default function fusen(pi: PiExtensionApi): void {
-  let waiting: { controller: AbortController; session: string } | null = null;
+  // Per session: the abort controller of its listeners, and the last thing told to fusen, so fusen
+  // hears each turn's start and end in the order they happened.
+  const aborts = new Map<string, AbortController>();
+  const told = new Map<string, Promise<void>>();
 
-  function stopWaiting(): void {
-    waiting?.controller.abort();
-    waiting = null;
-  }
-
-  function forget(controller: AbortController): void {
-    if (waiting?.controller === controller) {
-      waiting = null;
-    }
-  }
-
-  async function listenUntilDone(context: PiContext, signal: AbortSignal): Promise<void> {
+  // Runs tell once everything earlier in the session has reached fusen: a turn's end must not
+  // overtake its start, nor the start of the next turn. tell never rejects.
+  function inOrder(context: PiContext, tell: () => Promise<void>): void {
     const session = context.sessionManager.getSessionId();
+    told.set(session, after(told.get(session), tell));
+  }
+
+  function signalOf(session: string): AbortSignal {
+    let controller = aborts.get(session);
+    if (!controller) {
+      controller = new AbortController();
+      aborts.set(session, controller);
+    }
+    return controller.signal;
+  }
+
+  async function hearTurn(context: PiContext, onListening: () => void): Promise<void> {
+    const session = context.sessionManager.getSessionId();
+    const signal = signalOf(session);
+    // A follow-up waits for a running turn, so a hand-over in the middle of one is safe.
     const deliver = (text: string): Promise<void> => pi.sendUserMessage(text, { deliverAs: 'followUp' });
-    let heard: string | null = '';
-    while (heard !== null) {
-      heard = await hearOnce(session, context.cwd, signal, deliver);
-    }
-  }
-
-  async function listen(context: PiContext): Promise<void> {
-    const session = context.sessionManager.getSessionId();
-    if (waiting?.session === session) {
-      return;
-    }
-    stopWaiting();
-    const controller = new AbortController();
-    waiting = { controller, session };
     try {
-      await listenUntilDone(context, controller.signal);
+      await hear({ session, cwd: context.cwd, signal }, deliver, onListening);
     } catch (error) {
-      if (!controller.signal.aborted) {
+      if (!signal.aborted) {
         context.ui?.notify(`fusen: ${String(error)}`, 'error');
       }
     } finally {
-      forget(controller);
+      onListening();
     }
   }
 
-  pi.on('agent_settled', (_event, context) => void listen(context));
-  pi.on('agent_end', (_event, context) => void listen(context));
-  pi.on('session_shutdown', stopWaiting);
+  // One listener per turn. A newer turn never kills it: the server replaces it, or it is finishing
+  // a hand-over, which killing would deliver twice. Settles once the listener said it is listening,
+  // which is when fusen knows the turn started, or closed.
+  function startListening(context: PiContext): Promise<void> {
+    return new Promise<void>((resolve) => {
+      void hearTurn(context, resolve);
+    });
+  }
+
+  async function endTurn(context: PiContext): Promise<void> {
+    try {
+      await tellTurnEnded(context);
+    } catch (error) {
+      context.ui?.notify(`fusen: ${String(error)}`, 'error');
+    }
+  }
+
+  pi.on('agent_start', (_event, context) => {
+    inOrder(context, () => startListening(context));
+  });
+  pi.on('agent_settled', (_event, context) => {
+    inOrder(context, () => endTurn(context));
+  });
+  pi.on('agent_end', (_event, context) => {
+    inOrder(context, () => endTurn(context));
+  });
+  pi.on('session_shutdown', () => {
+    for (const controller of aborts.values()) {
+      controller.abort();
+    }
+    aborts.clear();
+    told.clear();
+  });
 }

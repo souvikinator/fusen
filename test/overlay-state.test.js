@@ -397,38 +397,35 @@ test('a deleted message reads “Message deleted” wherever its body would show
   );
 });
 
-test('agent status: what the dot says, and Finish only for an agent that holds its turn', () => {
-  const claude = { label: 'Claude Code', mode: 'wake' };
+test('agent status: what the dot says', () => {
+  const claude = { label: 'Claude Code' };
   assert.deepEqual(agentStatus({ ...claude, state: 'listening' }, []), {
     state: 'listening',
     isWorking: false,
     tip: 'Agent is listening (Claude Code)',
-    canRelease: false,
   });
   assert.equal(agentStatus({ state: 'offline' }, []).tip, 'Agent isn’t connected');
   assert.equal(agentStatus({ ...claude, state: 'working' }, [ASKED]).tip, 'Agent is working on 1');
-  assert.equal(agentStatus({ label: 'Codex', mode: 'hold', state: 'listening' }, []).canRelease, true);
 });
 
 test('the bar and the menu per viewer', () => {
   assert.deepEqual(barTools('owner', false), ['share', 'more']);
   assert.deepEqual(barTools('guest', false), ['more']);
   assert.deepEqual(barTools('owner', true), []);
-  assert.deepEqual(menuRows('owner', { canRelease: false, isDone: false }), ['theme', 'fold']);
-  assert.deepEqual(menuRows('owner', { canRelease: true, isDone: false }), ['theme', 'finish', 'fold']);
-  assert.deepEqual(menuRows('owner', { canRelease: true, isDone: true }), ['theme', 'reopenReview', 'fold']);
-  assert.deepEqual(menuRows('guest', { canRelease: true, isDone: true }), ['name', 'theme', 'fold']);
-  assert.deepEqual(menuRows('phone', { canRelease: true, isDone: false }), ['theme', 'fold']);
+  assert.deepEqual(menuRows('owner', { isDone: false }), ['theme', 'fold']);
+  assert.deepEqual(menuRows('owner', { isDone: true }), ['theme', 'reopenReview', 'fold']);
+  assert.deepEqual(menuRows('guest', { isDone: true }), ['name', 'theme', 'fold']);
+  assert.deepEqual(menuRows('phone', { isDone: false }), ['theme', 'fold']);
 });
 
 test('a build that names its website links to it last in the menu, under Hide toolbar', () => {
-  const site = { canRelease: false, isDone: false, hasSite: true };
+  const site = { isDone: false, hasSite: true };
   assert.deepEqual(menuRows('owner', site), ['theme', 'fold', 'website']);
   assert.deepEqual(menuRows('guest', site), ['name', 'theme', 'fold', 'website']);
 });
 
 test('an update on offer puts its row on top of the owner menu only', () => {
-  const asked = { canRelease: false, isDone: false, canUpdate: true };
+  const asked = { isDone: false, canUpdate: true };
   assert.deepEqual(menuRows('owner', asked), ['update', 'theme', 'fold']);
   assert.deepEqual(menuRows('guest', asked), ['name', 'theme', 'fold']);
   assert.deepEqual(menuRows('phone', asked), ['theme', 'fold']);

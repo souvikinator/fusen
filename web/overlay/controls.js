@@ -81,13 +81,13 @@ function sheetPop(app) {
   };
 }
 
-function panelPop({ app, owner, isMenuByKey, status }) {
+function panelPop({ app, owner, isMenuByKey }) {
   const { ui, dispatch, data, numbered, look, isUnread, viewer } = app;
   const close = () => dispatch({ type: 'closePanel' });
   const panels = {
     list: () => html`<${CommentList} numbered=${numbered} tab=${ui.listTab} look=${look} isUnread=${isUnread}
       onTab=${(tab) => dispatch({ type: 'listTab', tab })} onGoto=${(id) => dispatch({ type: 'goto', id })} />`,
-    menu: () => html`<${MoreMenu} rows=${menuRows(viewer, { canRelease: status?.canRelease, isDone: data.page?.status === 'done', canUpdate: owner?.canUpdate, hasSite: Boolean(SITE) })}
+    menu: () => html`<${MoreMenu} rows=${menuRows(viewer, { isDone: data.page?.status === 'done', canUpdate: owner?.canUpdate, hasSite: Boolean(SITE) })}
       menu=${menuControls({ app, owner })} isByKeyboard=${isMenuByKey} onClose=${close} />`,
     update: () => owner?.updatePanel,
     updateDetails: () => owner?.detailsPanel,
@@ -134,7 +134,7 @@ export function Controls({ app, owner }) {
   const status = viewer === 'guest' ? undefined : agentStatus(data.agent, data.threads);
   const bar = html`<${Toolbar} tools=${barTools(viewer, ui.isFolded)} controls=${toolControls({ app, owner, setMenuByKey })}
     status=${status} isFolded=${ui.isFolded} drag=${drag} onUnfold=${() => dispatch({ type: 'toggleToolbar' })} />`;
-  const pops = [panelPop({ app, owner, isMenuByKey, status }), ...notices(app, owner)];
+  const pops = [panelPop({ app, owner, isMenuByKey }), ...notices(app, owner)];
   return html`<${Dock} drag=${drag} bar=${bar} pops=${pops} cover=${owner?.palette} />`;
 }
 
@@ -249,7 +249,6 @@ export function OwnerControls({ app }) {
     menu: {
       latest: info?.latest,
       onUpdate: () => dispatch({ type: 'openPanel', panel: 'update' }),
-      onFinish: actions.finish,
       onReopen: actions.reopenReview,
     },
   };

@@ -316,42 +316,19 @@ func listShares(ctx context.Context, a *app) error {
 	return nil
 }
 
-const (
-	wakeDaemon = "daemon"
-	wakeHold   = "hold"
-)
-
 func installCmd(a *app) *cobra.Command {
 	var dryRun bool
-	var wake string
 	cmd := a.configured(&cobra.Command{
 		Use:   "install <agent|all>",
 		Short: "Wire up claude | codex | opencode | pi | omp",
 		Args:  exactly(1),
-		RunE:  func(_ *cobra.Command, args []string) error { return runInstall(a, args[0], dryRun, wake) },
+		RunE:  func(_ *cobra.Command, args []string) error { return runInstall(a, args[0], dryRun) },
 	})
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would change")
-	names, via := wakeAgents()
-	cmd.Flags().StringVar(&wake, "wake", "", names+" only: how an idle session hears comments: "+
-		wakeDaemon+" (fusen starts a turn "+via+"; the default) or "+
-		wakeHold+" (each turn holds open until comments arrive)")
 	return cmd
 }
 
-func wakeAgents() (names, via string) {
-	drivers := agents.WakeDrivers()
-	list := make([]string, len(drivers))
-	for i, driver := range drivers {
-		list[i] = driver.Name
-	}
-	via = "from outside the agent"
-	if len(drivers) == 1 {
-		via = "through " + drivers[0].WakeVia
-	}
-	return strings.Join(list, ", "), via
-}
-
-func runInstall(a *app, target string, dryRun bool, wake string) error {
+func runInstall(a *app, target string, dryRun bool) error {
 	selected := agents.Drivers
 	if target != "all" {
 		driver, ok := agents.Named(target)
@@ -366,34 +343,11 @@ func runInstall(a *app, target string, dryRun bool, wake string) error {
 	if a.env.Home == "" {
 		return config.ErrNoHome
 	}
-	if wake != "" {
-		err := chooseWake(a, selected, wake, dryRun)
-		if err != nil {
-			return err
-		}
-	}
 	var failed error
 	for _, driver := range selected {
 		failed = errors.Join(failed, installOne(a, driver, dryRun, target == "all"))
 	}
 	return failed
-}
-
-func chooseWake(a *app, selected []agents.Driver, wake string, dryRun bool) error {
-	switch {
-	case wake != wakeDaemon && wake != wakeHold:
-		return fmt.Errorf("%w: --wake is %s or %s", errUsage, wakeDaemon, wakeHold)
-	case len(selected) != 1 || !selected[0].CanWake():
-		names, _ := wakeAgents()
-		return fmt.Errorf("%w: --wake only applies to %s", errUsage, names)
-	case dryRun:
-		return nil
-	}
-	settings, err := a.cfg.LoadSettings()
-	if err != nil {
-		return err
-	}
-	return a.cfg.SaveSettings(settings.WithHold(selected[0].Name, wake == wakeHold))
 }
 
 func (a *app) installContext(dryRun bool) (*agents.InstallContext, error) {
@@ -451,22 +405,9 @@ func installOne(a *app, driver agents.Driver, dryRun, onlyIfPresent bool) error 
 		a.printf("  %s\n", line)
 	}
 	a.printf("  %s\n", note)
-	return printWake(a, driver)
-}
-
-func printWake(a *app, driver agents.Driver) error {
-	if !driver.CanWake() {
-		return nil
+	if driver.WakeVia != "" {
+		a.printf("  Idle sessions: comments start a turn through %s.\n", driver.WakeVia)
 	}
-	settings, err := a.cfg.LoadSettings()
-	if err != nil {
-		return err
-	}
-	if settings.Holds(driver.Name) {
-		a.printf("  Idle sessions: each turn holds open until comments arrive (--wake %s for the daemon).\n", wakeDaemon)
-		return nil
-	}
-	a.printf("  Idle sessions: comments start a turn through %s (--wake %s to hold turns open).\n", driver.WakeVia, wakeHold)
 	return nil
 }
 

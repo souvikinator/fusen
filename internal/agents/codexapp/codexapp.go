@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"path/filepath"
+	"time"
 
 	"golang.org/x/net/websocket"
 )
@@ -86,6 +88,73 @@ func (c *Conn) State(thread string) (string, error) {
 	return read.Thread.Status.Type, nil
 }
 
+// reloadGrace is how long an unloaded thread may take to load again before it counts as closed: a
+// Codex window that resumes a session unloads its thread and loads it again at once.
+const reloadGrace = 2 * time.Second
+
+// Watch calls seen with the thread's state now, then each time the daemon says it changed, until
+// seen returns false or the thread closes, which seen gets last, as NotLoaded.
+func (c *Conn) Watch(thread string, seen func(state string) (more bool)) error {
+	state, err := c.State(thread)
+	for err == nil && seen(state) && state != NotLoaded {
+		state, err = c.nextState(thread)
+		if err == nil && state == NotLoaded {
+			state, err = c.afterUnload(thread)
+		}
+	}
+	return err
+}
+
+// afterUnload returns the thread's state once it loads again, or NotLoaded if it doesn't within
+// reloadGrace.
+func (c *Conn) afterUnload(thread string) (string, error) {
+	err := c.ws.SetReadDeadline(time.Now().Add(reloadGrace))
+	for err == nil {
+		var state string
+		state, err = c.nextState(thread)
+		switch {
+		case errors.Is(err, os.ErrDeadlineExceeded):
+			return NotLoaded, nil
+		case err == nil && state != NotLoaded:
+			err = c.ws.SetReadDeadline(time.Time{})
+			if err == nil {
+				return state, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("codex thread %s: %w", thread, err)
+}
+
+// nextState waits for the daemon to push a new state for the thread. It pushes them to every client.
+func (c *Conn) nextState(thread string) (string, error) {
+	for {
+		var pushed notification
+		err := websocket.JSON.Receive(c.ws, &pushed)
+		if err != nil {
+			return "", fmt.Errorf("codex thread %s: %w", thread, err)
+		}
+		if pushed.Method != "thread/status/changed" && pushed.Method != "thread/closed" {
+			continue
+		}
+		var about struct {
+			ThreadID string `json:"threadId"`
+			Status   struct {
+				Type string `json:"type"`
+			} `json:"status"`
+		}
+		err = json.Unmarshal(pushed.Params, &about)
+		switch {
+		case err != nil:
+			return "", fmt.Errorf("codex %s: %w", pushed.Method, err)
+		case about.ThreadID != thread:
+		case pushed.Method == "thread/closed":
+			return NotLoaded, nil
+		default:
+			return about.Status.Type, nil
+		}
+	}
+}
+
 // StartTurn sends text as a new user message; in an Active thread it cuts the running turn short.
 func (c *Conn) StartTurn(thread, text string) error {
 	input := []map[string]string{{"type": "text", "text": text}}
@@ -98,6 +167,12 @@ type message struct {
 	Params any             `json:"params,omitempty"`
 	Result json.RawMessage `json:"result,omitempty"`
 	Error  *Error          `json:"error,omitempty"`
+}
+
+// notification is a message the daemon sends without being asked.
+type notification struct {
+	Method string          `json:"method"`
+	Params json.RawMessage `json:"params"`
 }
 
 // Error is what the daemon answered when it turned a call down.

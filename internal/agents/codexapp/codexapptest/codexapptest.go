@@ -29,11 +29,12 @@ type Turn struct {
 type Daemon struct {
 	Home string
 
-	server *http.Server
-	mu     sync.Mutex
-	states map[string]string
-	turns  []Turn
-	turned chan struct{}
+	server  *http.Server
+	mu      sync.Mutex
+	states  map[string]string
+	turns   []Turn
+	turned  chan struct{}
+	clients map[*websocket.Conn]struct{}
 }
 
 // Start runs a daemon in a new home under /tmp.
@@ -53,7 +54,7 @@ func Start(ctx context.Context) (*Daemon, error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("start the codex daemon: %w", err), os.RemoveAll(home))
 	}
-	d := &Daemon{Home: home, states: map[string]string{}, turned: make(chan struct{}, 1)}
+	d := &Daemon{Home: home, states: map[string]string{}, turned: make(chan struct{}, 1), clients: map[*websocket.Conn]struct{}{}}
 	d.server = &http.Server{Handler: websocket.Handler(d.serve), ReadHeaderTimeout: time.Second}
 	go func() { _ = d.server.Serve(listener) }()
 	return d, nil
@@ -80,11 +81,38 @@ func (d *Daemon) Close() error {
 	return errors.Join(d.server.Close(), os.RemoveAll(d.Home))
 }
 
-// Set puts a thread in a codexapp state.
+// Set puts a thread in a codexapp state, and tells every client, as the daemon does.
 func (d *Daemon) Set(thread, state string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.setLocked(thread, state)
+}
+
+func (d *Daemon) setLocked(thread, state string) {
 	d.states[thread] = state
+	about := threadNote{ThreadID: thread, Status: &status{Type: state}}
+	for ws := range d.clients {
+		// A send fails only to a client that hung up, and its serve loop removes it.
+		_ = websocket.JSON.Send(ws, notification{Method: "thread/status/changed", Params: about})
+		if state == codexapp.NotLoaded {
+			_ = websocket.JSON.Send(ws, notification{Method: "thread/closed", Params: threadNote{ThreadID: thread}})
+		}
+	}
+}
+
+// notification is what the daemon pushes to its clients.
+type notification struct {
+	Method string `json:"method"`
+	Params any    `json:"params"`
+}
+
+type threadNote struct {
+	ThreadID string  `json:"threadId"`
+	Status   *status `json:"status,omitempty"`
+}
+
+type status struct {
+	Type string `json:"type"`
 }
 
 // Turns returns the turns started so far.
@@ -113,6 +141,14 @@ type params struct {
 var errBadThread = errors.New("invalid thread id")
 
 func (d *Daemon) serve(ws *websocket.Conn) {
+	d.mu.Lock()
+	d.clients[ws] = struct{}{}
+	d.mu.Unlock()
+	defer func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		delete(d.clients, ws)
+	}()
 	for {
 		var req request
 		err := websocket.JSON.Receive(ws, &req)
@@ -122,7 +158,8 @@ func (d *Daemon) serve(ws *websocket.Conn) {
 		if req.ID == 0 {
 			continue
 		}
-		_ = websocket.JSON.Send(ws, map[string]any{"method": "thread/status/changed", "params": map[string]any{}})
+		// A send fails only to a client that hung up, which ends this loop at the next Receive.
+		_ = websocket.JSON.Send(ws, notification{Method: "thread/status/changed", Params: threadNote{}})
 		result, err := d.answer(req)
 		reply := map[string]any{"id": req.ID, "result": result}
 		if err != nil {
@@ -145,14 +182,14 @@ func (d *Daemon) answer(req request) (any, error) {
 		if !ok {
 			return nil, errBadThread
 		}
-		return map[string]any{"thread": map[string]any{"id": p.ThreadID, "status": map[string]string{"type": state}}}, nil
+		return map[string]any{"thread": map[string]any{"id": p.ThreadID, "status": status{Type: state}}}, nil
 	case "turn/start":
 		text := ""
 		if len(p.Input) > 0 {
 			text = p.Input[0].Text
 		}
 		d.turns = append(d.turns, Turn{Thread: p.ThreadID, Text: text})
-		d.states[p.ThreadID] = codexapp.Active
+		d.setLocked(p.ThreadID, codexapp.Active)
 		select {
 		case d.turned <- struct{}{}:
 		default:

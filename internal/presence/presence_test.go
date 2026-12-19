@@ -1,6 +1,8 @@
 package presence
 
 import (
+	"errors"
+	"os/exec"
 	"sync"
 	"testing"
 	"time"
@@ -68,36 +70,78 @@ func (c *clock) Waiting() int {
 	return waiting
 }
 
+// processes stands in for the agent processes the tracker watches.
+type processes struct {
+	mu       sync.Mutex
+	watchers map[int][]func()
+}
+
+func (p *processes) untilGone(pid int, gone func()) func() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	called := false
+	once := func() {
+		p.mu.Lock()
+		wasCalled := called
+		called = true
+		p.mu.Unlock()
+		if !wasCalled {
+			gone()
+		}
+	}
+	p.watchers[pid] = append(p.watchers[pid], once)
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		called = true
+	}
+}
+
+// exit ends process pid, telling everyone watching it.
+func (p *processes) exit(pid int) {
+	p.mu.Lock()
+	watchers := p.watchers[pid]
+	delete(p.watchers, pid)
+	p.mu.Unlock()
+	for _, gone := range watchers {
+		gone()
+	}
+}
+
 func newTracker(onChange func(session string)) (*Tracker, *clock) {
-	c := &clock{now: time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)}
-	tracker := New(onChange)
-	tracker.now, tracker.after = c.Now, c.After
+	tracker, c, _ := newTrackerWithProcesses(onChange)
 	return tracker, c
+}
+
+func newTrackerWithProcesses(onChange func(session string)) (*Tracker, *clock, *processes) {
+	c := &clock{now: time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)}
+	procs := &processes{watchers: map[int][]func(){}}
+	tracker := New(onChange)
+	tracker.now, tracker.after, tracker.untilGone = c.Now, c.After, procs.untilGone
+	return tracker, c, procs
 }
 
 func TestPresence(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name   string
-		mode   Mode
 		reason Reason
 		after  time.Duration
 		want   State
 	}{
-		{"between long-poll rounds", ModeWake, ReasonTimeout, 5 * time.Second, Listening},
-		{"a round that never came back", ModeWake, ReasonTimeout, 20 * time.Second, Offline},
-		{"handed comments over", ModeWake, ReasonComments, time.Minute, Working},
-		{"handed comments over long ago", ModeWake, ReasonComments, 3 * time.Hour, Offline},
-		{"a holding agent left mid-review", ModeHold, ReasonGone, time.Minute, Working},
-		{"a waking agent's listener went away", ModeWake, ReasonGone, time.Second, Offline},
-		{"nothing left to review", ModeWake, ReasonIdle, time.Second, Offline},
+		{"between long-poll rounds", ReasonTimeout, 5 * time.Second, Listening},
+		{"a round that never came back", ReasonTimeout, 20 * time.Second, Offline},
+		{"handed comments over", ReasonComments, time.Minute, Working},
+		{"handed comments over long ago", ReasonComments, 3 * time.Hour, Offline},
+		{"a listener went away", ReasonGone, time.Second, Offline},
+		{"nothing left to review", ReasonIdle, time.Second, Offline},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			tracker, c := newTracker(func(string) {})
-			tracker.Attach("s", tc.mode, "claude")
-			tracker.Detach("s", tc.reason)
+			tracker.Attach("s", "claude")
+			tracker.Detach("s", tc.reason, 0)
 			c.Advance(tc.after)
 			got := tracker.Of("s")
 			if got.State != tc.want {
@@ -114,11 +158,11 @@ func TestAttachedListenerIsListeningAndKeepsItsAgent(t *testing.T) {
 	if got.State != Offline {
 		t.Fatalf("no session: %+v", got)
 	}
-	tracker.Attach("s", ModeHold, "codex")
-	tracker.Detach("s", ReasonTimeout)
-	tracker.Attach("s", ModeHold, "")
+	tracker.Attach("s", "codex")
+	tracker.Detach("s", ReasonTimeout, 0)
+	tracker.Attach("s", "")
 	got = tracker.Of("s")
-	if got.State != Listening || got.Agent != "codex" || got.Mode != ModeHold {
+	if got.State != Listening || got.Agent != "codex" {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -138,8 +182,8 @@ func TestTellsWhenAStateRunsOut(t *testing.T) {
 			t.Parallel()
 			told := 0
 			tracker, c := newTracker(func(string) { told++ })
-			tracker.Attach("s", ModeWake, "claude")
-			tracker.Detach("s", tc.reason)
+			tracker.Attach("s", "claude")
+			tracker.Detach("s", tc.reason, 0)
 			before := told
 			c.Advance(tc.lasts - time.Second)
 			if told != before {
@@ -161,11 +205,11 @@ func TestForgetsOnlySessionsThatStayGone(t *testing.T) {
 	t.Parallel()
 	tracker, c := newTracker(func(string) {})
 	for _, session := range []string{"gone", "back"} {
-		tracker.Attach(session, ModeHold, "codex")
-		tracker.Detach(session, ReasonIdle)
+		tracker.Attach(session, "codex")
+		tracker.Detach(session, ReasonIdle, 0)
 	}
 	c.Advance(workingGrace)
-	tracker.Attach("back", ModeHold, "")
+	tracker.Attach("back", "")
 	waiting := c.Waiting()
 	if waiting != 1 {
 		t.Fatalf("%d timers waiting, want only the one for the session that stayed gone", waiting)
@@ -189,11 +233,11 @@ func TestCloseStopsEveryTimerAndStartsNoMore(t *testing.T) {
 	t.Parallel()
 	told := 0
 	tracker, c := newTracker(func(string) { told++ })
-	tracker.Attach("long gone", ModeWake, "claude")
-	tracker.Detach("long gone", ReasonTimeout)
+	tracker.Attach("long gone", "claude")
+	tracker.Detach("long gone", ReasonTimeout, 0)
 	c.Advance(roundGap)
-	tracker.Attach("between rounds", ModeWake, "claude")
-	tracker.Detach("between rounds", ReasonTimeout)
+	tracker.Attach("between rounds", "claude")
+	tracker.Detach("between rounds", ReasonTimeout, 0)
 	waiting := c.Waiting()
 	if waiting != 2 {
 		t.Fatalf("%d timers waiting before Close, want one for each session", waiting)
@@ -214,8 +258,8 @@ func TestCloseStopsEveryTimerAndStartsNoMore(t *testing.T) {
 		t.Errorf("a session was forgotten after Close: %+v", got)
 	}
 
-	tracker.Attach("late", ModeWake, "claude")
-	tracker.Detach("late", ReasonComments)
+	tracker.Attach("late", "claude")
+	tracker.Detach("late", ReasonComments, 0)
 	waiting = c.Waiting()
 	if waiting != 0 {
 		t.Errorf("a listener that stopped after Close started %d timers", waiting)
@@ -230,11 +274,11 @@ func TestATurnThatEndedStopsWorking(t *testing.T) {
 	t.Parallel()
 	var told []string
 	tracker, _ := newTracker(func(session string) { told = append(told, session) })
-	tracker.Attach("s", ModeWake, "claude")
-	tracker.Detach("s", ReasonComments)
+	tracker.Attach("s", "claude")
+	tracker.Detach("s", ReasonComments, 0)
 	told = nil
 
-	tracker.TurnEnded("s")
+	tracker.TurnEnded("s", 0)
 
 	got := tracker.Of("s")
 	if got.State != Offline || got.Agent != "claude" {
@@ -249,10 +293,10 @@ func TestATurnThatEndedChangesNothingWhileSomeoneListens(t *testing.T) {
 	t.Parallel()
 	told := 0
 	tracker, _ := newTracker(func(string) { told++ })
-	tracker.Attach("s", ModeWake, "claude")
+	tracker.Attach("s", "claude")
 	told = 0
 
-	tracker.TurnEnded("s")
+	tracker.TurnEnded("s", 0)
 
 	got := tracker.Of("s")
 	if got.State != Listening {
@@ -268,7 +312,7 @@ func TestATurnThatEndedChangesNothingForAnUnknownSession(t *testing.T) {
 	told := 0
 	tracker, _ := newTracker(func(string) { told++ })
 
-	tracker.TurnEnded("nobody")
+	tracker.TurnEnded("nobody", 0)
 
 	got := tracker.Of("nobody")
 	if got.State != Offline {
@@ -276,5 +320,285 @@ func TestATurnThatEndedChangesNothingForAnUnknownSession(t *testing.T) {
 	}
 	if told != 0 {
 		t.Errorf("told %d times, want none", told)
+	}
+}
+
+func TestATurnTheAgentStartedIsWorkingEvenWithAListenerWaiting(t *testing.T) {
+	t.Parallel()
+	told := 0
+	tracker, _ := newTracker(func(string) { told++ })
+	tracker.Attach("s", "claude")
+	told = 0
+
+	tracker.TurnStarted("s", "", 0)
+
+	got := tracker.Of("s")
+	if got.State != Working || got.Agent != "claude" {
+		t.Errorf("got %+v, want claude working", got)
+	}
+	if told != 1 {
+		t.Errorf("told %d times, want once", told)
+	}
+}
+
+func TestATurnEndsBackToTheListenerStillWaiting(t *testing.T) {
+	t.Parallel()
+	tracker, _ := newTracker(func(string) {})
+	tracker.Attach("s", "opencode")
+	tracker.TurnStarted("s", "opencode", 0)
+
+	tracker.TurnEnded("s", 0)
+
+	got := tracker.Of("s")
+	if got.State != Listening {
+		t.Errorf("got %+v, want listening", got)
+	}
+}
+
+func TestANewListenerDoesNotEndTheTurn(t *testing.T) {
+	t.Parallel()
+	tracker, _ := newTracker(func(string) {})
+	tracker.TurnStarted("s", "codex", 7)
+
+	tracker.Attach("s", "codex")
+
+	got := tracker.Of("s")
+	if got.State != Working || !tracker.InTurn("s", 7) {
+		t.Errorf("got %+v, want working: only a turn end ends a turn", got)
+	}
+	tracker.TurnEnded("s", 7)
+	got = tracker.Of("s")
+	if got.State != Listening || tracker.InTurn("s", 7) {
+		t.Errorf("got %+v, want listening once the turn ended", got)
+	}
+}
+
+func TestInTurnIsPerOwnerAndRunsOutAfterTheGrace(t *testing.T) {
+	t.Parallel()
+	tracker, c := newTracker(func(string) {})
+	if tracker.InTurn("s", 100) || tracker.InTurn("", 0) {
+		t.Error("an unknown session is in no turn")
+	}
+	tracker.TurnStarted("s", "claude", 100)
+	if !tracker.InTurn("s", 100) || tracker.InTurn("s", 200) || tracker.InTurn("s", 0) {
+		t.Error("only the owner that started a turn is in it")
+	}
+	c.Advance(workingGrace)
+	if tracker.InTurn("s", 100) {
+		t.Error("a turn whose end never came still counts after the grace")
+	}
+}
+
+func TestChangedClosesWheneverPresenceMayHaveChanged(t *testing.T) {
+	t.Parallel()
+	tracker, _ := newTracker(func(string) {})
+	cases := map[string]func(){
+		"attach":       func() { tracker.Attach("s", "claude") },
+		"turn started": func() { tracker.TurnStarted("s", "claude", 100) },
+		"turn ended":   func() { tracker.TurnEnded("s", 100) },
+		"detach":       func() { tracker.Detach("s", ReasonIdle, 100) },
+	}
+	for _, name := range []string{"attach", "turn started", "turn ended", "detach"} {
+		changed := tracker.Changed()
+		cases[name]()
+		select {
+		case <-changed:
+		default:
+			t.Errorf("%s did not wake the waiters", name)
+		}
+	}
+}
+
+func TestATurnBeforeAnyListenerIsWorkingWithItsAgent(t *testing.T) {
+	t.Parallel()
+	tracker, _ := newTracker(func(string) {})
+
+	tracker.TurnStarted("s", "pi", 0)
+
+	got := tracker.Of("s")
+	if got.State != Working || got.Agent != "pi" {
+		t.Errorf("got %+v, want pi working", got)
+	}
+	tracker.TurnEnded("s", 0)
+	got = tracker.Of("s")
+	if got.State != Offline {
+		t.Errorf("after the turn, got %+v, want offline", got)
+	}
+}
+
+func TestATurnThatNeverEndsStopsWorkingAfterTheGrace(t *testing.T) {
+	t.Parallel()
+	told := 0
+	tracker, c := newTracker(func(string) { told++ })
+	tracker.TurnStarted("s", "claude", 0)
+	told = 0
+
+	c.Advance(workingGrace)
+
+	got := tracker.Of("s")
+	if got.State != Offline {
+		t.Errorf("got %+v, want offline", got)
+	}
+	if told == 0 {
+		t.Error("the page was never told the turn ran out")
+	}
+}
+
+func TestATurnWithoutASessionIsIgnored(t *testing.T) {
+	t.Parallel()
+	told := 0
+	tracker, _ := newTracker(func(string) { told++ })
+
+	tracker.TurnStarted("", "claude", 0)
+
+	if told != 0 {
+		t.Errorf("told %d times, want none", told)
+	}
+}
+
+func TestAnotherWindowListeningDoesNotEndThisWindowsTurn(t *testing.T) {
+	t.Parallel()
+	tracker, _ := newTracker(func(string) {})
+	tracker.Attach("s", "claude")
+	tracker.TurnStarted("s", "claude", 200)
+
+	tracker.Attach("s", "claude")
+
+	got := tracker.Of("s")
+	if got.State != Working {
+		t.Errorf("got %+v, want working: window 200 is still in its turn", got)
+	}
+	tracker.TurnEnded("s", 200)
+	got = tracker.Of("s")
+	if got.State != Listening {
+		t.Errorf("after window 200's turn, got %+v, want listening", got)
+	}
+}
+
+func TestEachWindowsTurnEndsOnItsOwn(t *testing.T) {
+	t.Parallel()
+	tracker, _ := newTracker(func(string) {})
+	tracker.Attach("s", "codex")
+	tracker.TurnStarted("s", "codex", 100)
+	tracker.TurnStarted("s", "codex", 200)
+
+	tracker.Attach("s", "codex")
+
+	got := tracker.Of("s")
+	if got.State != Working {
+		t.Errorf("got %+v, want working while both windows work", got)
+	}
+	tracker.TurnEnded("s", 200)
+	got = tracker.Of("s")
+	if got.State != Working {
+		t.Errorf("got %+v, want working while window 100 works", got)
+	}
+	tracker.TurnEnded("s", 100)
+	got = tracker.Of("s")
+	if got.State != Listening {
+		t.Errorf("got %+v, want listening once both turns ended", got)
+	}
+}
+
+func TestATurnEndsWhenItsAgentExits(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name  string
+		start func(tracker *Tracker)
+	}{
+		{"a typed prompt", func(tracker *Tracker) { tracker.TurnStarted("s", "claude", 100) }},
+		{"comments handed over", func(tracker *Tracker) {
+			tracker.Attach("s", "claude")
+			tracker.Detach("s", ReasonComments, 100)
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			told := 0
+			tracker, _, procs := newTrackerWithProcesses(func(string) { told++ })
+			tc.start(tracker)
+			got := tracker.Of("s")
+			if got.State != Working {
+				t.Fatalf("got %+v, want working", got)
+			}
+			told = 0
+
+			procs.exit(100)
+
+			got = tracker.Of("s")
+			if got.State != Offline || got.Agent != "claude" {
+				t.Errorf("got %+v, want offline once the agent is gone", got)
+			}
+			if told != 1 {
+				t.Errorf("told %d times, want once", told)
+			}
+		})
+	}
+}
+
+func TestAnAgentThatExitsAfterItsTurnChangesNothing(t *testing.T) {
+	t.Parallel()
+	told := 0
+	tracker, _, procs := newTrackerWithProcesses(func(string) { told++ })
+	tracker.TurnStarted("s", "claude", 100)
+	tracker.Attach("s", "claude")
+	tracker.TurnEnded("s", 100)
+	told = 0
+
+	procs.exit(100)
+
+	if told != 0 {
+		t.Errorf("told %d times about a turn that had ended, want none", told)
+	}
+}
+
+func TestAnAgentExitingEndsOnlyItsOwnTurn(t *testing.T) {
+	t.Parallel()
+	tracker, _, procs := newTrackerWithProcesses(func(string) {})
+	tracker.TurnStarted("s", "claude", 100)
+	tracker.TurnStarted("s", "claude", 200)
+
+	procs.exit(100)
+
+	got := tracker.Of("s")
+	if got.State != Working {
+		t.Errorf("got %+v, want working while window 200 works", got)
+	}
+}
+
+func TestUntilGoneHearsAProcessExitUnlessUnwatched(t *testing.T) {
+	t.Parallel()
+	for _, unwatched := range []bool{false, true} {
+		agent := exec.Command("sleep", "30")
+		err := agent.Start()
+		if err != nil {
+			t.Fatal(err)
+		}
+		heard := make(chan struct{}, 1)
+		unwatch := untilGone(agent.Process.Pid, func() { heard <- struct{}{} })
+		if unwatched {
+			unwatch()
+		}
+		err = agent.Process.Kill()
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = agent.Wait()
+		_, wasKilled := errors.AsType[*exec.ExitError](err)
+		if !wasKilled {
+			t.Fatalf("reap the killed process: %v", err)
+		}
+		select {
+		case <-heard:
+			if unwatched {
+				t.Error("heard an exit after unwatching")
+			}
+		case <-time.After(3 * time.Second):
+			if !unwatched {
+				t.Error("never heard the process exit")
+			}
+		}
+		unwatch()
 	}
 }

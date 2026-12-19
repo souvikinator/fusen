@@ -1,6 +1,8 @@
 package handoff
 
 import (
+	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -39,7 +41,7 @@ func newOwnedFixture(t *testing.T, running ...int) (*fixture, *alive) {
 }
 
 func ownedQuery(f *fixture, owner int) Query {
-	return Query{Session: "s1", Cwd: f.dir, Mode: presence.ModeWake, Owner: owner}
+	return Query{Session: "s1", Cwd: f.dir, Owner: owner}
 }
 
 func TestASecondOwnerIsTurnedAwayAndTheFirstStillGetsTheComment(t *testing.T) {
@@ -116,9 +118,9 @@ func TestPullLeavesCommentsToAListenerOfAnotherLiveOwner(t *testing.T) {
 	if err != nil || got.Status != StatusNone {
 		t.Fatalf("another owner's pull got %+v %v", got, err)
 	}
-	waited := receive(t, f.waitAsync(ownedQuery(f, 100), time.Minute))
-	if waited.err != nil || waited.result.Status != StatusComments {
-		t.Fatalf("the listener's owner got %+v", waited)
+	handed := receive(t, f.waitAsync(ownedQuery(f, 100), time.Minute))
+	if handed.err != nil || handed.result.Status != StatusComments {
+		t.Fatalf("the listener's owner got %+v", handed)
 	}
 }
 
@@ -152,4 +154,118 @@ func TestPullTakesCommentsWhenNobodyElseHoldsTheSession(t *testing.T) {
 			}
 		})
 	}
+}
+
+// notYet fails if the wait has ended, once its listener holds the session.
+func notYet(t *testing.T, f *fixture, ch <-chan waited, why string) {
+	t.Helper()
+	eventually(t, func() bool {
+		_, held := f.handoff.listenerOf("s1")
+		return held
+	})
+	select {
+	case got := <-ch:
+		t.Fatalf("%s: got %+v", why, got)
+	default:
+	}
+}
+
+func TestACommentSentDuringATurnWaitsForTheTurnToEnd(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	page := f.page(t)
+	q := Query{Session: "s1", Cwd: f.dir}
+	f.presence.TurnStarted("s1", "claude", 0)
+	f.send(t, page.ID, store.NewComment{Body: "mid turn"})
+
+	waiting := f.waitAsync(q, time.Minute)
+	notYet(t, f, waiting, "a listener must not take comments in the middle of its owner's turn")
+	if f.presence.Of("s1").State != presence.Working {
+		t.Error("listening must not end the turn")
+	}
+
+	began := time.Now()
+	f.presence.TurnEnded("s1", 0)
+	got := receive(t, waiting)
+	if got.err != nil || got.result.Status != StatusComments || !strings.Contains(got.result.Text, "mid turn") {
+		t.Fatalf("after the turn got %+v", got)
+	}
+	took := time.Since(began)
+	if took > 3*time.Second {
+		t.Errorf("the hand-over took %v after the turn ended", took)
+	}
+}
+
+func TestAListenerDuringATurnIsNotAnsweredAtAllAndGoesIdleWhenTheTurnEnds(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.presence.TurnStarted("s1", "claude", 0)
+	waiting := f.waitAsync(Query{Session: "s1", Cwd: f.dir}, time.Minute)
+	notYet(t, f, waiting, "nothing is under review, but the agent may still open a page")
+
+	f.presence.TurnEnded("s1", 0)
+	got := receive(t, waiting)
+	if got.err != nil || got.result.Status != StatusIdle {
+		t.Fatalf("after the turn got %+v", got)
+	}
+}
+
+func TestAPageOpenedDuringATurnKeepsTheListenerWaitingPastTheTurnsEnd(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	q := Query{Session: "s1", Cwd: f.dir}
+	f.presence.TurnStarted("s1", "claude", 0)
+	waiting := f.waitAsync(q, time.Minute)
+	notYet(t, f, waiting, "in a turn")
+
+	page := f.page(t)
+	f.presence.TurnEnded("s1", 0)
+	f.send(t, page.ID, store.NewComment{Body: "after the turn"})
+	got := receive(t, waiting)
+	if got.err != nil || got.result.Status != StatusComments || !strings.Contains(got.result.Text, "after the turn") {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestPullIsNotHeldByATurn(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	page := f.page(t)
+	f.presence.TurnStarted("s1", "claude", 0)
+	f.send(t, page.ID, store.NewComment{Body: "for the prompt"})
+	got, err := f.handoff.Pull(Query{Session: "s1", Cwd: f.dir})
+	if err != nil || got.Status != StatusComments {
+		t.Fatalf("pull got %+v %v", got, err)
+	}
+}
+
+func TestAnotherOwnersListenerIsTurnedAwayWithoutEndingItsTurn(t *testing.T) {
+	t.Parallel()
+	mine := os.Getpid()
+	f, _ := newOwnedFixture(t, mine, 200)
+	page := f.page(t)
+	f.presence.TurnStarted("s1", "claude", mine)
+	first := f.waitAsync(ownedQuery(f, 200), time.Minute)
+	eventually(t, func() bool {
+		owner, held := f.handoff.listenerOf("s1")
+		return held && owner == 200
+	})
+
+	got := receive(t, f.waitAsync(ownedQuery(f, mine), time.Minute))
+	if got.err != nil || got.result.Status != StatusTaken {
+		t.Fatalf("got %+v", got)
+	}
+	if !f.presence.InTurn("s1", mine) {
+		t.Error("being turned away must not end the turn")
+	}
+	f.send(t, page.ID, store.NewComment{Body: "ends the first listener"})
+	receive(t, first)
+}
+
+// listenerOf returns the agent process that listens for the session, if any listener does.
+func (h *Handoff) listenerOf(session string) (owner int, held bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	listening, held := h.listeners[session]
+	return listening.owner, held
 }

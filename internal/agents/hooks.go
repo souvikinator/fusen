@@ -13,20 +13,17 @@ import (
 const (
 	// ListenTimeout is for the background listener.
 	ListenTimeout = 24 * time.Hour
-	// HoldTimeout is for the Stop hook that holds the end of a turn.
-	HoldTimeout = time.Hour
-	// InterruptTimeout is for the Interrupt hook, which only signals.
-	InterruptTimeout = 10 * time.Second
+	// TurnEndTimeout is for the hooks that only signal that a turn ended.
+	TurnEndTimeout = 10 * time.Second
 )
 
 const commandHookType = "command"
 
 type commandHook struct {
-	Type          string `json:"type"`
-	Command       string `json:"command"`
-	AsyncRewake   bool   `json:"asyncRewake,omitempty"`
-	Timeout       int    `json:"timeout,omitempty"`
-	StatusMessage string `json:"statusMessage,omitempty"`
+	Type        string `json:"type"`
+	Command     string `json:"command"`
+	AsyncRewake bool   `json:"asyncRewake,omitempty"`
+	Timeout     int    `json:"timeout,omitempty"`
 }
 
 // hookRow is a hook fusen installs on one of an agent's events.
@@ -36,16 +33,13 @@ type hookRow struct {
 }
 
 var (
-	fusenHook = regexp.MustCompile(`fusen(\.js)?["']? hook (listen|stop|prompt|interrupt)( --agent [\w-]+)?$`)
+	// Every name fusen has installed, so installing again replaces what older versions wrote.
+	fusenHook = regexp.MustCompile(`fusen(\.js)?["']? hook (listen|turn-ended|pending-comments|stop|prompt|ended|interrupt)( --agent [\w-]+)?$`)
 	shellSafe = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
 )
 
 func hookCommand(executable, event, agent string) string {
-	command := shellQuote(executable) + " hook " + event
-	if agent != "" {
-		command += " --agent " + agent
-	}
-	return command
+	return shellQuote(executable) + " hook " + event + " --agent " + agent
 }
 
 func shellQuote(text string) string {
@@ -60,14 +54,23 @@ func setFusenHooks(settings *object, rows []hookRow) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("hooks: %w", err)
 	}
-	found := false
+	byEvent := map[string][]commandHook{}
+	var events []string
 	for _, row := range rows {
-		groups, had, rowErr := withFusenHook(hooks.get(row.event), row.hook)
-		if rowErr != nil {
-			return false, fmt.Errorf("hooks.%s: %w", row.event, rowErr)
+		_, seen := byEvent[row.event]
+		if !seen {
+			events = append(events, row.event)
+		}
+		byEvent[row.event] = append(byEvent[row.event], row.hook)
+	}
+	found := false
+	for _, event := range events {
+		groups, had, eventErr := withFusenHooks(hooks.get(event), byEvent[event])
+		if eventErr != nil {
+			return false, fmt.Errorf("hooks.%s: %w", event, eventErr)
 		}
 		found = found || had
-		hooks.set(row.event, groups)
+		hooks.set(event, groups)
 	}
 	raw, err := json.Marshal(hooks)
 	if err != nil {
@@ -77,7 +80,8 @@ func setFusenHooks(settings *object, rows []hookRow) (bool, error) {
 	return found, nil
 }
 
-func withFusenHook(raw json.RawMessage, hook commandHook) (groups json.RawMessage, had bool, err error) {
+// withFusenHooks drops the event's fusen hooks, whatever version wrote them, and adds installing.
+func withFusenHooks(raw json.RawMessage, installing []commandHook) (groups json.RawMessage, had bool, err error) {
 	var old []object
 	if len(raw) > 0 {
 		err = json.Unmarshal(raw, &old)
@@ -88,7 +92,7 @@ func withFusenHook(raw json.RawMessage, hook commandHook) (groups json.RawMessag
 	kept := make([]any, 0, len(old)+1)
 	for i := range old {
 		group := &old[i]
-		others, dropped, groupErr := othersHooks(group.get("hooks"), hook)
+		others, dropped, groupErr := othersHooks(group.get("hooks"), installing)
 		if groupErr != nil {
 			return nil, false, groupErr
 		}
@@ -98,7 +102,7 @@ func withFusenHook(raw json.RawMessage, hook commandHook) (groups json.RawMessag
 			kept = append(kept, group)
 		}
 	}
-	kept = append(kept, map[string][]commandHook{"hooks": {hook}})
+	kept = append(kept, map[string][]commandHook{"hooks": installing})
 	groups, err = json.Marshal(kept)
 	if err != nil {
 		return nil, false, fmt.Errorf("write hook groups: %w", err)
@@ -106,7 +110,7 @@ func withFusenHook(raw json.RawMessage, hook commandHook) (groups json.RawMessag
 	return groups, had, nil
 }
 
-func othersHooks(raw json.RawMessage, installing commandHook) (others json.RawMessage, dropped bool, err error) {
+func othersHooks(raw json.RawMessage, installing []commandHook) (others json.RawMessage, dropped bool, err error) {
 	var hooks []object
 	if len(raw) > 0 {
 		err = json.Unmarshal(raw, &hooks)
@@ -125,11 +129,11 @@ func othersHooks(raw json.RawMessage, installing commandHook) (others json.RawMe
 	return others, len(kept) < len(hooks), nil
 }
 
-func isFusenHook(other object, installing commandHook) bool {
+func isFusenHook(other object, installing []commandHook) bool {
 	var command string
 	err := json.Unmarshal(other.get("command"), &command)
 	if err != nil {
 		return false
 	}
-	return command == installing.Command || fusenHook.MatchString(command)
+	return slices.ContainsFunc(installing, func(hook commandHook) bool { return hook.Command == command }) || fusenHook.MatchString(command)
 }

@@ -53,6 +53,7 @@ func (s *Server) ownerHandler() http.Handler {
 	byKey("POST /api/comments/{comment}/reply", api(s.log, s.reply))
 	byKey("GET /api/pending", api(s.log, s.pending))
 	byKey("GET /api/wait", http.HandlerFunc(s.wait))
+	byKey("POST /api/turn-started", api(s.log, s.turnStarted))
 	byKey("POST /api/turn-ended", api(s.log, s.turnEnded))
 	byKey("POST /api/handoffs/{handoff}/confirm", api(s.log, s.confirmHandoff))
 	byKey("POST /api/handoffs/{handoff}/release", api(s.log, s.releaseHandoff))
@@ -83,7 +84,6 @@ type agentView struct {
 	Name  store.Optional `json:"name"`
 	Label store.Optional `json:"label"`
 	State presence.State `json:"state"`
-	Mode  store.Optional `json:"mode"`
 }
 
 func (s *Server) agentOf(page *store.Page) agentView {
@@ -96,7 +96,6 @@ func (s *Server) agentOf(page *store.Page) agentView {
 		Name:  store.Optional(name),
 		Label: store.Optional(agents.Label(name)),
 		State: status.State,
-		Mode:  store.Optional(status.Mode),
 	}
 }
 
@@ -395,7 +394,6 @@ func handoffQuery(r *http.Request) handoff.Query {
 		Session: query.Get("session"),
 		Cwd:     query.Get("cwd"),
 		Agent:   query.Get("agent"),
-		Mode:    presence.ParseMode(query.Get("mode")),
 		Owner:   owner,
 	}
 }
@@ -416,8 +414,15 @@ func (s *Server) releaseHandoff(r *http.Request) (any, error) {
 	return map[string]any{"released": count}, nil
 }
 
+func (s *Server) turnStarted(r *http.Request) (any, error) {
+	query := handoffQuery(r)
+	s.presence.TurnStarted(query.Session, query.Agent, query.Owner)
+	return map[string]any{"ok": true}, nil
+}
+
 func (s *Server) turnEnded(r *http.Request) (any, error) {
-	s.presence.TurnEnded(handoffQuery(r).Session)
+	query := handoffQuery(r)
+	s.presence.TurnEnded(query.Session, query.Owner)
 	return map[string]any{"ok": true}, nil
 }
 

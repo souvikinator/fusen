@@ -73,7 +73,6 @@ Environment variables:
   FUSEN_SESSION       the agent session, if the agent doesn't say
   FUSEN_NO_BROWSER=1  open never starts a browser
   FUSEN_LISTEN_WAIT   seconds a stop hook waits to wake an agent with comments
-  FUSEN_HOOK_WAIT     seconds a stop hook holds an agent's turn open for comments
   FUSEN_UPDATE_URL    where releases are looked up (default fusen's GitHub releases)
   FUSEN_NO_UPDATE_CHECK=1  never look for a new release by itself
   CLOUDFLARE_API_TOKEN     a Cloudflare token to use instead of logging in (for CI)

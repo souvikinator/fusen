@@ -9,7 +9,8 @@ internal/agents/
   agents.go         the contract (Driver), the registry, and reading the session from the env
   drivers.go        the five drivers: Claude Code, Codex, OpenCode, Pi, oh-my-pi
   hooks.go          shared by agents with hooks.json-style command hooks (Claude Code, Codex)
-  wake.go           Waker: starting a turn from outside; Codex's, through codexapp
+  wake.go           Waker: the contract for reaching a session from outside (wake it, watch it)
+  codex.go          Codex's Waker, through its app-server daemon
   codexapp/         a client for Codex's app-server daemon socket, and a fake one for tests
   changes.go        ChangeSet: the only way a driver writes files (dry runs, backups, idempotent),
                     and how `fusen doctor` knows whether an agent is installed
@@ -23,61 +24,139 @@ The plugin, extension and skill are compiled into the binary, so installing need
 
 ## What a driver provides
 
-| Field                    | Meaning                                                                                                                                                                            |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Name`                   | What `fusen install <name>` takes, and what listeners report as `agent`.                                                                                                           |
-| `Label`                  | The agent's display name.                                                                                                                                                          |
-| `Delivery`               | How the agent takes comments when a turn ends; see below. `fusen hook stop` hands them over that way.                                                                              |
-| `SessionVariables`       | Environment variables the agent sets for the commands it runs that carry its session id. Only list one if it equals the id the agent's hooks or plugin report.                     |
-| `install`                | Wires fusen into the agent's config, writing only through `ctx.Changes`, so dry runs, backups and idempotency work. Returns a short note, e.g. "Restart ...".                      |
-| `WakeVia` (with `waker`) | How fusen wakes the agent, in words: `fusen install` prints it ("through Codex's app-server daemon"), so the CLI names no agent.                                                   |
-| `waker` (optional)       | For an agent whose sessions fusen can start a turn in from outside (Codex, through its app-server daemon). Its Stop hook then ends the turn and leaves `fusen hook relay` to wait. |
+| Field                       | Meaning                                                                                                                                                        |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Name`                      | What `fusen install <name>` takes, and what listeners report as `agent`.                                                                                       |
+| `Label`                     | The agent's display name.                                                                                                                                      |
+| `Delivery`                  | How the agent takes comments; see below. `fusen hook listen` hands them over that way.                                                                         |
+| `SessionVariables`          | Environment variables the agent sets for the commands it runs that carry its session id. Only list one if it equals the id the agent's hooks or plugin report. |
+| `install`                   | Wires fusen into the agent's config, writing only through `ctx.Changes`, so dry runs, backups and idempotency work. Returns a short note, e.g. "Restart ...".  |
+| `WakeVia` (with `waker`)    | How fusen wakes the agent, in words: `fusen install` prints it ("through Codex's app-server daemon"), so the CLI names no agent.                               |
+| `waker` (optional)          | For an agent whose sessions fusen can start a turn in from outside (Codex, through its app-server daemon). `background-listen` then follows and wakes it.      |
+| `UnattendedWhen` (optional) | Tells from a hook's environment that nobody attends the session, so no listener starts and no turn is marked.                                                  |
 
 ## How comments reach a session
 
-Every agent runs one command, `fusen hook stop --agent <name>`, when a turn ends: from a hook
-(Claude Code, Codex) or from the plugin (OpenCode, Pi, oh-my-pi). It talks to fusen's endpoints
-with `{ session, cwd }`, and the driver's `Delivery` says how it hands the comments over:
+One listener per turn, one signal. It is the same on all five agents.
 
-| Delivery            | Agents                    | What `hook stop` does                                                                                                                                                                                                |
-| ------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DeliverByExitCode` | Claude Code               | Waits in the background, prints the comments to stderr and exits 2, which wakes the agent.                                                                                                                           |
-| `DeliverByWaker`    | Codex (and unknown names) | Ends the turn and starts `fusen hook relay` when the driver has a waker that reaches the session; the relay waits, then starts a turn through the waker. Otherwise holds the turn, printing a "keep going" decision. |
-| `DeliverByPlugin`   | OpenCode, Pi, oh-my-pi    | Waits, then prints one line, `{"text":"..."}`, and keeps running. The plugin posts the text and answers with one line: `ok` confirms the comments, anything else (or closing stdin) releases them. Then it exits.    |
+```
+turn starts ──────────────► fusen hook listen      marks the turn started, then waits
+turn ends / Esc / error ──► fusen hook turn-ended  the server marks the turn over, then either
+                                                    - hands waiting comments to the listener, or
+                                                    - lets the listener go ("idle") if no page is under review
+comment while listening ──► the listener wakes the agent ──► a new turn ──► a new listener (replaces any older one)
+agent process gone ───────► the page says "isn't connected"
+```
 
-The endpoints behind it:
+A **listener** is a process that waits for comments and hands them to the agent. It starts when a
+turn starts and lives through the turn. Nothing starts a listener when a turn ends. The newest
+listener for a session replaces the older one.
 
-- `GET /api/wait`: long-poll. Resolves with `{ status: 'comments', text }` when the user sends
-  comments, `idle` when nothing is under review, `superseded` when a newer listener for the same
-  session took over, or `timeout`. One listener per session; the newest wins. Also pass
-  `agent=<driver name>` and `mode=wake|hold`: the page uses them to show the user which agent is
-  connected and whether it can hear them, and shows **Finish** only for a `hold` agent that is waiting.
-- `GET /api/pending`: the same, without waiting.
+The commands under `fusen hook`:
 
-The page treats a session as **listening** while a listener is attached, **working** right after
-comments were handed over (or, for a `hold` agent, when it left mid-review), and **not connected**
-otherwise, in which case Send is disabled. So a plugin should stay connected for the whole
-session, running `hook stop` again after each hand-over, as the Pi extension and OpenCode plugin
-do. The command itself keeps retrying if fusen goes away mid-wait (a restart, an upgrade), but
-only if it was up when the command started. That way every session that's still open reconnects
-on its own after a restart, and a closed session (whose plugin is gone with it) doesn't.
+| Command             | Who runs it                                                | Job                                                                                  |
+| ------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `listen`            | every agent, when a turn starts                            | Marks the turn started, then waits for comments and hands them over the agent's way. |
+| `turn-ended`        | every agent, when a turn ends (cleanly, by Esc, or failed) | Tells the server the turn ended.                                                     |
+| `pending-comments`  | Claude Code and Codex, when a typed prompt starts a turn   | Attaches comments that already wait to that prompt. Nothing else.                    |
+| `background-listen` | fusen itself, for Codex; never written into a config       | Codex's listener process. Hidden from `--help`.                                      |
 
-Unlike other hooks, which never fail the agent, `hook stop` for a plugin exits non-zero with the
-reason on stderr when fusen refuses it, so the plugin can tell the user. Nothing to do, or fusen
-not running, is exit 0 with no output: the plugin stops listening.
+The driver's `Delivery` says how `listen` hands comments over:
 
-The other hook commands are `fusen hook relay`, which Codex's Stop hook starts, and `fusen hook
-prompt`, which attaches waiting comments to the user's next message. A plugin file starts with two
-placeholders for the binary and the agent's name; `install` fills them in, so the plugin runs the
-binary that installed it.
+| Delivery            | Agents                    | What `hook listen` does                                                                                                                                                                                                         |
+| ------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DeliverByExitCode` | Claude Code               | Marks the turn started, waits in the background, prints the comments to stderr and exits 2, which wakes the agent. Prints nothing on stdout.                                                                                    |
+| `DeliverByPlugin`   | OpenCode, Pi, oh-my-pi    | Marks the turn started, prints `{"listening":true}`, waits, then prints `{"text":"..."}`. The plugin posts the text and answers on stdin: `ok` confirms, anything else (or closing stdin) releases the comments. Then it exits. |
+| `DeliverByWaker`    | Codex (and unknown names) | Marks nothing. Starts `fusen hook background-listen` detached and returns. An agent with no waker, or an empty session, gets a usage error.                                                                                     |
+
+A run nobody attends does not listen, and marks no turn: its agent may wait for the hook to exit
+(`claude -p` does). A driver says how to tell from the hook's environment (`UnattendedWhen`); only
+Claude Code can (`CLAUDE_CODE_SESSION_ATTENDED=0`). OpenCode, Pi and oh-my-pi need none: their
+plugin's listener ends with the agent process.
+
+### The server's rules
+
+`GET /api/wait` is the listener's long poll. It answers `comments`, `idle` (nothing is under
+review), `superseded` (a newer listener took over), `taken` (another live agent process listens for
+the session) or `timeout`. The server follows three rules:
+
+1. Attaching a listener never ends a turn.
+2. Comments go to a listener only while its agent process (`owner`) is not in a turn.
+3. While the listener's agent process is in a turn, the listener gets no answer at all, not even
+   `idle`: the agent may still open a page. Pages are still claimed for the session while it waits,
+   so a page opened mid-turn shows the agent as working.
+
+So when the turn is over: waiting comments are handed over; with none and no page under review the
+listener gets `idle` and exits; with none and a page under review it keeps waiting.
+
+`GET /api/pending` is the same check without waiting and without the turn rule. `pending-comments`
+uses it to attach waiting comments to the prompt that starts a turn.
+
+The listener's wait reconnects in rounds, so `listen` itself marks the turn started, once, before
+its first wait: the server can't do it when a listener attaches. The command keeps retrying if
+fusen goes away mid-wait (a restart, an upgrade), but only if fusen was up when it started. That way
+every open session reconnects on its own after a restart, and a closed one doesn't.
+
+Unlike other hooks, which never fail the agent, `listen` and `turn-ended` for a plugin agent exit
+non-zero with the reason on stderr when fusen refuses them, so the plugin can tell the user. Nothing
+to do, or fusen not running, is exit 0 with no output.
+
+The page treats a session as **working** while a turn runs, **listening** while a listener is
+attached and no turn runs, and **not connected** otherwise, in which case Send is disabled.
+
+## How the page knows a turn runs
+
+Every agent sends the same two signals; only who sends them differs. fusen keeps them per agent
+process (`--owner`), so two windows on one session don't mix up their turns.
+
+| Signal                     | Claude Code                                      | Codex                                             | OpenCode, Pi, oh-my-pi               |
+| -------------------------- | ------------------------------------------------ | ------------------------------------------------- | ------------------------------------ |
+| A turn started             | `hook listen` (also for turns a hook woke)       | `background-listen`, from the daemon's state      | `hook listen`, spawned by the plugin |
+| It ended                   | `hook turn-ended` (Stop, StopFailure, Interrupt) | `hook turn-ended` (Stop), and `background-listen` | `hook turn-ended`, run by the plugin |
+| It was cut short or failed | `hook turn-ended` (Interrupt, StopFailure)       | `background-listen` (Codex runs no hook for it)   | `hook turn-ended`, run by the plugin |
+| The agent quit             | the listener dies with it                        | `background-listen` sees the session close        | the listener dies with it            |
+
+Claude Code's UserPromptSubmit runs `pending-comments`, which answers at once, and `listen`, which
+keeps waiting in the background; a background hook survives Esc. Its Interrupt hook can't run
+background work, which is fine: it only signals `turn-ended`.
+
+The plugins start `listen` when a turn starts (OpenCode: the first `busy` status since the last
+idle; Pi and oh-my-pi: `agent_start`). They run `turn-ended` when it ends (OpenCode `session.idle`;
+Pi and oh-my-pi `agent_end` and `agent_settled`). A plugin tells fusen about a session's turns
+strictly in the order they happened: `turn-ended` runs only after that turn's listener printed
+`{"listening":true}` or closed, and the next turn's listener starts only after that `turn-ended`
+finished. So an end never reaches fusen before its start, nor after the next start. A plugin never
+kills a listener because a newer turn started: the server replaces it, or it is finishing a
+hand-over, and killing it would deliver the comments twice. Listeners are killed only when the
+session is deleted or the agent shuts down.
+
+### Codex
+
+Codex's turns run in its app-server daemon, which fusen can see and wake from outside, and Codex
+runs no hook when a turn is cut short or fails. So `listen` only starts `background-listen`, one
+process that does both jobs through the driver's `Waker.Watch`. The daemon pushes every thread's
+state to every client.
+
+`background-listen` leaves quietly, marking nothing, if the daemon can't reach the session
+(started outside it, or `codex exec`): nobody listens, and the page says so. Otherwise it
+reports `turn-started` when the state becomes running and `turn-ended` when it stops being running,
+including when the session closes mid-turn. If the first state is not running it reports nothing. It
+starts waiting for comments only after the first state is handled, so the server knows of a running
+turn before the listener can be handed anything. Comments arrive, it wakes the session through the
+daemon, and it ends. If the wake finds the session busy (the turn began a moment before the watch
+said so), it settles the comments as not delivered and waits again, so the turn's end hands them over.
+It also ends when the server says idle, superseded or taken, when the session closes, when its
+agent process is gone, or on an error: a failed report or a lost watch ends it with that error. The
+woken turn runs `listen` again, which starts the next listener.
 
 ## Adding an agent
 
-1. Find the agent's entry point that can either **start a turn from outside** (best) or **hold
-   the end of a turn**, and how it identifies its session.
+1. Find how the agent runs something when a turn **starts** and when it **ends** (hooks, or a
+   plugin's events), how a waiting process can **start a turn** in it, and how it identifies its
+   session.
 2. Pick a delivery: `DeliverByExitCode` if its background hook wakes it by exit code,
    `DeliverByPlugin` if a plugin of its own starts the turn, `DeliverByWaker` if fusen can start
-   a turn from outside (give the driver a `waker`) or the Stop hook holds the turn.
+   a turn from outside (give the driver a `waker`).
 3. Add a `Driver` to [`drivers.go`](./drivers.go). Put code that runs inside the agent (a plugin,
    an extension) in a folder here, embed it, and copy it in from `install` with
    `installPlugin`, which fills in the binary and agent name.

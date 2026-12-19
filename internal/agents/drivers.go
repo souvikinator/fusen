@@ -38,8 +38,16 @@ func (in *InstallContext) dir(variable string, fallback ...string) string {
 	return filepath.Join(append([]string{in.Home}, fallback...)...)
 }
 
-func (in *InstallContext) promptHook() commandHook {
-	return commandHook{Type: commandHookType, Command: hookCommand(in.Executable, "prompt", "")}
+// plainHook is a hook that runs to the end and says nothing to the agent but its output.
+func (in *InstallContext) plainHook(event, agent string) commandHook {
+	return commandHook{Type: commandHookType, Command: hookCommand(in.Executable, event, agent)}
+}
+
+// turnEndedHook tells fusen a turn ended: a signal, so it gets a short timeout.
+func (in *InstallContext) turnEndedHook(agent string) commandHook {
+	ended := in.plainHook("turn-ended", agent)
+	ended.Timeout = int(TurnEndTimeout.Seconds())
+	return ended
 }
 
 var claude = Driver{
@@ -47,24 +55,22 @@ var claude = Driver{
 	Label:            "Claude Code",
 	SessionVariables: []string{"CLAUDE_CODE_SESSION_ID"},
 	Delivery:         DeliverByExitCode,
-	configDir:        func(in *InstallContext) string { return in.dir("CLAUDE_CONFIG_DIR", ".claude") },
+	// Claude sets it to 0 in print mode (`claude -p`), which waits for its async hooks to exit.
+	UnattendedWhen: func(getenv func(string) string) bool { return getenv("CLAUDE_CODE_SESSION_ATTENDED") == "0" },
+	configDir:      func(in *InstallContext) string { return in.dir("CLAUDE_CONFIG_DIR", ".claude") },
 	install: func(in *InstallContext, dir string) (string, error) {
-		stop := commandHook{
-			Type:        commandHookType,
-			Command:     hookCommand(in.Executable, "stop", "claude"),
-			AsyncRewake: true,
-			Timeout:     int(ListenTimeout.Seconds()),
-		}
-		interrupt := commandHook{
-			Type:    commandHookType,
-			Command: hookCommand(in.Executable, "interrupt", ""),
-			Timeout: int(InterruptTimeout.Seconds()),
-		}
+		// The listener wakes the agent by exit code, from the background. Interrupt can't run
+		// background hooks, which is fine: it only signals that the turn ended.
+		listen := in.plainHook("listen", "claude")
+		listen.AsyncRewake = true
+		listen.Timeout = int(ListenTimeout.Seconds())
+		ended := in.turnEndedHook("claude")
 		rows := []hookRow{
-			{"Stop", stop},
-			{"StopFailure", stop},
-			{"UserPromptSubmit", in.promptHook()},
-			{"Interrupt", interrupt},
+			{promptEvent, in.plainHook("pending-comments", "claude")},
+			{promptEvent, listen},
+			{"Stop", ended},
+			{"StopFailure", ended},
+			{"Interrupt", ended},
 		}
 		err := in.Changes.Hooks(filepath.Join(dir, "settings.json"), rows)
 		if err != nil {
@@ -80,6 +86,9 @@ var claude = Driver{
 
 var hooksTurnedOff = regexp.MustCompile(`(?m)^\s*(?:codex_)?hooks\s*=\s*false`)
 
+// promptEvent is the hook that runs when a turn starts from a typed prompt.
+const promptEvent = "UserPromptSubmit"
+
 func codexDir(in *InstallContext) string { return in.dir("CODEX_HOME", ".codex") }
 
 var codex = Driver{
@@ -93,13 +102,11 @@ var codex = Driver{
 		return codexWaker{home: codexDir(in), version: in.Version, busyGrace: busyGrace}
 	},
 	install: func(in *InstallContext, dir string) (string, error) {
-		stop := commandHook{
-			Type:          commandHookType,
-			Command:       hookCommand(in.Executable, "stop", "codex"),
-			Timeout:       int(HoldTimeout.Seconds()),
-			StatusMessage: "Waiting for your fusen comments · model idle, no tokens used · Esc to chat, Finish in fusen to end",
+		rows := []hookRow{
+			{promptEvent, in.plainHook("pending-comments", "codex")},
+			{promptEvent, in.plainHook("listen", "codex")},
+			{"Stop", in.turnEndedHook("codex")},
 		}
-		rows := []hookRow{{"Stop", stop}, {"UserPromptSubmit", in.promptHook()}}
 		err := in.Changes.Hooks(filepath.Join(dir, "hooks.json"), rows)
 		if err != nil {
 			return "", err

@@ -24,13 +24,13 @@ var ErrNoHome = errors.New("can't find your home directory: is HOME set?")
 
 // Config is where fusen listens and keeps its data.
 type Config struct {
-	Port                 int
-	GuestPort            int
-	ContentPort          int
-	Home                 string
-	ListenWait, HookWait time.Duration
-	UpdateURL            string
-	CheckUpdates         bool
+	Port         int
+	GuestPort    int
+	ContentPort  int
+	Home         string
+	ListenWait   time.Duration
+	UpdateURL    string
+	CheckUpdates bool
 }
 
 // FromEnv reads the FUSEN_* variables, falling back to the defaults.
@@ -60,10 +60,6 @@ func FromEnv(getenv func(string) string, userHome string) (Config, error) {
 		return Config{}, err
 	}
 	cfg.ListenWait, err = wait(getenv, "FUSEN_LISTEN_WAIT")
-	if err != nil {
-		return Config{}, err
-	}
-	cfg.HookWait, err = wait(getenv, "FUSEN_HOOK_WAIT")
 	if err != nil {
 		return Config{}, err
 	}

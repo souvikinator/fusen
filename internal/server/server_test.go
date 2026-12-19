@@ -557,7 +557,7 @@ func TestPresenceShowsOnThePage(t *testing.T) {
 	}
 	done := make(chan int, 1)
 	go func() {
-		done <- h.do("GET", "/api/wait?session=s6&agent=claude&mode=wake&timeout=30&cwd="+h.project, nil, nil)
+		done <- h.do("GET", "/api/wait?session=s6&agent=claude&timeout=30&cwd="+h.project, nil, nil)
 	}()
 	for deadline := time.Now().Add(3 * time.Second); view().State != "listening"; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -565,7 +565,7 @@ func TestPresenceShowsOnThePage(t *testing.T) {
 		}
 	}
 	got = view()
-	if got.Name != "claude" || got.Label != "Claude Code" || got.Mode != "wake" {
+	if got.Name != "claude" || got.Label != "Claude Code" {
 		t.Errorf("listening view: %+v", got)
 	}
 	h.do("POST", "/api/pages/"+id+"/comments", map[string]any{"body": "tighten this", "ask": true}, nil)

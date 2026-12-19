@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net"
@@ -117,10 +118,18 @@ type ran struct {
 }
 
 func (w *world) run(stdin string, args ...string) ran {
-	var out, errOut bytes.Buffer
+	var out bytes.Buffer
+	got := w.runWith(strings.NewReader(stdin), &out, args...)
+	got.out = out.String()
+	return got
+}
+
+// runWith runs fusen with stdout going to out, so a test can watch it while the command runs.
+func (w *world) runWith(stdin io.Reader, out io.Writer, args ...string) ran {
+	var errOut bytes.Buffer
 	env := Env{
-		Stdin:            strings.NewReader(stdin),
-		Stdout:           &out,
+		Stdin:            stdin,
+		Stdout:           out,
 		StdoutIsTerminal: w.onTerminal,
 		Stderr:           &errOut,
 		Getenv:           w.getenv,
@@ -135,7 +144,7 @@ func (w *world) run(stdin string, args ...string) ran {
 		},
 	}
 	code := Run(context.Background(), args, env)
-	return ran{code: code, out: out.String(), errOut: errOut.String(), args: args}
+	return ran{code: code, errOut: errOut.String(), args: args}
 }
 
 func (w *world) hook(event, session string, flags ...string) ran {
@@ -143,11 +152,29 @@ func (w *world) hook(event, session string, flags ...string) ran {
 	return w.run(input, append([]string{"hook", event}, flags...)...)
 }
 
-func (w *world) holdStopAsync(session string, flags ...string) <-chan ran {
+// hookAsync runs a hook that waits, and returns what it ends with.
+func (w *world) hookAsync(event, session string, flags ...string) <-chan ran {
 	done := make(chan ran, 1)
-	go func() { done <- w.hook("stop", session, flags...) }()
-	time.Sleep(300 * time.Millisecond)
+	go func() { done <- w.hook(event, session, flags...) }()
 	return done
+}
+
+// listenThroughATurn starts a Claude listener and waits until the page shows the agent working,
+// which is after the listener marked the turn and attached.
+func (w *world) listenThroughATurn(pageID, session string, flags ...string) <-chan ran {
+	w.t.Helper()
+	listening := w.hookAsync("listen", session, append([]string{"--agent", "claude"}, flags...)...)
+	waitForState(w.t, w, pageID, "working")
+	return listening
+}
+
+// endTurn tells fusen the agent's turn ended, the way its hooks do.
+func (w *world) endTurn(session string) {
+	w.t.Helper()
+	ended := w.hook("turn-ended", session, "--agent", "claude")
+	if ended.code != 0 || ended.errOut != "" {
+		w.t.Fatalf("turn-ended: %+v", ended)
+	}
 }
 
 var pageIDLine = regexp.MustCompile(`page id: (p_\w+)`)
@@ -199,9 +226,9 @@ func TestTheFullReviewLoop(t *testing.T) {
 	w := newWorld(t)
 	id := w.openPage("report.html", "<h1>Latency RCA</h1><p>p99 spiked to 2.4s after the deploy.</p>", "--title", "RCA")
 
-	quiet := w.hook("stop", "s1", "--timeout", "1s")
+	quiet := w.hook("pending-comments", "s1")
 	if quiet.code != 0 || quiet.out != "" {
-		t.Fatalf("nothing sent yet, the stop hook must let the agent stop: %+v", quiet)
+		t.Fatalf("nothing sent yet, so no comments ride on the prompt: %+v", quiet)
 	}
 	var view struct{ Page store.Page }
 	w.api(http.MethodGet, "/api/pages/"+id, nil, &view)
@@ -212,19 +239,15 @@ func TestTheFullReviewLoop(t *testing.T) {
 	first := w.comment(id, "Show p95 too", map[string]any{"anchor": map[string]string{"quote": "p99 spiked to 2.4s"}})
 	w.comment(id, "Why only one region?", nil)
 	w.comment(id, "Just a note for the team", map[string]any{"ask": false})
-	holding := w.holdStopAsync("s1")
-	delivered := receive(t, holding)
-	var decision struct {
-		Decision string `json:"decision"`
-		Reason   string `json:"reason"`
-	}
-	err := json.Unmarshal([]byte(delivered.out), &decision)
-	if err != nil || decision.Decision != "block" {
-		t.Fatalf("stop hook output: %+v", delivered)
+	listening := w.listenThroughATurn(id, "s1")
+	w.endTurn("s1")
+	delivered := receive(t, listening)
+	if delivered.code != wakeExitCode {
+		t.Fatalf("listener output: %+v", delivered)
 	}
 	for _, want := range []string{"2 new comments", "p99 spiked to 2.4s", first.ID} {
-		if !strings.Contains(decision.Reason, want) {
-			t.Errorf("reason lacks %q", want)
+		if !strings.Contains(delivered.errOut, want) {
+			t.Errorf("the comments lack %q", want)
 		}
 	}
 	var afterHook struct{ Threads []store.Thread }
@@ -235,7 +258,7 @@ func TestTheFullReviewLoop(t *testing.T) {
 		}
 	}
 
-	stranger := w.run(`{"session_id":"s2","cwd":"/elsewhere"}`, "hook", "prompt")
+	stranger := w.run(`{"session_id":"s2","cwd":"/elsewhere"}`, "hook", "pending-comments")
 	if stranger.out != "" {
 		t.Errorf("another session saw the comments: %q", stranger.out)
 	}
@@ -250,85 +273,73 @@ func TestTheFullReviewLoop(t *testing.T) {
 
 	w.api(http.MethodPost, "/api/pages/"+id+"/comments/"+first.ID+"/resolve", struct{}{}, nil)
 	w.comment(id, "Use ms not s", map[string]any{"parentId": first.ID})
-	followUp := w.hook("prompt", "s1")
+	followUp := w.hook("pending-comments", "s1")
 	var prompt struct {
 		HookSpecificOutput struct {
 			AdditionalContext string `json:"additionalContext"`
 		} `json:"hookSpecificOutput"`
 	}
-	err = json.Unmarshal([]byte(followUp.out), &prompt)
+	err := json.Unmarshal([]byte(followUp.out), &prompt)
 	if err != nil {
-		t.Fatalf("prompt hook: %+v", followUp)
+		t.Fatalf("pending-comments hook: %+v", followUp)
 	}
 	text := prompt.HookSpecificOutput.AdditionalContext
 	if !strings.Contains(text, "Follow-up") || !strings.Contains(text, "agent:\n  | Added p95") {
 		t.Errorf("follow-up text:\n%s", text)
 	}
 
-	holding = w.holdStopAsync("s1")
+	w.endTurn("s1") // the turn the first hand-over started
+	listening = w.listenThroughATurn(id, "s1")
 	done := w.run("", "done", id)
 	if done.code != 0 {
 		t.Fatalf("done: %+v", done)
 	}
-	released := receive(t, holding)
+	w.endTurn("s1")
+	released := receive(t, listening)
 	if released.out != "" || released.code != 0 {
-		t.Errorf("done should release the holding hook quietly: %+v", released)
+		t.Errorf("done should release the listener quietly: %+v", released)
 	}
 }
 
-func TestTheBackgroundListenerWakesTheAgent(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t)
-	id := w.openPage("listen.html", "<p>x</p>")
-	listening := w.holdStopAsync("s4", "--agent", "claude")
-	w.comment(id, "make the title shorter", nil)
-	woke := receive(t, listening)
-	if woke.code != wakeExitCode || !strings.Contains(woke.errOut, "make the title shorter") || woke.out != "" {
-		t.Fatalf("listener: %+v", woke)
-	}
-}
-
-func TestAnInterruptEndsWorkingWhenNoListenerIsLeft(t *testing.T) {
+func TestAnEndedTurnEndsWorkingWhenNoListenerIsLeft(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	id := w.openPage("interrupt.html", "<p>x</p>")
-	listening := w.holdStopAsync("s8", "--agent", "claude")
+	listening := w.listenThroughATurn(id, "s8")
 	w.comment(id, "make the title shorter", nil)
+	w.endTurn("s8")
 	receive(t, listening)
-	state := func() string {
-		var view struct{ Agent struct{ State string } }
-		w.api(http.MethodGet, "/api/pages/"+id, nil, &view)
-		return view.Agent.State
-	}
-	working := state()
-	if working != "working" {
-		t.Fatalf("after the comments woke the agent, got %q", working)
-	}
+	waitForState(t, w, id, "working") // the comments woke the agent
 
-	interrupted := w.hook("interrupt", "s8", "--agent", "claude")
+	w.endTurn("s8")
 
-	if interrupted.code != 0 {
-		t.Fatalf("interrupt hook: %+v", interrupted)
-	}
-	ended := state()
-	if ended != "offline" {
-		t.Errorf("after the interrupt, got %q", ended)
-	}
+	waitForState(t, w, id, "offline")
+}
+
+func TestATypedPromptShowsWorkingUntilTheTurnEnds(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	id := w.openPage("typed.html", "<p>x</p>")
+	listening := w.listenThroughATurn(id, "s9")
+
+	w.endTurn("s9")
+
+	waitForState(t, w, id, "listening")
+	w.run("", "done", id)
+	receive(t, listening)
 }
 
 func TestAListenerReconnectsAfterARestart(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	id := w.openPage("restart.html", "<p>x</p>")
-	listening := w.holdStopAsync("s7", "--agent", "claude")
-	w.restart()
-	time.Sleep(2500 * time.Millisecond)
+	listening := w.listenThroughATurn(id, "s7")
+	w.endTurn("s7")
+	waitForState(t, w, id, "listening")
 
-	var view struct{ Agent struct{ State string } }
-	w.api(http.MethodGet, "/api/pages/"+id, nil, &view)
-	if view.Agent.State != "listening" {
-		t.Fatalf("after a restart the open session should be back by itself, got %q", view.Agent.State)
-	}
+	w.restart()
+
+	waitForState(t, w, id, "listening") // the open session is back by itself
 	w.comment(id, "after the restart", nil)
 	woke := receive(t, listening)
 	if woke.code != wakeExitCode || !strings.Contains(woke.errOut, "after the restart") {
@@ -352,7 +363,7 @@ func TestHooksStayOutOfTheWayWhenFusenIsDown(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.shutdown()
-	for _, event := range []string{"stop --agent claude", "stop --agent codex", "stop", "prompt"} {
+	for _, event := range []string{"listen --agent claude", "listen --agent codex", "listen --agent opencode", "turn-ended --agent claude", "turn-ended", "pending-comments"} {
 		got := w.hook(strings.Fields(event)[0], "s1", strings.Fields(event)[1:]...)
 		if got.code != 0 || got.out != "" || got.errOut != "" {
 			t.Errorf("%s with fusen down: %+v", event, got)
@@ -514,7 +525,7 @@ func TestInstallIsIdempotent(t *testing.T) {
 		t.Fatalf("second install changed something: %s", second.out)
 	}
 	settings, err := os.ReadFile(filepath.Join(w.home, ".claude", "settings.json"))
-	if err != nil || !strings.Contains(string(settings), `/usr/local/bin/fusen hook stop --agent claude`) {
+	if err != nil || !strings.Contains(string(settings), `/usr/local/bin/fusen hook turn-ended --agent claude`) {
 		t.Fatalf("settings: %s %v", settings, err)
 	}
 }

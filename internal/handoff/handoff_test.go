@@ -97,7 +97,7 @@ func TestWaitDeliversSentCommentsOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	page := f.page(t)
-	q := Query{Session: "s1", Cwd: f.dir, Agent: "claude", Mode: presence.ModeWake}
+	q := Query{Session: "s1", Cwd: f.dir, Agent: "claude"}
 
 	pending := f.waitAsync(q, time.Minute)
 	eventually(t, func() bool { return f.presence.Of("s1").State == presence.Listening })
@@ -125,7 +125,7 @@ func TestANewerListenerSupersedesTheOlder(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	page := f.page(t)
-	q := Query{Session: "s1", Cwd: f.dir, Mode: presence.ModeWake}
+	q := Query{Session: "s1", Cwd: f.dir}
 
 	older := f.waitAsync(q, time.Minute)
 	eventually(t, func() bool { return f.presence.Of("s1").State == presence.Listening })
@@ -144,33 +144,11 @@ func TestANewerListenerSupersedesTheOlder(t *testing.T) {
 	}
 }
 
-func TestAHoldingListenerGetsAsksAtOnceAndGoesIdleWhenDone(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	page := f.page(t)
-	q := Query{Session: "s1", Cwd: f.dir, Mode: presence.ModeHold}
-	holding := f.waitAsync(q, time.Minute)
-	eventually(t, func() bool { return f.presence.Of("s1").State == presence.Listening })
-	f.send(t, page.ID, store.NewComment{Body: "last-minute typo"})
-	got := receive(t, holding)
-	if got.result.Status != StatusComments || !strings.Contains(got.result.Text, "last-minute typo") {
-		t.Fatalf("got %+v", got)
-	}
-	_, err := f.store.SetPageStatus(page.ID, store.PageDone)
-	if err != nil {
-		t.Fatal(err)
-	}
-	idle := receive(t, f.waitAsync(q, time.Minute))
-	if idle.result.Status != StatusIdle {
-		t.Fatalf("next wait got %+v", idle)
-	}
-}
-
 func TestTimeoutAndGoneAreReported(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.page(t)
-	q := Query{Session: "s1", Cwd: f.dir, Mode: presence.ModeWake}
+	q := Query{Session: "s1", Cwd: f.dir}
 	got := receive(t, f.waitAsync(q, 20*time.Millisecond))
 	if got.result.Status != StatusTimeout {
 		t.Fatalf("got %+v", got)
@@ -219,7 +197,7 @@ func TestCommentsTakenForAnAgentThatLeftAreGivenBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := New(st, presence.New(func(string) {}), func(id string) string { return id })
-	q := Query{Session: "s1", Cwd: dir, Mode: presence.ModeWake}
+	q := Query{Session: "s1", Cwd: dir}
 
 	armed = true
 	_, err = h.Wait(ctx, q, time.Minute)

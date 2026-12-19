@@ -87,9 +87,6 @@ From left to right:
 
 {{< shot name="menu" alt="The more menu above the toolbar: Dark page, Hide toolbar, and a link to the fusen website" narrow="true" >}}
 
-The **⋯** menu also shows **Finish review** for agents that wait for you, like
-[Codex when it holds its turn](../codex/#holding-the-turn).
-
 ## The comments list
 
 {{< shot name="comments" alt="The Comments list: Open, Resolved and All tabs, with the thread that has news first" narrow="true" >}}

@@ -311,7 +311,6 @@ const MENU_ROWS = {
     label: menu.isDark ? 'Light page' : 'Dark page',
     run: menu.onTheme,
   }),
-  finish: (menu) => ({ icon: Icon.flag, label: 'Finish review', run: menu.onFinish }),
   reopenReview: (menu) => ({ icon: Icon.undo, label: 'Reopen review', run: menu.onReopen }),
   fold: (menu) => ({ icon: Icon.down, label: 'Hide toolbar', run: menu.onFold }),
   website: () => ({

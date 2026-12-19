@@ -62,11 +62,11 @@ func TestServeUpdatesTheAgentsFusenIsIn(t *testing.T) {
 	c := newRefreshCase(t)
 	c.refresh("/nowhere" + string(filepath.ListSeparator) + filepath.Dir(c.binary))
 	settings := c.read(t)
-	if !strings.Contains(settings, `"asyncRewake": true`) || !strings.Contains(settings, c.binary+" hook prompt") {
+	if !strings.Contains(settings, `"asyncRewake": true`) || !strings.Contains(settings, c.binary+" hook pending-comments") {
 		t.Errorf("the old hooks were not brought up to date:\n%s", settings)
 	}
-	if strings.Contains(settings, "hook listen") || strings.Count(settings, "hook stop --agent claude") != 2 {
-		t.Errorf("the old listen hook is still there, or Stop and StopFailure aren't one hook each:\n%s", settings)
+	if strings.Count(settings, "hook listen --agent claude") != 1 || strings.Count(settings, "hook turn-ended --agent claude") != 3 {
+		t.Errorf("the old listen hook is still on Stop, or Stop, StopFailure and Interrupt aren't one hook each, or the prompt has no listener:\n%s", settings)
 	}
 	_, err := os.Stat(filepath.Join(c.home, ".claude", "skills", "fusen", "SKILL.md"))
 	if err != nil {

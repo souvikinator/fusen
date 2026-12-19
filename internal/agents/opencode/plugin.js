@@ -6,13 +6,7 @@ import { createInterface } from 'node:readline';
 const FUSEN = '__FUSEN_EXECUTABLE__';
 const AGENT = '__FUSEN_AGENT__';
 
-async function passOn(stdout, stdin, deliver) {
-  const lines = createInterface({ input: stdout })[Symbol.asyncIterator]();
-  const first = await lines.next();
-  if (first.done) {
-    return null;
-  }
-  const text = JSON.parse(first.value).text;
+async function answer(stdin, text, deliver) {
   let reply = 'failed\n';
   try {
     await deliver(text);
@@ -20,11 +14,24 @@ async function passOn(stdout, stdin, deliver) {
   } finally {
     stdin.end(reply);
   }
-  return text;
 }
 
-async function hearOnce(session, cwd, signal, deliver) {
-  const child = spawn(FUSEN, ['hook', 'stop', '--agent', AGENT, '--session', session], { cwd, signal });
+// The listener prints {"listening":true} once it has marked the turn started, then {"text":…} when
+// comments arrive.
+async function readLines(stdout, stdin, deliver, onListening) {
+  const lines = createInterface({ input: stdout });
+  for await (const line of lines) {
+    const message = JSON.parse(line);
+    if (message.listening) {
+      onListening();
+    } else {
+      await answer(stdin, message.text, deliver);
+    }
+  }
+}
+
+async function hear({ session, cwd, signal }, deliver, onListening) {
+  const child = spawn(FUSEN, ['hook', 'listen', '--agent', AGENT, '--session', session], { cwd, signal });
   child.stdin.on('error', () => {
     // the hook already ended: its exit code says how it went
   });
@@ -33,21 +40,40 @@ async function hearOnce(session, cwd, signal, deliver) {
   child.stderr.on('data', (chunk) => {
     said += chunk;
   });
-  const [[code], heard] = await Promise.all([once(child, 'close'), passOn(child.stdout, child.stdin, deliver)]);
+  const [[code]] = await Promise.all([
+    once(child, 'close'),
+    readLines(child.stdout, child.stdin, deliver, onListening),
+  ]);
   if (code !== 0) {
     throw new Error(`fusen refused to listen: ${said.trim().replace(/^fusen: /u, '')}`);
   }
-  return heard;
+}
+
+// Tells fusen the turn ended, so the page stops showing the agent working, and comments can go out.
+async function tellTurnEnded(session, cwd) {
+  const child = spawn(FUSEN, ['hook', 'turn-ended', '--agent', AGENT, '--session', session], { cwd, stdio: 'ignore' });
+  const [code] = await once(child, 'close');
+  if (code !== 0) {
+    throw new Error(`fusen hook turn-ended failed with exit code ${code}`);
+  }
+}
+
+async function after(earlier, tell) {
+  await earlier;
+  await tell();
 }
 
 const sessionIdOf = (event) => event.properties?.sessionID ?? event.properties?.info?.id;
 const isBusyEvent = (event) => event.type === 'session.status' && event.properties?.status?.type === 'busy';
 
-class Listeners {
+class Sessions {
   #client;
   #directory;
-  #listening = new Map();
+  // Per session: the abort controller of its listeners, the turn the agent is in, and the last
+  // thing told to fusen, so fusen hears each turn's start and end in the order they happened.
+  #aborts = new Map();
   #turns = new Map();
+  #told = new Map();
 
   constructor(client, directory) {
     this.#client = client;
@@ -78,36 +104,54 @@ class Listeners {
     await this.#prompt(sessionID, text);
   }
 
-  async #listenUntilDone(sessionID, signal) {
-    const deliver = (text) => this.#deliver(sessionID, text, signal);
-    for (;;) {
-      await this.#untilIdle(sessionID);
-      if ((await hearOnce(sessionID, this.#directory, signal, deliver)) === null) {
-        return;
-      }
+  #signalOf(sessionID) {
+    if (!this.#aborts.has(sessionID)) {
+      this.#aborts.set(sessionID, new AbortController());
     }
+    return this.#aborts.get(sessionID).signal;
   }
 
-  async #listen(sessionID) {
-    if (this.#listening.has(sessionID)) {
-      return;
-    }
-    const controller = new AbortController();
-    this.#listening.set(sessionID, controller);
+  // Runs tell once everything earlier in the session has reached fusen: a turn's end must not
+  // overtake its start, nor the start of the next turn. tell never rejects.
+  #inOrder(sessionID, tell) {
+    this.#told.set(sessionID, after(this.#told.get(sessionID), tell));
+  }
+
+  // One listener per turn. A newer turn never kills it: the server replaces it, or it is finishing
+  // a hand-over, which killing would deliver twice. Settles once the listener said it is listening,
+  // which is when fusen knows the turn started, or closed.
+  #startListening(sessionID) {
+    return new Promise((resolve) => {
+      void this.#hear(sessionID, resolve);
+    });
+  }
+
+  async #hear(sessionID, onListening) {
+    const signal = this.#signalOf(sessionID);
     try {
-      await this.#listenUntilDone(sessionID, controller.signal);
+      const where = { session: sessionID, cwd: this.#directory, signal };
+      await hear(where, (text) => this.#deliver(sessionID, text, signal), onListening);
     } catch (error) {
-      if (!controller.signal.aborted) {
+      if (!signal.aborted) {
         await this.#report(error);
       }
     } finally {
-      if (this.#listening.get(sessionID) === controller) {
-        this.#listening.delete(sessionID);
-      }
+      onListening();
     }
   }
 
-  #endTurn(sessionID) {
+  async #endTurn(sessionID) {
+    try {
+      await tellTurnEnded(sessionID, this.#directory);
+    } catch (error) {
+      await this.#report(error);
+    }
+  }
+
+  #forget(sessionID) {
+    this.#aborts.get(sessionID)?.abort();
+    this.#aborts.delete(sessionID);
+    this.#told.delete(sessionID);
     this.#turns.get(sessionID)?.resolve();
     this.#turns.delete(sessionID);
   }
@@ -118,19 +162,19 @@ class Listeners {
       return;
     }
     if (event.type === 'session.idle') {
-      this.#endTurn(sessionID);
-      void this.#listen(sessionID);
+      this.#turns.get(sessionID)?.resolve();
+      this.#turns.delete(sessionID);
+      this.#inOrder(sessionID, () => this.#endTurn(sessionID));
     } else if (isBusyEvent(event) && !this.#turns.has(sessionID)) {
       this.#turns.set(sessionID, Promise.withResolvers());
+      this.#inOrder(sessionID, () => this.#startListening(sessionID));
     } else if (event.type === 'session.deleted') {
-      this.#listening.get(sessionID)?.abort();
-      this.#listening.delete(sessionID);
-      this.#endTurn(sessionID);
+      this.#forget(sessionID);
     }
   }
 }
 
 export const FusenPlugin = ({ client, directory }) => {
-  const listeners = new Listeners(client, directory);
-  return Promise.resolve({ event: ({ event }) => listeners.onEvent(event) });
+  const sessions = new Sessions(client, directory);
+  return Promise.resolve({ event: ({ event }) => sessions.onEvent(event) });
 };

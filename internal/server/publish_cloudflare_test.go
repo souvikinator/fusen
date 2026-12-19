@@ -551,7 +551,7 @@ func TestThePhoneHearsHowTheAgentIsOnTheLaptop(t *testing.T) {
 	if before.State != presence.Offline {
 		t.Errorf("with no agent session, the Worker heard %+v", before)
 	}
-	h.server.presence.Attach("s1", presence.ModeWake, "claude")
+	h.server.presence.Attach("s1", "claude")
 	after := told()
 	if after != (cloudflare.Agent{State: presence.Listening, Label: "Claude Code"}) {
 		t.Errorf("once the session listens, the Worker heard %+v", after)

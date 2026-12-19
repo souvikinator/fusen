@@ -35,10 +35,13 @@ func TestShellQuoteSurvivesTheShell(t *testing.T) {
 func TestAQuotedHookIsStillRecognisedAsFusens(t *testing.T) {
 	t.Parallel()
 	commands := []string{
-		hookCommand("/Users/a b/fusen", "stop", "claude"),
+		hookCommand("/Users/a b/fusen", "turn-ended", "claude"),
 		`"/Users/a b/fusen" hook stop --agent claude`,
-		hookCommand("/usr/local/bin/fusen", "prompt", ""),
-		hookCommand("/usr/local/bin/fusen", "interrupt", ""),
+		hookCommand("/usr/local/bin/fusen", "pending-comments", "codex"),
+		hookCommand("/usr/local/bin/fusen", "listen", "claude"),
+		"/usr/local/bin/fusen hook prompt",
+		"/usr/local/bin/fusen hook interrupt",
+		"/usr/local/bin/fusen hook ended",
 	}
 	for _, command := range commands {
 		if !fusenHook.MatchString(command) {

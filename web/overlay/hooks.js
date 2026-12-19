@@ -295,10 +295,6 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
         dispatch({ type: 'closePopovers' });
         flash('Thread deleted');
       }),
-      finish: action(async () => {
-        await request('POST', `${PAGE_API}/done`);
-        flash('Review finished. The agent can wrap up.');
-      }),
       reopenReview: action(async () => {
         await request('POST', `${PAGE_API}/reopen`);
         flash('Review open again');

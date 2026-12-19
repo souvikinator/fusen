@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
-	"slices"
 
 	"github.com/souvikinator/fusen/internal/safefile"
 	"github.com/souvikinator/fusen/web"
@@ -20,7 +19,6 @@ const DefaultGistViewer = "https://gistpreview.github.io/"
 type Settings struct {
 	GistViewer string            `json:"gistViewer,omitempty"`
 	Limits     Limits            `json:"limits,omitzero"`
-	Hold       []string          `json:"hold,omitempty"`
 	Clients    map[string]string `json:"clients,omitempty"`
 }
 
@@ -64,18 +62,6 @@ func (s Settings) PageLimits() Limits {
 		CommentsPerGuest:          cmp.Or(s.Limits.CommentsPerGuest, defaultLimits.CommentsPerGuest),
 		TabsPerGuest:              cmp.Or(s.Limits.TabsPerGuest, defaultLimits.TabsPerGuest),
 	}
-}
-
-// Holds reports whether the agent's turns should hold for comments rather than be woken.
-func (s Settings) Holds(agent string) bool { return slices.Contains(s.Hold, agent) }
-
-// WithHold returns the settings with the agent's turns holding for comments, or not.
-func (s Settings) WithHold(agent string, hold bool) Settings {
-	s.Hold = slices.DeleteFunc(slices.Clone(s.Hold), func(name string) bool { return name == agent })
-	if hold {
-		s.Hold = append(s.Hold, agent)
-	}
-	return s
 }
 
 // Viewer is the gist viewer to link to.

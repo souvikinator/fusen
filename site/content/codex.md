@@ -3,7 +3,7 @@ title: Codex
 group: Agents
 weight: 30
 lead: "fusen starts a new turn in your idle Codex session with your comments."
-description: "Use fusen with OpenAI Codex: your comments start a new turn in the idle Codex session through the app-server daemon, or hold the turn open."
+description: "Use fusen with OpenAI Codex: your comments start a new turn in the idle Codex session through the app-server daemon. A session without the daemon gets them with your next prompt."
 ---
 
 {{< clip video="agent-codex" alt="Left, the pricing page in the browser: you comment on the $30 price, “Add a line under this price: Includes SSO”, and pick Ask agent. Right, Codex in the terminal, idle: the comment arrives as a new message, Codex edits the file and runs fusen reply. The page reloads with the new line and the answer shows in the thread." caption="You comment in the browser; fusen starts a turn in the idle Codex session, which edits the file and answers. Real recording." >}}
@@ -31,25 +31,9 @@ turn with it, as if you had typed it. While it waits, the session is idle: no sp
 tokens used.
 
 Codex normally starts the daemon by itself with your first session. But a session started with
-`-c`, `--enable`, `--disable` or `--search` runs without the daemon. To keep those settings and
-the daemon, put them in `~/.codex/config.toml` instead.
-
-## Holding the turn
-
-If a session doesn't run on the daemon, fusen does the next best thing: it keeps the turn open
-until your comments arrive. Codex shows "Working", but the model is idle and uses no tokens.
-
-- Press **Esc** to type to Codex yourself.
-- Click **Finish review** on the page to let the turn end.
-
-{{< clip image="codex-hold" alt="Codex after replying: Working, with the note: Waiting for your fusen comments, model idle, no tokens used, Esc to chat, Finish in fusen to end." caption="Holding: the turn waits for your comments." >}}
-
-You can also choose this on purpose:
-
-```bash
-fusen install codex --wake hold     # hold each turn open
-fusen install codex --wake daemon   # back to the default
-```
+`-c`, `--enable`, `--disable` or `--search`, or with `codex exec`, runs without the daemon. fusen
+can't start a turn in it. Your comments wait, and fusen attaches them to the next prompt you type.
+To keep those settings and the daemon, put them in `~/.codex/config.toml` instead.
 
 ## Good to know
 
@@ -62,5 +46,4 @@ fusen install codex --wake daemon   # back to the default
 - The daemon runs its own copy of Codex and keeps it up to date. If it's ever older than your
   `codex`, Codex warns you; update it with `/daemon` in Codex.
 
-`fusen doctor` tells you which of the two ways Codex is using, whether the daemon is running, and
-whether it is older than your Codex.
+`fusen doctor` tells you whether the daemon is running, and whether it is older than your Codex.

@@ -3,6 +3,7 @@ package agents
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -76,5 +77,42 @@ func TestCodexSeesClosedSessionsAndAMissingDaemon(t *testing.T) {
 	waker.home = t.TempDir()
 	if waker.Reaches(ctx, thread) == nil {
 		t.Error("without a daemon nothing is reachable")
+	}
+}
+
+func TestCodexWatchSeesEachChangeUntilTheSessionCloses(t *testing.T) {
+	t.Parallel()
+	waker, daemon := codexWakerFor(t)
+	daemon.Set(thread, codexapp.Active)
+	resumed := []string{codexapp.NotLoaded, codexapp.Idle} // a Codex window resuming the session
+	next := [][]string{{codexapp.Idle}, {"systemError"}, {codexapp.Active}, resumed, {codexapp.NotLoaded}}
+	var seen []SessionState
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err := waker.Watch(ctx, thread, func(state SessionState) bool {
+		seen = append(seen, state)
+		if len(next) > 0 {
+			go func(states []string) {
+				for _, state := range states {
+					daemon.Set(thread, state)
+				}
+			}(next[0])
+			next = next[1:]
+		}
+		return true
+	})
+	want := []SessionState{SessionRunning, SessionIdle, SessionIdle, SessionRunning, SessionIdle, SessionClosed}
+	if err != nil || !slices.Equal(seen, want) {
+		t.Fatalf("watch: %v, saw %v, want %v", err, seen, want)
+	}
+}
+
+func TestCodexWakesASessionWhoseLastTurnFailed(t *testing.T) {
+	t.Parallel()
+	waker, daemon := codexWakerFor(t)
+	daemon.Set(thread, "systemError")
+	err := waker.Wake(context.Background(), thread, "hello")
+	if err != nil || len(daemon.Turns()) != 1 {
+		t.Fatalf("a failed turn leaves the session open for the next one: %v, %+v", err, daemon.Turns())
 	}
 }
