@@ -35,7 +35,6 @@ func (s *Store) OpenPage(req OpenRequest) (Page, error) {
 			}
 			d.Pages[page.ID] = page
 		}
-		page.Status = PageReview
 		page.UpdatedAt = d.now()
 		page.Cwd = cmp.Or(req.Cwd, page.Cwd)
 		page.Session = Optional(cmp.Or(req.Session, string(page.Session)))
@@ -117,22 +116,6 @@ func (d *state) sortedPages() []Page {
 		return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt.Time), strings.Compare(a.ID, b.ID))
 	})
 	return pages
-}
-
-// SetPageStatus ends or re-opens a review.
-func (s *Store) SetPageStatus(id string, status PageStatus) (Page, error) {
-	var updated Page
-	err := s.write(func(d *state) ([]string, error) {
-		page := d.Pages[id]
-		if page == nil {
-			return nil, ErrNoPage
-		}
-		page.Status = status
-		page.UpdatedAt = d.now()
-		updated = *page
-		return []string{id}, nil
-	})
-	return updated, err
 }
 
 // PagesOfSession returns the pages a session owns, most recently updated first.

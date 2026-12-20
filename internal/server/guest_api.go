@@ -259,7 +259,7 @@ func (s *Server) guestView(r *http.Request) (any, error) {
 	}
 	viewer := s.guestID(r)
 	return map[string]any{
-		pageKey:    map[string]any{"id": page.ID, "title": page.Title, "status": store.PageReview},
+		pageKey:    map[string]any{"id": page.ID, "title": page.Title},
 		"threads":  s.guestThreads(page.ID, viewer),
 		"people":   s.peopleSeen(page.ID, people.KeyOf(viewer)),
 		"agent":    agentView{State: presence.Offline},

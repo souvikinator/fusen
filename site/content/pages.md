@@ -33,4 +33,4 @@ Click the bin on a page's row, or press <kbd>⌘</kbd> <kbd>⌫</kbd> (<kbd>Ctrl
 - Your file is not touched.
 - If the page is on Cloudflare or a gist, turn that off in **Share** first.
 
-In a terminal, `fusen list` prints your pages and their open threads.
+In a terminal, `fusen list` prints your pages and their open threads. Inside an agent session it shows only that session's pages; `fusen list --all` shows every page.

@@ -29,7 +29,7 @@ const shots = path.join(here, 'shots');
 fs.mkdirSync(shots);
 const PORT = Number(process.env.E2E_PORT ?? 4787);
 const BIN = path.resolve(process.argv[2] ?? 'dist/fusen');
-const fusen = throwawayFusen({ bin: BIN, port: PORT, folder: here });
+const fusen = throwawayFusen({ bin: BIN, port: PORT, folder: here, session: 'e2e-cloud' });
 const { check, report } = checks();
 
 const page = (version, end) =>

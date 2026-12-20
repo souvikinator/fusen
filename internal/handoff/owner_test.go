@@ -201,7 +201,7 @@ func TestAListenerDuringATurnIsNotAnsweredAtAllAndGoesIdleWhenTheTurnEnds(t *tes
 	f := newFixture(t)
 	f.presence.TurnStarted("s1", "claude", 0)
 	waiting := f.waitAsync(Query{Session: "s1"}, time.Minute)
-	notYet(t, f, waiting, "nothing is under review, but the agent may still open a page")
+	notYet(t, f, waiting, "the session owns no pages, but the agent may still open one")
 
 	f.presence.TurnEnded("s1", 0)
 	got := receive(t, waiting)

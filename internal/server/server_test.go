@@ -411,7 +411,7 @@ func TestOverviewSaysWhatThePagesListNeeds(t *testing.T) {
 	busy := h.open("busy.html", "<p>2</p>")
 	var mine, answer struct{ Comment store.Comment }
 	h.do("POST", "/api/pages/"+busy+"/comments", map[string]any{"body": "look"}, &mine)
-	h.do("POST", "/api/comments/"+mine.Comment.ID+"/reply", map[string]string{"body": "done"}, &answer)
+	h.do("POST", "/api/comments/"+mine.Comment.ID+"/reply?session=s1", map[string]string{"body": "done"}, &answer)
 
 	var overview struct {
 		Pages []summary `json:"pages"`
@@ -532,7 +532,7 @@ func TestUnknownIDsAreMisses(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	var answer map[string]string
-	status := h.do("POST", "/api/comments/constructor/reply", map[string]string{"body": "hi"}, &answer)
+	status := h.do("POST", "/api/comments/constructor/reply?session=s1", map[string]string{"body": "hi"}, &answer)
 	if status != http.StatusNotFound || !strings.Contains(answer["error"], "No such comment") {
 		t.Errorf("reply to unknown: %d %v", status, answer)
 	}
@@ -669,7 +669,7 @@ func TestPrivateQuestionsStayWithTheOwnerUntilMadePublic(t *testing.T) {
 		t.Errorf("a private question: %+v", ask.Comment)
 	}
 	var answer struct{ Comment store.Comment }
-	h.do("POST", "/api/comments/"+ask.Comment.ID+"/reply", map[string]string{"body": "here"}, &answer)
+	h.do("POST", "/api/comments/"+ask.Comment.ID+"/reply?session=s1", map[string]string{"body": "here"}, &answer)
 	if !answer.Comment.Private || answer.Comment.AskID != ask.Comment.ID {
 		t.Errorf("the agent's answer: %+v", answer.Comment)
 	}
@@ -704,6 +704,53 @@ func TestPrivateQuestionsStayWithTheOwnerUntilMadePublic(t *testing.T) {
 	}
 }
 
+func TestOnlyTheSessionThatOpenedAPageRepliesOnIt(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	id := h.open("plan.html", "<p>x</p>")
+	var ask struct{ Comment store.Comment }
+	h.do("POST", "/api/pages/"+id+"/comments", map[string]any{"body": "question", "ask": true}, &ask)
+	reply := "/api/comments/" + ask.Comment.ID + "/reply"
+	replies := func() int {
+		var view struct{ Threads []store.Thread }
+		h.do("GET", "/api/pages/"+id, nil, &view)
+		return len(view.Threads[0].Replies)
+	}
+
+	var refused struct{ Error string }
+	status := h.do("POST", reply+"?session=s2", map[string]string{"body": "mine"}, &refused)
+	if status != http.StatusForbidden || refused.Error != errReplyFromOtherSession.Error() || replies() != 0 {
+		t.Errorf("another session: %d %q, %d replies", status, refused.Error, replies())
+	}
+	refused.Error = ""
+	status = h.do("POST", reply, map[string]string{"body": "mine"}, &refused)
+	if status != http.StatusBadRequest || refused.Error != errReplyWithoutSession.Error() || replies() != 0 {
+		t.Errorf("no session: %d %q, %d replies", status, refused.Error, replies())
+	}
+	status = h.do("POST", reply+"?session=s1", map[string]string{"body": "mine"}, nil)
+	if status != http.StatusOK || replies() != 1 {
+		t.Errorf("the owning session: %d, %d replies", status, replies())
+	}
+}
+
+func TestNoSessionRepliesOnAPageThatHasNone(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	var opened struct {
+		Page struct{ ID string } `json:"page"`
+	}
+	file := h.write("loose.html", "<p>x</p>")
+	h.do("POST", "/api/pages", map[string]string{"file": file, "cwd": h.project}, &opened)
+	var ask struct{ Comment store.Comment }
+	h.do("POST", "/api/pages/"+opened.Page.ID+"/comments", map[string]any{"body": "question", "ask": true}, &ask)
+
+	var refused struct{ Error string }
+	status := h.do("POST", "/api/comments/"+ask.Comment.ID+"/reply?session=s1", map[string]string{"body": "mine"}, &refused)
+	if status != http.StatusForbidden || refused.Error != errReplyFromOtherSession.Error() {
+		t.Errorf("a page nobody owns: %d %q", status, refused.Error)
+	}
+}
+
 func TestTheAgentRepliesToADeletedCommentAndLearnsItIsGone(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -715,7 +762,7 @@ func TestTheAgentRepliesToADeletedCommentAndLearnsItIsGone(t *testing.T) {
 		t.Fatalf("deleting a question the agent has: %d", status)
 	}
 	var refused struct{ Error string }
-	status = h.do("POST", "/api/comments/"+ask.Comment.ID+"/reply", map[string]string{"body": "late"}, &refused)
+	status = h.do("POST", "/api/comments/"+ask.Comment.ID+"/reply?session=s1", map[string]string{"body": "late"}, &refused)
 	want := "No such comment. It may have been deleted on the page, so there's nothing to reply to."
 	if status != http.StatusNotFound || refused.Error != want {
 		t.Errorf("reply to a deleted comment: %d %q", status, refused.Error)

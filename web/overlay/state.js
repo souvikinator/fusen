@@ -390,7 +390,7 @@ const BAR_TOOLS = {
 
 export const barTools = (viewer, isFolded) => (isFolded ? [] : BAR_TOOLS[viewer]);
 
-export function menuRows(viewer, { isDone, canUpdate = false, hasSite = false }) {
+export function menuRows(viewer, { canUpdate = false, hasSite = false }) {
   const rows = [];
   if (viewer === 'owner' && canUpdate) {
     rows.push('update');
@@ -398,11 +398,7 @@ export function menuRows(viewer, { isDone, canUpdate = false, hasSite = false })
   if (viewer === 'guest') {
     rows.push('name');
   }
-  rows.push('theme');
-  if (viewer === 'owner' && isDone) {
-    rows.push('reopenReview');
-  }
-  rows.push('fold');
+  rows.push('theme', 'fold');
   if (hasSite) {
     rows.push('website');
   }

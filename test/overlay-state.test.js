@@ -412,20 +412,19 @@ test('the bar and the menu per viewer', () => {
   assert.deepEqual(barTools('owner', false), ['share', 'more']);
   assert.deepEqual(barTools('guest', false), ['more']);
   assert.deepEqual(barTools('owner', true), []);
-  assert.deepEqual(menuRows('owner', { isDone: false }), ['theme', 'fold']);
-  assert.deepEqual(menuRows('owner', { isDone: true }), ['theme', 'reopenReview', 'fold']);
-  assert.deepEqual(menuRows('guest', { isDone: true }), ['name', 'theme', 'fold']);
-  assert.deepEqual(menuRows('phone', { isDone: false }), ['theme', 'fold']);
+  assert.deepEqual(menuRows('owner', {}), ['theme', 'fold']);
+  assert.deepEqual(menuRows('guest', {}), ['name', 'theme', 'fold']);
+  assert.deepEqual(menuRows('phone', {}), ['theme', 'fold']);
 });
 
 test('a build that names its website links to it last in the menu, under Hide toolbar', () => {
-  const site = { isDone: false, hasSite: true };
+  const site = { hasSite: true };
   assert.deepEqual(menuRows('owner', site), ['theme', 'fold', 'website']);
   assert.deepEqual(menuRows('guest', site), ['name', 'theme', 'fold', 'website']);
 });
 
 test('an update on offer puts its row on top of the owner menu only', () => {
-  const asked = { isDone: false, canUpdate: true };
+  const asked = { canUpdate: true };
   assert.deepEqual(menuRows('owner', asked), ['update', 'theme', 'fold']);
   assert.deepEqual(menuRows('guest', asked), ['name', 'theme', 'fold']);
   assert.deepEqual(menuRows('phone', asked), ['theme', 'fold']);

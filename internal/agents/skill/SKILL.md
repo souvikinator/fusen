@@ -37,8 +37,9 @@ or share pages** yourself: the user does that from the page's Share button.
 
 ## Other commands
 
-- `fusen list` — pages and open threads.
-- `fusen done <page-id>` — close a review yourself, only if the user asks.
+- `fusen list` — your session's pages and their open threads. `fusen list --all` shows every page.
+
+Only the session that last opened a page can reply on it.
 
 Keep the HTML self-contained or reference assets relative to the file; fusen serves the file's
 own directory.

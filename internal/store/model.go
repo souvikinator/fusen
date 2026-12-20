@@ -8,15 +8,6 @@ import (
 	"time"
 )
 
-// PageStatus says whether a page is still being reviewed.
-type PageStatus string
-
-// Page statuses.
-const (
-	PageReview PageStatus = "review"
-	PageDone   PageStatus = "done"
-)
-
 // CommentStatus is where a comment stands.
 type CommentStatus string
 
@@ -100,16 +91,15 @@ func (o *Optional) UnmarshalJSON(data []byte) error {
 
 // Page is one HTML file under review.
 type Page struct {
-	ID         string     `json:"id"`
-	File       string     `json:"file"`
-	Cwd        string     `json:"cwd"`
-	Session    Optional   `json:"session"`
-	Agent      Optional   `json:"agent"`
-	Title      string     `json:"title"`
-	Status     PageStatus `json:"status"`
-	CreatedAt  Time       `json:"createdAt"`
-	UpdatedAt  Time       `json:"updatedAt"`
-	ContentKey string     `json:"contentKey,omitempty"`
+	ID         string   `json:"id"`
+	File       string   `json:"file"`
+	Cwd        string   `json:"cwd"`
+	Session    Optional `json:"session"`
+	Agent      Optional `json:"agent"`
+	Title      string   `json:"title"`
+	CreatedAt  Time     `json:"createdAt"`
+	UpdatedAt  Time     `json:"updatedAt"`
+	ContentKey string   `json:"contentKey,omitempty"`
 }
 
 // Anchor is where on the page a comment points, in the overlay's shape.

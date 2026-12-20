@@ -55,6 +55,24 @@ func mustComment(t *testing.T, s *Store, pageID string, input NewComment) Commen
 	return comment
 }
 
+func TestAStateFileWithAPageStatusStillLoads(t *testing.T) {
+	t.Parallel()
+	file := filepath.Join(t.TempDir(), "state.json")
+	old := `{"pages": {"p_1": {"id": "p_1", "file": "/x/r.html", "title": "R", "status": "done"}}, "comments": {}}`
+	err := os.WriteFile(file, []byte(old), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(file, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, ok := s.Page("p_1")
+	if !ok || page.Title != "R" {
+		t.Fatalf("page = %+v", page)
+	}
+}
+
 func TestLoadsTheJavaScriptStateFile(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join(t.TempDir(), "state.json")
@@ -246,15 +264,11 @@ func TestReopeningAFileKeepsItsPageAndThreads(t *testing.T) {
 	file := filepath.Join(dir, "a.html")
 	first := mustOpenPage(t, s, file)
 	mustComment(t, s, first.ID, NewComment{Body: "keep me"})
-	_, err := s.SetPageStatus(first.ID, PageDone)
-	if err != nil {
-		t.Fatal(err)
-	}
 	second, err := s.OpenPage(OpenRequest{File: file, Title: "New title"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.ID != first.ID || second.Status != PageReview || second.Title != "New title" {
+	if second.ID != first.ID || second.Title != "New title" {
 		t.Fatalf("reopened = %+v", second)
 	}
 	if len(s.Threads(first.ID)) != 1 {

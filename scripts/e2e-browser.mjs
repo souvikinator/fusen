@@ -31,7 +31,19 @@ if (!SITE) {
 }
 const shots = path.join(here, 'shots');
 const PORT = Number(process.env.E2E_PORT ?? 4797);
-const { env, home, project, run: fusen, stop: stopFusen, api } = throwawayFusen({ bin: BIN, port: PORT, folder: here });
+const {
+  env,
+  home,
+  project,
+  run: fusen,
+  stop: stopFusen,
+  api,
+} = throwawayFusen({
+  bin: BIN,
+  port: PORT,
+  folder: here,
+  session: 'e2e',
+});
 const { check, report } = checks();
 fs.mkdirSync(shots, { recursive: true });
 fs.writeFileSync(path.join(project, '.env'), 'API_KEY=not-a-real-key');

@@ -624,7 +624,7 @@ export class Pages extends DurableObject {
     const isLaptopOn = this.openSockets(OWNER).length > 0;
     return {
       role: isOwner ? 'owner' : 'guest',
-      page: { id: page.id, title: page.title, status: 'review' },
+      page: { id: page.id, title: page.title },
       threads: forViewer(this.threads(page), viewer, isOwner),
       people: seenBy(key, this.peopleOnLaptop(page.id), this.peopleHere(page.id)),
       agent: isOwner ? agentOnPhone(isLaptopOn, this.agentOnLaptop(page.id)) : { state: 'offline' },

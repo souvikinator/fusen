@@ -16,14 +16,17 @@ Your agent runs these. You rarely type them yourself.
 | Command                                                            | What it does                 |
 | ------------------------------------------------------------------ | ---------------------------- |
 | `fusen open <file> [--title] [--session] [--agent] [--no-browser]` | Show a page for review       |
-| `fusen reply <comment-id> <text>`                                  | Answer a thread as the agent |
-| `fusen done <page-id>`                                             | End a review, as the agent   |
+| `fusen reply [--session] <comment-id> <text>`                      | Answer a thread as the agent |
+
+Only the session that last opened a page can reply on it.
 
 ## Pages
 
-| Command      | What it does           |
-| ------------ | ---------------------- |
-| `fusen list` | Pages and open threads |
+| Command              | What it does           |
+| -------------------- | ---------------------- |
+| `fusen list [--all]` | Pages and open threads |
+
+Inside an agent session, `fusen list` shows that session's own pages. `fusen list --all` shows every page.
 
 ## Sharing
 

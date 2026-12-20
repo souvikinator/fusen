@@ -87,7 +87,7 @@ function panelPop({ app, owner, isMenuByKey }) {
   const panels = {
     list: () => html`<${CommentList} numbered=${numbered} tab=${ui.listTab} look=${look} isUnread=${isUnread}
       onTab=${(tab) => dispatch({ type: 'listTab', tab })} onGoto=${(id) => dispatch({ type: 'goto', id })} />`,
-    menu: () => html`<${MoreMenu} rows=${menuRows(viewer, { isDone: data.page?.status === 'done', canUpdate: owner?.canUpdate, hasSite: Boolean(SITE) })}
+    menu: () => html`<${MoreMenu} rows=${menuRows(viewer, { canUpdate: owner?.canUpdate, hasSite: Boolean(SITE) })}
       menu=${menuControls({ app, owner })} isByKeyboard=${isMenuByKey} onClose=${close} />`,
     update: () => owner?.updatePanel,
     updateDetails: () => owner?.detailsPanel,
@@ -196,7 +196,7 @@ function usePagesOverview({ page, threads, agent }, isListing, flash) {
 }
 
 export function OwnerControls({ app }) {
-  const { ui, dispatch, data, frame, toaster, actions } = app;
+  const { ui, dispatch, data, frame, toaster } = app;
   const isListing = ui.panel === 'pages';
   const { overview, reload } = usePagesOverview(data, isListing, toaster.flash);
   const info = overview.update;
@@ -249,7 +249,6 @@ export function OwnerControls({ app }) {
     menu: {
       latest: info?.latest,
       onUpdate: () => dispatch({ type: 'openPanel', panel: 'update' }),
-      onReopen: actions.reopenReview,
     },
   };
   return html`<${Controls} app=${app} owner=${owner} />`;

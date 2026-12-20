@@ -273,7 +273,7 @@ func TestGuestTextCannotForgeAComment(t *testing.T) {
 	}
 }
 
-func TestPullWithNothingUnderReviewIsIdle(t *testing.T) {
+func TestPullWithNoPagesIsIdle(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	got, err := f.handoff.Pull(Query{Session: "nobody"})

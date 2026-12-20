@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -26,7 +27,6 @@ var errGoRun = errors.New("this is a `go run` build; build fusen and run install
 
 var (
 	commentID = regexp.MustCompile(`^c_[0-9a-f]+$`)
-	pageID    = regexp.MustCompile(`^p_[0-9a-f]+$`)
 	shareID   = regexp.MustCompile(`^s_[0-9a-f]+$`)
 )
 
@@ -106,6 +106,7 @@ func startBrowser(ctx context.Context, target string) {
 }
 
 func replyCmd(ctx context.Context, a *app) *cobra.Command {
+	var session string
 	cmd := &cobra.Command{
 		Use:   "reply <comment-id> <text>",
 		Short: "Answer a thread (the user resolves threads on the page)",
@@ -115,15 +116,18 @@ func replyCmd(ctx context.Context, a *app) *cobra.Command {
 			}
 			return nil
 		},
-		RunE: func(_ *cobra.Command, args []string) error { return runReply(ctx, a, args[0], args[1:]) },
+		RunE: func(_ *cobra.Command, args []string) error { return runReply(ctx, a, session, args[0], args[1:]) },
 	}
+	cmd.Flags().StringVar(&session, "session", "", "agent session id")
 	cmd.Flags().SetInterspersed(false)
 	return a.configured(cmd)
 }
 
-func runReply(ctx context.Context, a *app, id string, text []string) error {
+func runReply(ctx context.Context, a *app, session, id string, text []string) error {
+	envSession, _ := agents.FromEnvironment(a.env.Getenv)
+	query := client.Query(map[string]string{"session": cmp.Or(session, envSession)})
 	body := map[string]string{"body": strings.Join(text, " ")}
-	err := a.client.Do(ctx, http.MethodPost, "/api/comments/"+id+"/reply", body, nil)
+	err := a.client.Do(ctx, http.MethodPost, "/api/comments/"+id+"/reply?"+query, body, nil)
 	if err != nil {
 		return err
 	}
@@ -131,77 +135,79 @@ func runReply(ctx context.Context, a *app, id string, text []string) error {
 	return nil
 }
 
-func doneCmd(ctx context.Context, a *app) *cobra.Command {
-	return a.configured(&cobra.Command{
-		Use:   "done <page-id>",
-		Short: "Close a review from the agent's side",
-		Args:  idArg(pageID),
-		RunE:  func(_ *cobra.Command, args []string) error { return runDone(ctx, a, args[0]) },
-	})
-}
-
-func runDone(ctx context.Context, a *app, id string) error {
-	err := a.client.Do(ctx, http.MethodPost, "/api/pages/"+id+"/done", struct{}{}, nil)
-	if err != nil {
-		return err
-	}
-	a.printf("closed review %s\n", id)
-	return nil
-}
-
 func listCmd(ctx context.Context, a *app) *cobra.Command {
-	return a.configured(&cobra.Command{
+	var all bool
+	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "Pages and their open threads",
 		Args:  exactly(0),
-		RunE:  func(_ *cobra.Command, _ []string) error { return runList(ctx, a) },
-	})
+		RunE:  func(_ *cobra.Command, _ []string) error { return runList(ctx, a, all) },
+	}
+	cmd.Flags().BoolVar(&all, "all", false, "list every page, not only this session's")
+	return a.configured(cmd)
 }
 
-func runList(ctx context.Context, a *app) error {
+func runList(ctx context.Context, a *app, all bool) error {
 	if !a.client.Alive(ctx) {
 		a.printf("fusen is not running\n")
 		return nil
 	}
 	var listed struct {
-		Pages []struct {
-			ID          string           `json:"id"`
-			Title       string           `json:"title"`
-			File        string           `json:"file"`
-			Session     string           `json:"session"`
-			Status      store.PageStatus `json:"status"`
-			URL         string           `json:"url"`
-			OpenThreads []struct {
-				ID        string              `json:"id"`
-				Status    store.CommentStatus `json:"status"`
-				Body      string              `json:"body"`
-				Withdrawn bool                `json:"withdrawn"`
-			} `json:"openThreads"`
-		} `json:"pages"`
+		Pages []listedPage `json:"pages"`
 	}
 	err := a.client.Do(ctx, http.MethodGet, "/api/overview", nil, &listed)
 	if err != nil {
 		return err
 	}
-	if len(listed.Pages) == 0 {
+	session, _ := agents.FromEnvironment(a.env.Getenv)
+	scoped := session != "" && !all
+	pages := listed.Pages
+	if scoped {
+		pages = slices.DeleteFunc(pages, func(page listedPage) bool { return page.Session != session })
+	}
+	switch {
+	case len(pages) == 0 && scoped:
+		a.printf("This session has no pages. Run `fusen list --all` to see every page.\n")
+	case len(pages) == 0:
 		a.printf("No pages yet.\n")
 	}
-	for _, page := range listed.Pages {
-		a.printf("%s  [%s]  %s  %s%s\n", page.ID, page.Status, page.Title, address.Base(a.cfg.Port), page.URL)
-		owner := ""
-		if page.Session != "" {
-			owner = "  session " + page.Session
-		}
-		a.printf("    %s%s\n", page.File, owner)
-		for _, thread := range page.OpenThreads {
-			body := plain.Clip(plain.Squash(thread.Body), 80)
-			if thread.Withdrawn {
-				body = "(deleted)"
-			}
-			a.printf("    %s (%s) %s\n", thread.ID, thread.Status, body)
-		}
+	for i := range pages {
+		a.printPage(&pages[i])
+	}
+	if scoped && len(pages) > 0 {
+		a.printf("Showing this session's pages. Run `fusen list --all` to see every page.\n")
 	}
 	return nil
+}
+
+func (a *app) printPage(page *listedPage) {
+	a.printf("%s  %s  %s%s\n", page.ID, page.Title, address.Base(a.cfg.Port), page.URL)
+	owner := ""
+	if page.Session != "" {
+		owner = "  session " + page.Session
+	}
+	a.printf("    %s%s\n", page.File, owner)
+	for _, thread := range page.OpenThreads {
+		body := plain.Clip(plain.Squash(thread.Body), 80)
+		if thread.Withdrawn {
+			body = "(deleted)"
+		}
+		a.printf("    %s (%s) %s\n", thread.ID, thread.Status, body)
+	}
+}
+
+type listedPage struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	File        string `json:"file"`
+	Session     string `json:"session"`
+	URL         string `json:"url"`
+	OpenThreads []struct {
+		ID        string              `json:"id"`
+		Status    store.CommentStatus `json:"status"`
+		Body      string              `json:"body"`
+		Withdrawn bool                `json:"withdrawn"`
+	} `json:"openThreads"`
 }
 
 func sharesCmd(ctx context.Context, a *app) *cobra.Command {

@@ -43,7 +43,7 @@ One listener per turn, one signal. It is the same on all five agents.
 turn starts ──────────────► fusen hook listen      marks the turn started, then waits
 turn ends / Esc / error ──► fusen hook turn-ended  the server marks the turn over, then either
                                                     - hands waiting comments to the listener, or
-                                                    - lets the listener go ("idle") if no page is under review
+                                                    - lets the listener go ("idle") if the session owns no page
 comment while listening ──► the listener wakes the agent ──► a new turn ──► a new listener (replaces any older one)
 agent process gone ───────► the page says "isn't connected"
 ```
@@ -85,8 +85,8 @@ the session) or `timeout`. The server follows three rules:
 3. While the listener's agent process is in a turn, the listener gets no answer at all, not even
    `idle`: the agent may still open a page, and a page opened mid-turn shows the agent as working.
 
-So when the turn is over: waiting comments are handed over; with none and no page under review the
-listener gets `idle` and exits; with none and a page under review it keeps waiting.
+So when the turn is over: waiting comments are handed over; with none and no page owned by the session the
+listener gets `idle` and exits; with none and a page it owns it keeps waiting.
 
 `GET /api/pending` is the same check without waiting and without the turn rule. `pending-comments`
 uses it to attach waiting comments to the prompt that starts a turn.

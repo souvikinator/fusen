@@ -18,7 +18,6 @@ import (
 	"github.com/souvikinator/fusen/internal/login"
 	"github.com/souvikinator/fusen/internal/presence"
 	"github.com/souvikinator/fusen/internal/server"
-	"github.com/souvikinator/fusen/internal/store"
 	"github.com/souvikinator/fusen/internal/update"
 )
 
@@ -93,9 +92,8 @@ func doctorServer(ctx context.Context, a *app) []check {
 	}
 	var overview struct {
 		Pages []struct {
-			Title  string           `json:"title"`
-			Status store.PageStatus `json:"status"`
-			Agent  struct {
+			Title string `json:"title"`
+			Agent struct {
 				State presence.State `json:"state"`
 			} `json:"agent"`
 			Session string `json:"session"`
@@ -106,9 +104,6 @@ func doctorServer(ctx context.Context, a *app) []check {
 		return append(out, check{false, "couldn't list pages: " + err.Error(), ""})
 	}
 	for _, page := range overview.Pages {
-		if page.Status != store.PageReview {
-			continue
-		}
 		switch {
 		case page.Session == "":
 			out = append(out, check{

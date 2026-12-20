@@ -51,7 +51,8 @@ export const waitFor = async (fn, ms = 5000) => {
   return fn();
 };
 
-export function throwawayFusen({ bin, port, folder }) {
+// `session` is the agent session every command of this fusen runs as, so `fusen reply` answers the pages it opened.
+export function throwawayFusen({ bin, port, folder, session }) {
   const home = path.join(folder, 'home');
   const project = path.join(folder, 'project');
   fs.mkdirSync(project, { recursive: true });
@@ -62,6 +63,7 @@ export function throwawayFusen({ bin, port, folder }) {
     FUSEN_CONTENT_PORT: String(port + 2),
     FUSEN_HOME: home,
     FUSEN_NO_BROWSER: '1',
+    FUSEN_SESSION: session,
   };
   delete env.CLAUDE_CODE_SESSION_ID;
   const run = (...args) => execFileSync(bin, args, { env, cwd: project, encoding: 'utf8' });

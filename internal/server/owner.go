@@ -41,8 +41,6 @@ func (s *Server) ownerHandler() http.Handler {
 	mux.HandleFunc("GET /api/pages/{page}/socket", s.pageSocket)
 	mux.HandleFunc("GET /api/pages/{page}/download", s.download)
 	handle("POST /api/pages/{page}/comments", s.addComment)
-	handle("POST /api/pages/{page}/done", s.finishReview)
-	handle("POST /api/pages/{page}/reopen", s.reopenReview)
 	handle("DELETE /api/pages/{page}", s.removePage)
 	handle("DELETE /api/pages/{page}/comments/{comment}", s.deleteComment)
 	handle("POST /api/pages/{page}/comments/{comment}/resolve", s.commentAction("resolve"))
@@ -120,18 +118,17 @@ func (s *Server) getPage(r *http.Request) (any, error) {
 }
 
 type summary struct {
-	ID          string           `json:"id"`
-	Title       string           `json:"title"`
-	File        string           `json:"file"`
-	Folder      string           `json:"folder"`
-	Session     store.Optional   `json:"session"`
-	Status      store.PageStatus `json:"status"`
-	URL         string           `json:"url"`
-	ActiveAt    store.Time       `json:"activeAt"`
-	Live        []string         `json:"live"`
-	Open        int              `json:"open"`
-	OpenThreads []threadLine     `json:"openThreads"`
-	Heard       []heard          `json:"heard"`
+	ID          string         `json:"id"`
+	Title       string         `json:"title"`
+	File        string         `json:"file"`
+	Folder      string         `json:"folder"`
+	Session     store.Optional `json:"session"`
+	URL         string         `json:"url"`
+	ActiveAt    store.Time     `json:"activeAt"`
+	Live        []string       `json:"live"`
+	Open        int            `json:"open"`
+	OpenThreads []threadLine   `json:"openThreads"`
+	Heard       []heard        `json:"heard"`
 	Agent       struct {
 		Label store.Optional `json:"label"`
 		State presence.State `json:"state"`
@@ -157,7 +154,7 @@ func (s *Server) summaries() []summary {
 		page := &pages[i]
 		item := summary{
 			ID: page.ID, Title: page.Title, File: page.File, Folder: homeShortened(page.Cwd),
-			Session: page.Session, Status: page.Status, URL: pagePath(page.ID), ActiveAt: page.UpdatedAt,
+			Session: page.Session, URL: pagePath(page.ID), ActiveAt: page.UpdatedAt,
 			Live: s.publishing.live(page.ID), OpenThreads: []threadLine{}, Heard: []heard{},
 		}
 		for _, thread := range s.store.Threads(page.ID) {
@@ -285,15 +282,29 @@ func nullIfEmpty(raw json.RawMessage) store.Anchor {
 var errNoCommentToReplyTo = errorf(http.StatusNotFound,
 	"No such comment. It may have been deleted on the page, so there's nothing to reply to.")
 
+var errReplyWithoutSession = errorf(http.StatusBadRequest,
+	"No agent session ran this command, so the reply wasn't posted. Reply from the agent session that opened the page.")
+
+var errReplyFromOtherSession = errorf(http.StatusForbidden,
+	"This session didn't open this thread's page, so the reply wasn't posted. Only the session that last opened a page replies on it.")
+
 func (s *Server) reply(r *http.Request) (any, error) {
 	var req commentRequest
 	err := decode(r, &req)
 	if err != nil {
 		return nil, err
 	}
+	session := r.URL.Query().Get("session")
+	if session == "" {
+		return nil, errReplyWithoutSession
+	}
 	parent, ok := s.store.Comment(r.PathValue("comment"))
 	if !ok {
 		return nil, errNoCommentToReplyTo
+	}
+	page, ok := s.store.Page(parent.PageID)
+	if !ok || string(page.Session) != session {
+		return nil, errReplyFromOtherSession
 	}
 	text, err := commentText(req.Body, maxCommentRunes)
 	if err != nil {
@@ -340,23 +351,6 @@ func (s *Server) deleteComment(r *http.Request) (any, error) {
 	return map[string]any{"deleted": true}, nil
 }
 
-func (s *Server) finishReview(r *http.Request) (any, error) {
-	return s.setStatus(r, store.PageDone)
-}
-
-func (s *Server) reopenReview(r *http.Request) (any, error) {
-	return s.setStatus(r, store.PageReview)
-}
-
-func (s *Server) setStatus(r *http.Request, status store.PageStatus) (any, error) {
-	updated, err := s.store.SetPageStatus(r.PathValue("page"), status)
-	if err != nil {
-		return nil, err
-	}
-	s.refreshWatch(updated.ID)
-	return map[string]any{pageKey: updated}, nil
-}
-
 func (s *Server) removePage(r *http.Request) (any, error) {
 	id := r.PathValue("page")
 	files, err := s.store.RemovePage(id)
@@ -377,7 +371,7 @@ func (s *Server) removePage(r *http.Request) (any, error) {
 
 func (s *Server) refreshWatch(pageID string) {
 	page, ok := s.store.Page(pageID)
-	if ok && page.Status == store.PageReview && s.hub.viewers(pageID) > 0 {
+	if ok && s.hub.viewers(pageID) > 0 {
 		s.watcher.Watch(page.ID, page.File)
 	} else {
 		s.watcher.Forget(pageID)

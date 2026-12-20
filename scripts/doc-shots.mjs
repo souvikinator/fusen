@@ -9,7 +9,7 @@ const BIN = path.resolve(process.argv[2] ?? 'dist/fusen');
 const OUT = path.resolve('site/static/img');
 const PORT = Number(process.env.SHOTS_PORT ?? 4767);
 const here = fs.mkdtempSync(path.join(os.tmpdir(), 'fusen-shots-'));
-const fusen = throwawayFusen({ bin: BIN, port: PORT, folder: here });
+const fusen = throwawayFusen({ bin: BIN, port: PORT, folder: here, session: 'docs' });
 // A fake HOME, but gh keeps the real login.
 fusen.env.GH_CONFIG_DIR ??= path.join(os.homedir(), '.config', 'gh');
 fusen.env.HOME = path.join(here, 'me');

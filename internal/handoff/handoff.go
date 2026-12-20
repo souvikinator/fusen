@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 
@@ -82,7 +81,7 @@ func (h *Handoff) Pull(q Query) (Result, error) {
 	return Result{Status: StatusNone}, nil
 }
 
-// Wait holds until there are comments, nothing is under review, or the wait ends. A listener is
+// Wait holds until there are comments, the session owns no pages, or the wait ends. A listener is
 // never answered while its agent process is in a turn: comments and idle both wait for the turn's end.
 func (h *Handoff) Wait(ctx context.Context, q Query, timeout time.Duration) (Result, error) {
 	mine, ok := h.claim(q)
@@ -178,7 +177,7 @@ func (h *Handoff) finish(session string, mine chan struct{}, reason presence.Rea
 
 // check answers a listener whose agent process is, or is not, in a turn. In a turn it answers
 // nothing, as the agent may still open a page. Between turns it hands over the comments waiting,
-// or says idle once nothing is under review.
+// or says idle once the session owns no pages.
 func (h *Handoff) check(q Query, inTurn bool) (result Result, done bool, err error) {
 	if inTurn {
 		return Result{}, false, nil
@@ -188,7 +187,7 @@ func (h *Handoff) check(q Query, inTurn bool) (result Result, done bool, err err
 	if err != nil || taken {
 		return handed, taken, err
 	}
-	if !slices.ContainsFunc(pages, func(page store.Page) bool { return page.Status == store.PageReview }) {
+	if len(pages) == 0 {
 		return Result{Status: StatusIdle}, true, nil
 	}
 	return Result{}, false, nil

@@ -59,15 +59,12 @@ func TestListenMarksTheTurnItselfAndWakesClaudeOnceTheTurnEnded(t *testing.T) {
 	}
 }
 
-func TestListenLeavesWhenTheTurnEndsWithNothingUnderReview(t *testing.T) {
+func TestListenLeavesWhenTheTurnEndsWithNoPagesLeft(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	id := w.openPage("idle.html", "<p>x</p>")
 	listening := w.listenThroughATurn(id)
-	done := w.run("", "done", id)
-	if done.code != 0 {
-		t.Fatalf("done: %+v", done)
-	}
+	w.api(http.MethodDelete, "/api/pages/"+id, nil, nil)
 
 	w.endTurn()
 

@@ -134,7 +134,7 @@ func newRoot(ctx context.Context, a *app) *cobra.Command {
 	root.SetUsageTemplate(root.UsageTemplate() + "{{if not .HasParent}}" + envNotes + "{{end}}")
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return fmt.Errorf("%w: %w", errUsage, err) })
 	root.AddCommand(
-		openCmd(ctx, a), replyCmd(ctx, a), doneCmd(ctx, a), listCmd(ctx, a), sharesCmd(ctx, a),
+		openCmd(ctx, a), replyCmd(ctx, a), listCmd(ctx, a), sharesCmd(ctx, a),
 		connectCmd(ctx, a), disconnectCmd(ctx, a), viewerCmd(a), installCmd(a), doctorCmd(ctx, a),
 		serveCmd(ctx, a), stopCmd(ctx, a), versionCmd(a), updateCmd(ctx, a), hookCmd(ctx, a),
 	)

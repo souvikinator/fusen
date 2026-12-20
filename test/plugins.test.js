@@ -102,7 +102,12 @@ async function openPage(name, session) {
 
 const comment = (pageId, body) => post(`/api/pages/${pageId}/comments`, { body });
 const ask = (pageId, body) => post(`/api/pages/${pageId}/comments`, { body, ask: true });
-const done = (pageId) => post(`/api/pages/${pageId}/done`);
+
+// A session with no page left has nothing to wait for, so its listener stops.
+async function removePage(pageId) {
+  const response = await fetch(`${base}/api/pages/${pageId}`, { method: 'DELETE', headers: { 'x-fusen': '1' } });
+  assert.equal(response.status, 200, `DELETE /api/pages/${pageId}`);
+}
 
 async function threadsOf(pageId) {
   const response = await fetch(`${base}/api/pages/${pageId}`);
@@ -274,7 +279,7 @@ for (const agent of ['opencode', 'pi', 'omp']) {
     assert.doesNotMatch(fake.delivered[0], /nice, thanks/, 'a plain comment is for people, not the agent');
     assert.ok(await waitUntil(() => isAskDelivered(pageId)), 'the plugin confirmed delivery');
     fake.remove(session);
-    await done(pageId);
+    await removePage(pageId);
   });
 
   test(`the ${agent} plugin reconnects after fusen restarts`, { timeout: 30_000 }, async () => {
@@ -291,7 +296,7 @@ for (const agent of ['opencode', 'pi', 'omp']) {
     assert.ok(await waitUntil(() => fake.delivered.length === 1, 10_000), 'the plugin reconnects');
     assert.match(fake.delivered[0], /still there after a restart/);
     fake.remove(session);
-    await done(pageId);
+    await removePage(pageId);
   });
 
   test(`the ${agent} plugin releases the comments when it cannot post them`, async () => {
@@ -314,7 +319,7 @@ for (const agent of ['opencode', 'pi', 'omp']) {
     assert.match(fake.delivered[0], /too late for you/);
     assert.ok(await waitUntil(() => allDelivered(pageId)));
     fake.remove(session);
-    await done(pageId);
+    await removePage(pageId);
   });
 }
 
@@ -332,7 +337,7 @@ for (const agent of ['pi', 'omp']) {
     await endTurnBehindThePlugin(session, agent);
     assert.ok(await waitUntil(() => fake.delivered.length === 1), 'the listener from the turn start hands them over');
     fake.remove(session);
-    await done(pageId);
+    await removePage(pageId);
   });
 }
 
