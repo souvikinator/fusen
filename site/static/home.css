@@ -405,6 +405,18 @@
   height: 28px;
 }
 
+.agent-head {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.min-version {
+  color: var(--faint);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .agents b {
   font-family: var(--display);
   font-size: 19px;
@@ -754,8 +766,11 @@
     height: 24px;
   }
 
-  .agents b {
+  .agent-head {
+    flex-flow: row wrap;
+    align-items: baseline;
     align-self: end;
+    gap: 0 10px;
   }
 
   .runs-on {

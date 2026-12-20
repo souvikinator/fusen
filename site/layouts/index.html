@@ -128,7 +128,7 @@
         {{ range hugo.Data.agents.agents }}
         <li>
           <span class="agent-logo">{{ partial (printf "agent-logo/%s.html" .install) . }}</span>
-          <b>{{ .name }}</b>
+          <span class="agent-head"><b>{{ .name }}</b> <span class="min-version">{{ .min_version }} or newer</span></span>
           <span class="runs-on">{{ .runs_on }}</span>
           <code>fusen install {{ .install }}</code>
         </li>
