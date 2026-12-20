@@ -245,6 +245,12 @@ async function isAskDelivered(pageId) {
   return threads.some((thread) => thread.status === 'delivered' && !thread.handoffId);
 }
 
+// The listener took the comments and waits for the plugin's answer.
+async function isHandedOver(pageId) {
+  const threads = await threadsOf(pageId);
+  return threads.some((thread) => thread.handoffId);
+}
+
 async function isReleased(pageId) {
   const threads = await threadsOf(pageId);
   return threads.length > 0 && threads.every((thread) => thread.status === 'sent' && !thread.handoffId);
@@ -323,18 +329,19 @@ for (const agent of ['opencode', 'pi', 'omp']) {
   });
 }
 
-// OpenCode holds a prompt until it hears the session is idle, so only Pi and oh-my-pi can be cut short behind the plugin.
 for (const agent of ['pi', 'omp']) {
-  test(`the ${agent} plugin has a listener from the turn start, even if the turn never reports its end`, async () => {
+  test(`the ${agent} plugin has a listener from the turn start, and hands over only once it hears the turn end`, async () => {
     const fake = await host(agent, installedFiles()[agent]);
     const session = `${agent}-cut`;
     const pageId = await openPage(`${agent}-cut.html`, session);
     fake.startTurn(session);
     assert.ok(await waitUntil(() => isWorking(pageId)));
     await ask(pageId, 'after the error');
-    assert.equal(fake.delivered.length, 0);
 
     await endTurnBehindThePlugin(session, agent);
+    assert.ok(await waitUntil(() => isHandedOver(pageId)), 'the server handed the comments to the listener');
+    assert.equal(fake.delivered.length, 0, 'the turn is still running as far as the plugin knows');
+    fake.endTurn(session);
     assert.ok(await waitUntil(() => fake.delivered.length === 1), 'the listener from the turn start hands them over');
     fake.remove(session);
     await removePage(pageId);
@@ -405,7 +412,10 @@ if (event === 'listen' && process.env.STUB_LISTENER !== 'closes') {
     log('listening ' + session);
     process.stdout.write('{"listening":true}\n');
   });
-  process.on('SIGUSR2', () => process.stdout.write('{"text":"comments"}\n'));
+  process.on('SIGUSR2', () => {
+    process.stdout.write('{"text":"comments"}\n');
+    log('handed over ' + session);
+  });
   process.stdin.on('data', (chunk) => {
     log('answered ' + chunk.toString().trim());
     process.exit(0);
@@ -505,6 +515,22 @@ for (const agent of ['opencode', 'pi', 'omp']) {
     process.kill(pids('listen')[1], 'SIGUSR2');
     assert.ok(await waitUntil(() => lines().includes('answered failed')));
     assert.ok(await waitUntil(() => fake.notices.length === 1), 'the user is told');
+    fake.remove('s1');
+  });
+
+  test(`the ${agent} plugin holds a hand-over made mid turn until the turn ends`, async () => {
+    const { file, lines, pids } = stubbed(agent);
+    const fake = await host(agent, file);
+    fake.startTurn('s1');
+    assert.ok(await waitUntil(() => pids('listen').length === 1));
+    process.kill(pids('listen')[0], 'SIGUSR1');
+    process.kill(pids('listen')[0], 'SIGUSR2');
+    assert.ok(await waitUntil(() => lines().includes('handed over s1')));
+    assert.deepEqual(fake.delivered, [], 'nothing is posted while the turn runs');
+
+    fake.endTurn('s1');
+    assert.ok(await waitUntil(() => lines().includes('answered ok')));
+    assert.deepEqual(fake.delivered, ['comments']);
     fake.remove('s1');
   });
 

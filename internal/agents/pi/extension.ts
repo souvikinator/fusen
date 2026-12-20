@@ -102,10 +102,39 @@ async function after(earlier: Promise<void> | undefined, tell: () => Promise<voi
   await tell();
 }
 
+// The turn each session's agent is in, as a promise that settles when the turn ends.
+class Turns {
+  readonly #running = new Map<string, PromiseWithResolvers<void>>();
+
+  begin(session: string): void {
+    if (this.#running.has(session)) {
+      return;
+    }
+    this.#running.set(session, Promise.withResolvers());
+  }
+
+  async untilEnd(session: string): Promise<void> {
+    await this.#running.get(session)?.promise;
+  }
+
+  end(session: string): void {
+    this.#running.get(session)?.resolve();
+    this.#running.delete(session);
+  }
+
+  endAll(): void {
+    for (const turn of this.#running.values()) {
+      turn.resolve();
+    }
+    this.#running.clear();
+  }
+}
+
 export default function fusen(pi: PiExtensionApi): void {
-  // Per session: the abort controller of its listeners, and the last thing told to fusen, so fusen
-  // hears each turn's start and end in the order they happened.
+  // Per session: the abort controller of its listeners, the turn the agent is in, and the last
+  // thing told to fusen, so fusen hears each turn's start and end in the order they happened.
   const aborts = new Map<string, AbortController>();
+  const turns = new Turns();
   const told = new Map<string, Promise<void>>();
 
   // Runs tell once everything earlier in the session has reached fusen: a turn's end must not
@@ -125,8 +154,14 @@ export default function fusen(pi: PiExtensionApi): void {
 
   async function hearTurn({ session, ui }: Turn, onListening: () => void): Promise<void> {
     const signal = signalOf(session);
-    // A follow-up waits for a running turn, so a hand-over in the middle of one is safe.
-    const deliver = (text: string): Promise<void> => pi.sendUserMessage(text, { deliverAs: 'followUp' });
+    // Pi drains a queued follow-up inside the running turn, before agent_end, so it would start no
+    // new turn and no new listener. A hand-over in the middle of a turn waits for the turn to end
+    // and then starts a fresh one. The follow-up still queues behind a typed turn started meanwhile.
+    const deliver = async (text: string): Promise<void> => {
+      await turns.untilEnd(session);
+      signal.throwIfAborted();
+      await pi.sendUserMessage(text, { deliverAs: 'followUp' });
+    };
     try {
       await hear({ session, signal }, deliver, onListening);
     } catch (error) {
@@ -157,10 +192,12 @@ export default function fusen(pi: PiExtensionApi): void {
 
   pi.on('agent_start', (_event, context) => {
     const turn = turnOf(context);
+    turns.begin(turn.session);
     inOrder(turn.session, () => startListening(turn));
   });
   const onTurnEnded = (_event: unknown, context: PiContext): void => {
     const turn = turnOf(context);
+    turns.end(turn.session);
     inOrder(turn.session, () => endTurn(turn));
   };
   pi.on('agent_settled', onTurnEnded);
@@ -170,6 +207,7 @@ export default function fusen(pi: PiExtensionApi): void {
       controller.abort();
     }
     aborts.clear();
+    turns.endAll();
     told.clear();
   });
 }

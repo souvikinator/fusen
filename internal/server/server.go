@@ -77,7 +77,7 @@ func New(opts Options) (*Server, error) {
 	s.publishing = newPublishing(wifiTarget{s}, cloudflareTarget{s}, &gistTarget{s: s, gist: gists, logins: logins})
 	s.cloudSync = newCloudSync(s)
 	s.updates = newUpdates(s)
-	st, err := store.Open(opts.Config.StateFile(), func(pageID string) {
+	st, err := store.Open(opts.Config.Home, func(pageID string) {
 		s.hub.publish(pageID, eventThreads)
 		s.hub.publish(guestTopic(pageID), eventThreads)
 	})
@@ -91,6 +91,7 @@ func New(opts Options) (*Server, error) {
 	s.store = st
 	s.presence = presence.New(s.presenceChanged)
 	s.handoff = handoff.New(st, s.presence, s.pageURL)
+	s.presence.WhenOwnerGone(s.ownerGone)
 	s.watcher = watch.New(func(pageID string) { s.hub.publish(pageID, eventReload) })
 	s.guests = newGuestListener(opts.Config.GuestPort, logger, s.guestHandler(), st.AllActiveShares)
 	pruned, err := st.PruneShares(time.Now().Add(-sharesKeptFor))
@@ -107,6 +108,14 @@ func (s *Server) presenceChanged(session string) {
 		s.hub.publish(page.ID, eventThreads)
 	}
 	s.cloudSync.changed()
+}
+
+// ownerGone marks the asks an agent process left unanswered when it exited.
+func (s *Server) ownerGone(session string, owner int) {
+	err := s.handoff.OwnerGone(session, owner)
+	if err != nil {
+		s.log.Error("mark unanswered asks of an agent that went away", "session", session, "err", err)
+	}
 }
 
 func (s *Server) pageURL(pageID string) string { return address.Base(s.cfg.Port) + pagePath(pageID) }

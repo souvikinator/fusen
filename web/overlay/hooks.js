@@ -283,6 +283,10 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
         dispatch({ type: 'closePopovers' });
       }),
       reopen: action((id) => request('POST', `${commentUrl(id)}/reopen`)),
+      askAgain: action(async (id) => {
+        await request('POST', `${commentUrl(id)}/ask-again`);
+        onAsked();
+      }),
       makePublic: action(async (id) => {
         await request('POST', `${commentUrl(id)}/public`);
         flash('Everyone on the link sees it now');

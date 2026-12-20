@@ -22,7 +22,7 @@ type fixture struct {
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "state.json"), nil)
+	st, err := store.Open(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestCommentsTakenForAnAgentThatLeftAreGivenBack(t *testing.T) {
 	ctx, hangUp := context.WithCancel(context.Background())
 	defer hangUp()
 	armed := false
-	st, err := store.Open(filepath.Join(t.TempDir(), "state.json"), func(string) {
+	st, err := store.Open(t.TempDir(), func(string) {
 		if armed {
 			hangUp()
 		}

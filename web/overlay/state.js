@@ -117,6 +117,9 @@ export function agentOnThread(thread, agentState) {
     return 'queued';
   }
   const lastAsk = asks.at(-1);
+  if (lastAsk.unansweredAt) {
+    return 'noanswer';
+  }
   const isAnswered = messages.some((comment) => comment.author === 'agent' && comment.createdAt >= lastAsk.createdAt);
   return !isAnswered && agentState === 'working' ? 'working' : null;
 }
@@ -142,11 +145,18 @@ export function threadState(thread, { agentState, viewer }) {
     case 'queued': {
       return { tone: 'red', text: QUEUED_TEXT[agentState] ?? QUEUED_TEXT.offline };
     }
+    case 'noanswer': {
+      return { tone: 'muted', text: 'No answer' };
+    }
     default: {
       return null;
     }
   }
 }
+
+// Whether the agent's turn ended without answering the thread's last ask, so the owner may ask again.
+export const isUnanswered = (thread, { agentState, viewer }) =>
+  isAgentShownTo(viewer) && agentOnThread(thread, agentState) === 'noanswer';
 
 export function pinTone(thread, { agentState, viewer }) {
   if (thread.status === 'resolved') {
@@ -336,7 +346,9 @@ const DELIVERED_NOTE = 'The agent is working on this. Its answer will be dropped
 const UNSENT_NOTE = 'It hasn’t reached the agent yet, so it won’t.';
 
 function unansweredNote(thread, gone) {
-  const waiting = gone.filter((comment) => isAsk(comment) && answersTo(thread, comment.id).length === 0);
+  const waiting = gone.filter(
+    (comment) => isAsk(comment) && !comment.unansweredAt && answersTo(thread, comment.id).length === 0,
+  );
   if (waiting.length === 0) {
     return '';
   }

@@ -144,6 +144,7 @@ const BASE = `
   .citem:hover { background: var(--wash); }
   .mp { grid-row: span 2; position: relative; width: 22px; height: 22px; margin-top: 1px; border-radius: 11px 11px 11px 3px; display: grid; place-items: center; font: 600 11px/1 var(--mono); background: var(--ink); color: var(--card); }
   .mp.queued, .mp.working { background: var(--red-strong); color: #fff; }
+  .mp.noanswer { background: var(--muted); color: var(--card); }
   .mp.resolved { background: var(--card); color: var(--faint); box-shadow: inset 0 0 0 1.5px var(--line); }
   .mp .new { position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--red); border: 2px solid var(--card); }
   .citem .top { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--muted); }
@@ -180,6 +181,7 @@ const BASE = `
   .pin { position: absolute; width: 28px; height: 28px; margin-top: -28px; border-radius: 14px 14px 14px 3px; display: grid; place-items: center; font: 600 12px/1 var(--mono); background: var(--ink); color: var(--card); box-shadow: 0 0 0 2px var(--card), 0 3px 10px rgba(0,0,0,.28); transition: transform .12s; }
   .pin:hover, .pin.open { transform: scale(1.12); }
   .pin.draft, .pin.queued, .pin.working { background: var(--red-strong); color: #fff; }
+  .pin.noanswer { background: var(--muted); color: var(--card); }
   .pin.resolved { background: var(--card); color: var(--faint); box-shadow: 0 0 0 1.5px var(--line), 0 2px 6px rgba(0,0,0,.12); }
   .pin .new { position: absolute; top: -4px; right: -4px; width: 11px; height: 11px; border-radius: 50%; background: var(--red); border: 2px solid var(--card); }
   .pin.working::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; animation: ring 1.4s ease-out infinite; }
@@ -453,6 +455,7 @@ const BASE = `
   .alert ul { margin: 0; padding-left: 16px; }
   .alert label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
   .note { margin: 0; font-size: 12px; color: var(--muted); }
+  .unanswered { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 0 10px; }
   .updatecard { width: min(330px, calc(100vw - 24px)); padding: 14px; }
   .updatecard h3 { margin: 0 0 2px; font-size: 15px; }
   .updatecard .sub { margin: 0 0 10px; color: var(--muted); font-size: 13px; }

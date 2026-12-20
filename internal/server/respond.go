@@ -50,7 +50,7 @@ func statusOf(err error) int {
 	case errors.Is(err, store.ErrNotYours), errors.Is(err, store.ErrNotAsker):
 		return http.StatusForbidden
 	case errors.Is(err, store.ErrWithdrawn), errors.Is(err, store.ErrNoVersion),
-		errors.Is(err, store.ErrOnline), errors.Is(err, store.ErrCommentExists):
+		errors.Is(err, store.ErrOnline), errors.Is(err, store.ErrCommentExists), errors.Is(err, store.ErrNotUnanswered):
 		return http.StatusConflict
 	case errors.Is(err, store.ErrShareClosed):
 		return http.StatusGone

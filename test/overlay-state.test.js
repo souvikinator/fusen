@@ -34,6 +34,7 @@ import {
   personName,
   placeOf,
   initialUi,
+  isUnanswered,
   isUnread,
   laneGroups,
   listOf,
@@ -167,6 +168,7 @@ const ASKED = thread(ask('c_1', 1));
 const ANSWERED = thread(ask('c_1', 1), [answer('r_1', 2)]);
 const ASKED_AGAIN = thread(ask('c_1', 1), [answer('r_1', 2), ask('r_2', 3)]);
 const QUEUED = thread(ask('c_1', 1, { status: 'sent' }));
+const NO_ANSWER = thread(ask('c_1', 1, { unansweredAt: at(2) }));
 const PLAIN = thread(say('c_1', 1));
 const RESOLVED = thread(say('c_1', 1), [], 'resolved');
 const RESOLVED_ASK = thread(ask('c_1', 1), [], 'resolved');
@@ -195,6 +197,29 @@ test('thread labels say what happens next, and guests never see agent states', (
   assert.deepEqual(threadState(RESOLVED, ownerSees('working')), { tone: 'muted', text: 'Resolved' });
   assert.equal(pinTone(QUEUED, ownerSees('working')), 'queued');
   assert.equal(pinTone(QUEUED, GUEST_WHILE_WORKING), '');
+});
+
+test('an ask the agent stopped on says No answer, whatever the agent does now, and ask again queues it', () => {
+  for (const state of ['working', 'listening', 'offline']) {
+    assert.equal(agentOnThread(NO_ANSWER, state), 'noanswer', state);
+    assert.deepEqual(threadState(NO_ANSWER, ownerSees(state)), { tone: 'muted', text: 'No answer' });
+    assert.equal(pinTone(NO_ANSWER, ownerSees(state)), 'noanswer');
+    assert.equal(isUnanswered(NO_ANSWER, ownerSees(state)), true);
+  }
+  const askedAgain = thread(ask('c_1', 1, { status: 'sent', unansweredAt: undefined }));
+  assert.equal(agentOnThread(askedAgain, 'working'), 'queued');
+  assert.equal(isUnanswered(askedAgain, ownerSees('working')), false);
+  const answeredLater = thread(ask('c_1', 1), [answer('r_1', 3, { askId: 'c_1' })]);
+  assert.equal(agentOnThread(answeredLater, 'working'), null);
+  const askedNext = thread(ask('c_1', 1, { unansweredAt: at(2) }), [ask('r_1', 3)]);
+  assert.equal(agentOnThread(askedNext, 'working'), 'working', 'only the last ask decides');
+  assert.equal(agentOnThread({ ...NO_ANSWER, status: 'resolved' }, 'working'), null);
+});
+
+test('guests never see that an ask went unanswered', () => {
+  assert.equal(threadState(NO_ANSWER, { agentState: 'working', viewer: 'guest' }), null);
+  assert.equal(pinTone(NO_ANSWER, { agentState: 'working', viewer: 'guest' }), '');
+  assert.equal(isUnanswered(NO_ANSWER, { agentState: 'working', viewer: 'guest' }), false);
 });
 
 test('private messages stay where they were said, grouped into lanes only when they are next to each other', () => {
@@ -381,6 +406,8 @@ test('deleting an ask the agent has not answered warns about where it stands', (
   );
   const done = thread(ask('c_1', 1), [answer('r_1', 2, { askId: 'c_1' })]);
   assert.equal(noteFor(done, 'c_1').text, 'This deletes the whole thread.');
+  const stopped = thread(ask('c_1', 1, { deliveredAt: at(1), unansweredAt: at(2) }));
+  assert.equal(noteFor(stopped, 'c_1').text, 'This deletes the whole thread.', 'nothing is working on it');
 });
 
 test('a deleted message reads “Message deleted” wherever its body would show, and is no news', () => {
@@ -406,6 +433,13 @@ test('agent status: what the dot says', () => {
   });
   assert.equal(agentStatus({ state: 'offline' }, []).tip, 'Agent isn’t connected');
   assert.equal(agentStatus({ ...claude, state: 'working' }, [ASKED]).tip, 'Agent is working on 1');
+  const stopped = [ASKED, NO_ANSWER, NO_ANSWER];
+  assert.equal(
+    agentStatus({ ...claude, state: 'working' }, stopped).tip,
+    'Agent is working on 1',
+    'a stopped ask is not counted',
+  );
+  assert.equal(agentStatus({ ...claude, state: 'working' }, [NO_ANSWER]).tip, 'Agent is working (Claude Code)');
 });
 
 test('the bar and the menu per viewer', () => {

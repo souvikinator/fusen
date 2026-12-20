@@ -255,7 +255,13 @@ function sharedPart(thread) {
   return isShown ? { ...thread, replies } : null;
 }
 
-const withoutAgent = ({ askId: _askId, sentAt: _sentAt, deliveredAt: _deliveredAt, ...comment }) => ({
+const withoutAgent = ({
+  askId: _askId,
+  sentAt: _sentAt,
+  deliveredAt: _deliveredAt,
+  unansweredAt: _unansweredAt,
+  ...comment
+}) => ({
   ...comment,
   status: comment.status === 'resolved' ? 'resolved' : 'posted',
 });

@@ -4,15 +4,17 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
-	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/souvikinator/fusen/internal/inside"
 	"github.com/souvikinator/fusen/internal/safefile"
 	"github.com/souvikinator/fusen/internal/signal"
 )
@@ -26,8 +28,9 @@ var (
 	ErrNotYours      = errors.New("not your comment")
 	ErrWithdrawn     = errors.New("this comment was deleted already")
 	ErrCommentExists = errors.New("a comment with this id exists already")
-	// ErrNewerFormat means the state file was saved by a newer fusen; Open leaves it alone.
-	ErrNewerFormat = errors.New("the state file was saved by a newer fusen: update fusen")
+	ErrNotUnanswered = errors.New("the agent has not left this question unanswered")
+	// ErrNewerFormat means a page file was saved by a newer fusen; Open leaves it alone.
+	ErrNewerFormat = errors.New("a page file was saved by a newer fusen: update fusen")
 )
 
 const idBytes = 4
@@ -76,98 +79,94 @@ func (d *state) fillMissing() {
 
 // Store is safe for concurrent use; readers get copies it never writes through.
 type Store struct {
-	file      string
+	layout    layout
 	onChange  func(pageID string)
 	changed   *signal.Broadcast
 	recovered string
 
 	mu    sync.Mutex
 	data  state
-	saved []byte
+	saved map[string][]byte // what each page's page.json holds
 }
 
-// Open loads or creates the store, upgrading old formats and falling back to the backup.
-func Open(file string, onChange func(pageID string)) (*Store, error) {
-	data, recovered, err := load(file)
-	if err != nil {
-		return nil, err
-	}
-	data.fillMissing()
-	migrated, err := migrate(&data, steps)
-	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", file, err)
-	}
-	saved, err := encode(&data)
-	if err != nil {
-		return nil, err
-	}
-	if recovered != "" {
-		err = safefile.Write(file, saved, safefile.PrivateFile)
-		if err != nil {
-			return nil, fmt.Errorf("save the recovered state: %w", err)
-		}
-	}
+// Open loads or creates the store under home, upgrading old formats and the older layout.
+func Open(home string, onChange func(pageID string)) (*Store, error) {
 	if onChange == nil {
 		onChange = func(string) {}
 	}
-	s := &Store{
-		file: file, onChange: onChange, changed: signal.New(), recovered: recovered, data: data, saved: saved,
+	s := &Store{layout: layout{home}, onChange: onChange, changed: signal.New(), data: newState(), saved: map[string][]byte{}}
+	raw, legacy, err := safefile.Read(s.layout.legacyState())
+	if err != nil {
+		return nil, err
 	}
-	if migrated && recovered == "" {
-		err = s.save()
-		if err != nil {
-			return nil, fmt.Errorf("save the migrated state: %w", err)
-		}
+	if legacy {
+		err = s.migrateLegacy(raw)
+	} else {
+		err = s.loadPages()
+	}
+	if err != nil {
+		return nil, err
 	}
 	return s, nil
 }
 
-// Recovered says how Open got past an unreadable state file, if it had to.
+// Recovered says what Open had to set aside or leave behind to get going, if anything.
 func (s *Store) Recovered() string { return s.recovered }
 
-func load(file string) (data state, note string, err error) {
-	data, err = readState(file)
-	switch {
-	case err == nil:
-		return data, "", nil
-	case errors.Is(err, fs.ErrNotExist):
-		return newState(), "", nil
-	case !errors.Is(err, errUnreadable):
-		return state{}, "", err
+func (s *Store) loadPages() error {
+	entries, err := os.ReadDir(s.layout.pagesDir())
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
 	}
-	note, err = setAside(file, err)
 	if err != nil {
-		return state{}, "", err
+		return fmt.Errorf("read the pages: %w", err)
 	}
-	data, err = readState(backupOf(file))
-	switch {
-	case err == nil:
-		return data, note + "; loaded the backup from before the last save", nil
-	case errors.Is(err, fs.ErrNotExist):
-		return newState(), note + "; there was no backup, so fusen starts empty", nil
-	case !errors.Is(err, errUnreadable):
-		return state{}, "", err
+	var notes []string
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		note, loadErr := s.loadPage(entry.Name())
+		if loadErr != nil {
+			return loadErr
+		}
+		if note != "" {
+			notes = append(notes, note)
+		}
 	}
-	backupNote, err := setAside(backupOf(file), err)
+	s.recovered = strings.Join(notes, "; ")
+	upgraded, err := migrate(&s.data, steps)
 	if err != nil {
-		return state{}, "", err
+		return fmt.Errorf("open %s: %w", s.layout.pagesDir(), err)
 	}
-	return newState(), note + "; " + backupNote + "; fusen starts empty", nil
+	if upgraded {
+		err = s.save(slices.Collect(maps.Keys(s.data.Pages)))
+		if err != nil {
+			return fmt.Errorf("save the upgraded pages: %w", err)
+		}
+	}
+	return nil
 }
 
-var errUnreadable = errors.New("state file is unreadable")
-
-func readState(file string) (state, error) {
-	raw, err := os.ReadFile(file)
-	if err != nil {
-		return state{}, fmt.Errorf("read state: %w", err)
+// loadPage adds the page in a folder to the state, which then takes the oldest format any page has, so
+// that the upgrade steps run for it. A folder without a page file is not a page. An unreadable page
+// file is set aside, and note says so.
+func (s *Store) loadPage(pageID string) (note string, err error) {
+	raw, exists, err := safefile.Read(s.layout.pageFile(pageID))
+	if err != nil || !exists {
+		return "", err
 	}
-	var data state
-	err = json.Unmarshal(raw, &data)
-	if err != nil {
-		return state{}, fmt.Errorf("%w (%s: %w)", errUnreadable, file, err)
+	file, err := decodePage(raw, pageID)
+	if errors.Is(err, errUnreadable) {
+		return setAside(s.layout.pageFile(pageID), err)
 	}
-	return data, nil
+	if err != nil {
+		return "", err
+	}
+	s.data.addPage(&file)
+	s.saved[pageID] = raw
+	s.data.Format = min(s.data.Format, file.Format)
+	return "", nil
 }
 
 func setAside(file string, problem error) (string, error) {
@@ -178,8 +177,6 @@ func setAside(file string, problem error) (string, error) {
 	}
 	return fmt.Sprintf("%v; moved it to %s", problem, aside), nil
 }
-
-func backupOf(file string) string { return file + ".bak" }
 
 // Changed returns a channel that closes on the next change. Take it before reading the state.
 func (s *Store) Changed() <-chan struct{} { return s.changed.Wait() }
@@ -224,6 +221,8 @@ func forget[T any](s *Store, table func(*state) map[string]*T, pageID string) er
 	})
 }
 
+// write runs fn on the state and saves the pages it touched; fn must return every page it changed,
+// because only those are written to disk.
 func (s *Store) write(fn func(d *state) (touched []string, err error)) error {
 	touched, err := s.apply(fn)
 	if err != nil {
@@ -231,7 +230,7 @@ func (s *Store) write(fn func(d *state) (touched []string, err error)) error {
 	}
 	if len(touched) > 0 {
 		s.changed.Notify()
-		for _, pageID := range unique(touched) {
+		for _, pageID := range touched {
 			s.onChange(pageID)
 		}
 	}
@@ -245,66 +244,80 @@ func (s *Store) apply(fn func(d *state) (touched []string, err error)) ([]string
 	if err != nil || len(touched) == 0 {
 		return nil, err
 	}
-	err = s.save()
+	touched = unique(touched)
+	err = s.save(touched)
 	if err != nil {
-		return nil, errors.Join(err, s.undo())
+		return nil, err
 	}
 	return touched, nil
 }
 
-func (s *Store) save() error {
-	raw, err := encode(&s.data)
+// save writes the pages to disk, each in its own file. A page that cannot be saved goes back to what
+// its file holds, so that memory and disk agree; the pages that were saved stay as they are.
+func (s *Store) save(pageIDs []string) error {
+	var failed error
+	var unsaved []string
+	for _, pageID := range pageIDs {
+		err := s.savePage(pageID)
+		if err != nil {
+			failed = errors.Join(failed, err)
+			unsaved = append(unsaved, pageID)
+		}
+	}
+	if failed == nil {
+		return nil
+	}
+	return errors.Join(failed, s.restore(unsaved))
+}
+
+// savePage writes a page's file, or deletes the page's folder if the state no longer has the page.
+// Only the folder of a page that was loaded or saved is deleted, so a name never reaches the disk unchecked.
+func (s *Store) savePage(pageID string) error {
+	if s.data.Pages[pageID] == nil {
+		_, known := s.saved[pageID]
+		if !known {
+			return nil
+		}
+		err := inside.RemoveAll(s.layout.pagesDir(), pageID)
+		if err != nil {
+			return fmt.Errorf("remove page %s: %w", pageID, err)
+		}
+		delete(s.saved, pageID)
+		return nil
+	}
+	file := s.data.pageFile(pageID)
+	raw, err := encodePage(&file)
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(s.file)
-	err = os.MkdirAll(dir, safefile.PrivateDir)
+	err = os.MkdirAll(s.layout.pageDir(pageID), safefile.PrivateDir)
 	if err != nil {
-		return fmt.Errorf("save state: %w", err)
+		return fmt.Errorf("save page %s: %w", pageID, err)
 	}
-	err = keepBackup(s.file)
+	err = safefile.Write(s.layout.pageFile(pageID), raw, safefile.PrivateFile)
 	if err != nil {
-		return fmt.Errorf("save state: %w", err)
+		return fmt.Errorf("save page %s: %w", pageID, err)
 	}
-	err = safefile.Write(s.file, raw, safefile.PrivateFile)
-	if err != nil {
-		return fmt.Errorf("save state: %w", err)
-	}
-	s.saved = raw
+	s.saved[pageID] = raw
 	return nil
 }
 
-func (s *Store) undo() error {
-	var before state
-	err := json.Unmarshal(s.saved, &before)
-	if err != nil {
-		return fmt.Errorf("undo the unsaved change: %w", err)
+func (s *Store) restore(pageIDs []string) error {
+	var failed error
+	for _, pageID := range pageIDs {
+		s.data.dropPage(pageID)
+		raw, saved := s.saved[pageID]
+		if !saved {
+			continue
+		}
+		file, err := decodePage(raw, pageID)
+		if err != nil {
+			failed = errors.Join(failed, fmt.Errorf("undo the unsaved change to page %s: %w", pageID, err))
+			continue
+		}
+		s.data.addPage(&file)
 	}
-	before.fillMissing()
-	before.last = s.data.last
-	s.data = before
-	return nil
-}
-
-func encode(d *state) ([]byte, error) {
-	raw, err := json.MarshalIndent(d, "", "  ")
-	if err != nil {
-		return nil, fmt.Errorf("encode state: %w", err)
-	}
-	return raw, nil
-}
-
-func keepBackup(file string) error {
-	backup := backupOf(file)
-	err := os.Remove(backup)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("drop the last backup: %w", err)
-	}
-	err = os.Link(file, backup)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("keep a backup: %w", err)
-	}
-	return nil
+	return failed
 }
 
 func newID(prefix string, taken func(string) bool) string {

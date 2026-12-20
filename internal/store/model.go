@@ -1,4 +1,4 @@
-// Package store keeps pages and their comment threads, persisted to one JSON file.
+// Package store keeps pages and their comment threads, each page saved in its own folder (see layout.go).
 package store
 
 import (
@@ -124,7 +124,9 @@ type Comment struct {
 	CreatedAt   Time          `json:"createdAt"`
 	SentAt      *Time         `json:"sentAt,omitempty"`
 	DeliveredAt *Time         `json:"deliveredAt,omitempty"`
-	ResolvedAt  *Time         `json:"resolvedAt,omitempty"`
+	// UnansweredAt is when the agent's turn that got this ask ended, or its process went away, with no answer.
+	UnansweredAt *Time `json:"unansweredAt,omitempty"`
+	ResolvedAt   *Time `json:"resolvedAt,omitempty"`
 }
 
 // IsReply reports whether the comment answers another one.

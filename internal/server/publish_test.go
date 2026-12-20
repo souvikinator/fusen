@@ -616,11 +616,11 @@ func TestRemovingAPage(t *testing.T) {
 	if status == http.StatusOK {
 		t.Error("the removed page's link still works")
 	}
-	files, _ := filepath.Glob(filepath.Join(h.server.cfg.VersionsDir(), id, "*"))
-	if len(files) != 0 {
-		t.Errorf("published copies left behind: %v", files)
+	_, err := os.Stat(filepath.Join(store.PagesDir(h.server.cfg.Home), id))
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the page's folder is left behind: %v", err)
 	}
-	_, err := os.Stat(filepath.Join(h.project, "plan.html"))
+	_, err = os.Stat(filepath.Join(h.project, "plan.html"))
 	if err != nil {
 		t.Errorf("the page's own file must stay: %v", err)
 	}
@@ -813,7 +813,7 @@ func TestOnePublishGoesEverywhereThePageIsLive(t *testing.T) {
 	if !strings.Contains(string(h.gist.requests[0].HTML), "edited again") {
 		t.Error("the gist got another copy than the wifi link")
 	}
-	files, err := filepath.Glob(filepath.Join(h.server.cfg.VersionsDir(), id, "*.html"))
+	files, err := filepath.Glob(filepath.Join(store.PagesDir(h.server.cfg.Home), id, "versions", "*.html"))
 	if err != nil || len(files) != 1 || second.Version.Number != 2 {
 		t.Errorf("versions on disk: %v (version %d)", files, second.Version.Number)
 	}

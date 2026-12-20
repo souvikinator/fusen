@@ -56,8 +56,17 @@ A label on the thread tells you where your question is:
 | `Goes to the agent next` | The agent is busy and takes it next             |
 | `Waits for the agent`    | No agent is listening yet                       |
 | `Agent is on it`         | The agent has it. The pin pulses while it works |
+| `No answer`              | The agent stopped before it answered            |
 
 Stuck on `Waits for the agent`? See [Troubleshooting](../troubleshooting/#the-agent-isnt-connected).
+
+### When the agent stops without answering
+
+If the agent's turn ends before it answers (you pressed <kbd>Esc</kbd>, the model's API failed, or the
+agent was closed), the thread says `No answer`, with the same label on its pin and in the Comments
+list. Open the thread and press **Ask again** to send the same question once more. fusen never sends
+it by itself, so a failing API can't loop. If the agent answers anyway, the label goes away. People you
+share the page with never see this.
 
 ## See what changed
 

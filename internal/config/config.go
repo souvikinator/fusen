@@ -90,9 +90,6 @@ func port(getenv func(string) string, name string, fallback int) (int, error) {
 	return value, nil
 }
 
-// StateFile is where pages and comments are kept.
-func (c Config) StateFile() string { return filepath.Join(c.Home, "state.json") }
-
 // LogFile is where the background process writes its log.
 func (c Config) LogFile() string { return filepath.Join(c.Home, "server.log") }
 
@@ -113,9 +110,6 @@ func (c Config) UpdateStatusFile() string { return filepath.Join(c.Home, "update
 
 // UpdateLogFile is where an update started from the page writes what it does.
 func (c Config) UpdateLogFile() string { return filepath.Join(c.Home, "update.log") }
-
-// VersionsDir holds every published version of every page.
-func (c Config) VersionsDir() string { return filepath.Join(c.Home, "versions") }
 
 // OwnerBase is the owner's address, as the CLI and agents reach it.
 func (c Config) OwnerBase() string { return fmt.Sprintf("http://127.0.0.1:%d", c.Port) }

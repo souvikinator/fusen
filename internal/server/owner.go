@@ -10,7 +10,6 @@ import (
 
 	"github.com/souvikinator/fusen/internal/agents"
 	"github.com/souvikinator/fusen/internal/handoff"
-	"github.com/souvikinator/fusen/internal/inside"
 	"github.com/souvikinator/fusen/internal/overlay"
 	"github.com/souvikinator/fusen/internal/people"
 	"github.com/souvikinator/fusen/internal/presence"
@@ -46,6 +45,7 @@ func (s *Server) ownerHandler() http.Handler {
 	handle("POST /api/pages/{page}/comments/{comment}/resolve", s.commentAction("resolve"))
 	handle("POST /api/pages/{page}/comments/{comment}/reopen", s.commentAction("reopen"))
 	handle("POST /api/pages/{page}/comments/{comment}/public", s.commentAction("public"))
+	handle("POST /api/pages/{page}/comments/{comment}/ask-again", s.commentAction("ask-again"))
 
 	byKey("POST /api/pages", api(s.log, s.openPage))
 	byKey("POST /api/comments/{comment}/reply", api(s.log, s.reply))
@@ -318,10 +318,11 @@ func (s *Server) reply(r *http.Request) (any, error) {
 }
 
 var commentActions = map[string]func(s *store.Store, pageID, id string) (store.Comment, error){
-	"resolve": (*store.Store).Resolve,
-	"reopen":  (*store.Store).Reopen,
-	"public":  (*store.Store).Reveal,
-	"delete":  removeComment,
+	"resolve":   (*store.Store).Resolve,
+	"reopen":    (*store.Store).Reopen,
+	"public":    (*store.Store).Reveal,
+	"ask-again": (*store.Store).AskAgain,
+	"delete":    removeComment,
 }
 
 func removeComment(s *store.Store, pageID, id string) (store.Comment, error) {
@@ -353,16 +354,9 @@ func (s *Server) deleteComment(r *http.Request) (any, error) {
 
 func (s *Server) removePage(r *http.Request) (any, error) {
 	id := r.PathValue("page")
-	files, err := s.store.RemovePage(id)
+	err := s.store.RemovePage(id)
 	if err != nil {
 		return nil, err
-	}
-	versions := s.cfg.VersionsDir()
-	for _, file := range append(files, id) {
-		err := inside.Remove(versions, file)
-		if err != nil {
-			s.log.Warn("remove version", "file", file, "err", err)
-		}
 	}
 	s.watcher.Forget(id)
 	s.sharesChanged(id)
@@ -394,7 +388,7 @@ func handoffQuery(r *http.Request) (handoff.Query, error) {
 }
 
 func (s *Server) confirmHandoff(r *http.Request) (any, error) {
-	count, err := s.store.Confirm(r.PathValue("handoff"))
+	count, err := s.handoff.Confirm(r.PathValue("handoff"))
 	if err != nil {
 		return nil, err
 	}
@@ -402,7 +396,7 @@ func (s *Server) confirmHandoff(r *http.Request) (any, error) {
 }
 
 func (s *Server) releaseHandoff(r *http.Request) (any, error) {
-	count, err := s.store.Release(r.PathValue("handoff"))
+	count, err := s.handoff.Release(r.PathValue("handoff"))
 	if err != nil {
 		return nil, err
 	}
@@ -414,7 +408,7 @@ func (s *Server) turnStarted(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.presence.TurnStarted(query.Session, query.Agent, query.Owner)
+	s.handoff.TurnStarted(query)
 	return map[string]any{"ok": true}, nil
 }
 
@@ -423,7 +417,10 @@ func (s *Server) turnEnded(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.presence.TurnEnded(query.Session, query.Owner)
+	err = s.handoff.TurnEnded(query)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{"ok": true}, nil
 }
 

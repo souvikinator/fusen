@@ -152,7 +152,7 @@ async function singleAndBusy({ check, owner }) {
   await shell(`window.fetch = window.__fetch; return 1`);
 }
 
-async function askedWhileWorking({ check, owner, handOver }) {
+async function askedWithNoAnswer({ check, owner, handOver }) {
   const { shell, pressKey } = owner;
   const delivered = await handOver();
   check(
@@ -164,10 +164,8 @@ async function askedWhileWorking({ check, owner, handOver }) {
   await shell(`${TRASH(4)}.click(); return 1`);
   const waiting = await openedConfirm(owner);
   check(
-    'an ask the agent is working on warns that its answer will be dropped, and focus is on Cancel',
-    waiting?.text === 'Delete this message? The agent is working on this. Its answer will be dropped.' &&
-      waiting.yes === 'Delete' &&
-      waiting.focus === 'Cancel',
+    'an ask whose turn ended with no answer says nothing of a dropped answer, and focus is on Cancel',
+    waiting?.text === 'Delete this message?' && waiting.yes === 'Delete' && waiting.focus === 'Cancel',
     JSON.stringify(waiting),
   );
   await pressKey('Escape');
@@ -354,7 +352,7 @@ export async function ownerDeletes(context) {
   );
   await shell(`${TRASH(1)}.blur(); return 1`);
   const ask = await say({ body: 'Which commit broke it?', parentId: thread.id, ask: true });
-  await askedWhileWorking({ ...context, ask });
+  await askedWithNoAnswer({ ...context, ask });
   await questionAndAnswer({ ...context, ask });
   await oneConfirmAtATime(context);
   await singleAndBusy(context);

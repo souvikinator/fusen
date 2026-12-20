@@ -69,6 +69,7 @@ type timer interface{ Stop() bool }
 // Tracker remembers every session's listener; it is safe for concurrent use.
 type Tracker struct {
 	onChange  func(session string)
+	onGone    func(session string, owner int)
 	updated   *signal.Broadcast
 	now       func() time.Time
 	after     func(wait time.Duration, do func()) timer
@@ -83,6 +84,7 @@ type Tracker struct {
 func New(onChange func(session string)) *Tracker {
 	return &Tracker{
 		onChange:  onChange,
+		onGone:    func(string, int) {},
 		updated:   signal.New(),
 		now:       time.Now,
 		after:     func(wait time.Duration, do func()) timer { return time.AfterFunc(wait, do) },
@@ -104,6 +106,10 @@ func untilGone(pid int, gone func()) (unwatch func()) {
 	}()
 	return unwatch
 }
+
+// WhenOwnerGone calls gone when the agent process of a turn exits while the turn runs. Call it before
+// the Tracker is used.
+func (t *Tracker) WhenOwnerGone(gone func(session string, owner int)) { t.onGone = gone }
 
 // Changed returns a channel that closes the next time any session's presence may have changed. Take it
 // before reading the state.
@@ -217,6 +223,7 @@ func (t *Tracker) ownerGone(session string, owner int, gone *turn) {
 	t.mu.Unlock()
 	if isCurrent {
 		t.notify(session)
+		t.onGone(session, owner)
 	}
 }
 

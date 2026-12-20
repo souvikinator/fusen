@@ -71,8 +71,8 @@ A guest who opens one tab too many is asked to close one. Their other tabs stay 
 
 | File                               | Holds                                                    |
 | ---------------------------------- | -------------------------------------------------------- |
-| `state.json`                       | Pages and threads                                        |
-| `versions/`                        | Published copies                                         |
+| `pages/<page-id>/page.json`        | One page, with its threads and links                     |
+| `pages/<page-id>/versions/`        | The page's published copies                              |
 | `key`                              | The owner key that proves it's you. Readable only by you |
 | `settings.json`                    | [Your settings](#settingsjson)                           |
 | `cloudflare.json`                  | Your Worker                                              |

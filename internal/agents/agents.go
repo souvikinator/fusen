@@ -86,3 +86,7 @@ func (d Driver) Waker(in *InstallContext) Waker {
 	}
 	return d.waker(in)
 }
+
+// TurnsSurviveQuit reports whether a turn goes on when the agent's own process is killed, because
+// something else runs it: Codex's turns run in its app-server daemon, which finishes and answers.
+func (d Driver) TurnsSurviveQuit() bool { return d.waker != nil }

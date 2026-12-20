@@ -10,6 +10,7 @@ import {
   bodyOf,
   composerModes,
   isNewSince,
+  isUnanswered,
   laneGroups,
   lastRow,
   messagesOf,
@@ -307,6 +308,15 @@ function ThreadHead({ thread, number, view, actions, onClose }) {
   `;
 }
 
+function AskAgain({ thread, canAsk, actions }) {
+  return html`
+    <div class="unanswered">
+      <p class="note">The agent stopped before it answered.</p>
+      ${canAsk && html`<button class="btn ghost" onClick=${() => actions.askAgain(thread.id)}>Ask again</button>`}
+    </div>
+  `;
+}
+
 function useNewSince(lastSeen, viewer) {
   const [since] = useState(lastSeen);
   return (comment) => isNewSince(comment, since, viewer);
@@ -336,6 +346,7 @@ function ThreadContent({ thread, number, look, guest, actions, byTap, onClose })
     <${ThreadHead} thread=${thread} number=${number} view=${view} actions=${actions} onClose=${onClose} />
     <${QuoteLine} anchor=${thread.anchor} />
     <${Messages} thread=${thread} view=${view} removal=${removal} onReveal=${actions.makePublic} />
+    ${isUnanswered(thread, look) && html`<${AskAgain} thread=${thread} canAsk=${look.viewer === 'owner'} actions=${actions} />`}
     ${
       isOpen &&
       html`<${ReplyBox} modes=${composerModes(look.viewer, thread)} word="Reply" isNew=${false} isFocused=${false}

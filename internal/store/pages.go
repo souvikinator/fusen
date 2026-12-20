@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"crypto/rand"
 	"errors"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -58,27 +57,18 @@ func (d *state) pageForFile(file string) *Page {
 // ErrOnline means a page can't be removed while it is published online.
 var ErrOnline = errors.New("this page is still published online; take it down from the Share panel first")
 
-// RemovePage forgets a page and returns its version files for the caller to delete.
-func (s *Store) RemovePage(id string) (versionFiles []string, err error) {
-	err = s.write(func(d *state) ([]string, error) {
+// RemovePage forgets a page and deletes its folder, with its comments and version files.
+func (s *Store) RemovePage(id string) error {
+	return s.write(func(d *state) ([]string, error) {
 		if d.Pages[id] == nil {
 			return nil, ErrNoPage
 		}
 		if d.Gists[id] != nil || d.Cloudflare[id] != nil {
 			return nil, ErrOnline
 		}
-		delete(d.Pages, id)
-		maps.DeleteFunc(d.Comments, func(_ string, comment *Comment) bool { return comment.PageID == id })
-		maps.DeleteFunc(d.Shares, func(_ string, share *Share) bool { return share.PageID == id })
-		maps.DeleteFunc(d.Versions, func(_ string, version *Version) bool {
-			if version.PageID == id {
-				versionFiles = append(versionFiles, version.File)
-			}
-			return version.PageID == id
-		})
+		d.dropPage(id)
 		return []string{id}, nil
 	})
-	return versionFiles, err
 }
 
 // Page returns the page with this id.

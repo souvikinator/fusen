@@ -154,7 +154,7 @@ func (s *Server) guestContent(w http.ResponseWriter, r *http.Request) {
 		s.guestErrorPage(w, store.ErrNoVersion)
 		return
 	}
-	page, err := readPageFile(version.File)
+	page, err := readPageFile(s.store.VersionFile(version))
 	if err != nil {
 		s.guestErrorPage(w, err)
 		return
@@ -194,7 +194,8 @@ type guestThread struct {
 
 func asGuest(comment store.Comment, viewer string) guestComment {
 	mine := viewer != "" && comment.GuestID == viewer
-	comment.GuestID, comment.AskID, comment.SentAt, comment.DeliveredAt = "", "", nil, nil
+	comment.GuestID, comment.AskID = "", ""
+	comment.SentAt, comment.DeliveredAt, comment.UnansweredAt = nil, nil, nil
 	if comment.Status != store.CommentResolved {
 		comment.Status = store.CommentPosted
 	}

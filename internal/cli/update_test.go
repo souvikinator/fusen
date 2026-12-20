@@ -14,6 +14,8 @@ import (
 	"github.com/souvikinator/fusen/internal/client"
 	"github.com/souvikinator/fusen/internal/cloudflare"
 	"github.com/souvikinator/fusen/internal/config"
+	"github.com/souvikinator/fusen/internal/safefile"
+	"github.com/souvikinator/fusen/internal/store"
 	"github.com/souvikinator/fusen/internal/update"
 )
 
@@ -74,6 +76,7 @@ type updateWorld struct {
 	out      *bytes.Buffer
 	exe      string
 	state    string
+	pages    string
 	releases *fakeReleases
 	server   *fakeServer
 	cf       *fakeDeployer
@@ -83,6 +86,7 @@ type updateWorld struct {
 type updateOptions struct {
 	version   string
 	state     string
+	pages     map[string]string // files to put in the pages folder, by path inside it
 	connected bool
 	terminal  bool
 	answers   []string
@@ -107,7 +111,18 @@ func newUpdateWorld(t *testing.T, opts updateOptions) *updateWorld {
 		t.Fatal(err)
 	}
 	if opts.state != "" {
-		err = os.WriteFile(cfg.StateFile(), []byte(opts.state), 0o600)
+		err = os.WriteFile(store.LegacyStateFile(fusenHome), []byte(opts.state), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, content := range opts.pages {
+		file := filepath.Join(store.PagesDir(fusenHome), name)
+		err = os.MkdirAll(filepath.Dir(file), 0o700)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = os.WriteFile(file, []byte(content), 0o600)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -131,7 +146,7 @@ func newUpdateWorld(t *testing.T, opts updateOptions) *updateWorld {
 		env: Env{Executable: exe, Version: version, Stdout: &out, StdinIsTerminal: opts.terminal, StdoutIsTerminal: opts.terminal},
 	}
 	world := &updateWorld{
-		out: &out, exe: exe, state: cfg.StateFile(), log: &log, cf: deployer,
+		out: &out, exe: exe, state: store.LegacyStateFile(fusenHome), pages: store.PagesDir(fusenHome), log: &log, cf: deployer,
 		releases: &fakeReleases{latest: update.Release{Version: newVersion}},
 		server:   &fakeServer{log: &log, health: newVersion},
 	}
@@ -555,4 +570,91 @@ func TestUpdateOverwritesARunningStatusLeftByTheServer(t *testing.T) {
 		t.Errorf("status: %+v", status)
 	}
 	hasContent(t, w.exe, newProgram)
+}
+
+var seededPages = map[string]string{
+	"p_1/page.json":         `{"format":3,"page":{"id":"p_1"}}`,
+	"p_1/versions/v-1.html": "<p>one</p>",
+	"p_2/page.json":         `{"format":3,"page":{"id":"p_2"}}`,
+}
+
+func TestUpdateKeepsThePagesAsLinksAndDropsThemWhenItWorked(t *testing.T) {
+	t.Parallel()
+	w := newUpdateWorld(t, updateOptions{pages: seededPages})
+	w.u.runFinish = func(context.Context, string) error {
+		for name, content := range seededPages {
+			hasContent(t, filepath.Join(w.pages+".prev", name), content)
+			sameFile(t, filepath.Join(w.pages, name), filepath.Join(w.pages+".prev", name))
+		}
+		return nil
+	}
+	err := w.u.run(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	isGone(t, w.pages+".prev")
+	for name, content := range seededPages {
+		hasContent(t, filepath.Join(w.pages, name), content)
+	}
+}
+
+func sameFile(t *testing.T, a, b string) {
+	t.Helper()
+	first, err := os.Stat(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := os.Stat(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(first, second) {
+		t.Errorf("%s and %s are not the same file", a, b)
+	}
+}
+
+func TestUpdateRollbackPutsTheKeptPagesBack(t *testing.T) {
+	t.Parallel()
+	w := newUpdateWorld(t, updateOptions{pages: seededPages})
+	w.u.runFinish = func(context.Context, string) error {
+		err := safefile.Write(filepath.Join(w.pages, "p_1", "page.json"), []byte(`{"format":4}`), safefile.PrivateFile)
+		if err != nil {
+			return err
+		}
+		err = os.RemoveAll(filepath.Join(w.pages, "p_2"))
+		if err != nil {
+			return err
+		}
+		err = os.MkdirAll(filepath.Join(w.pages, "p_3"), 0o700)
+		if err != nil {
+			return err
+		}
+		return errFinish
+	}
+	err := w.u.run(context.Background(), true)
+	if exitCode(t, err) != 1 {
+		t.Fatalf("exit: %v", err)
+	}
+	for name, content := range seededPages {
+		hasContent(t, filepath.Join(w.pages, name), content)
+	}
+	isGone(t, w.pages+".prev", filepath.Join(w.pages, "p_3"))
+}
+
+func TestUpdateRollbackRemovesThePagesTheNewVersionMade(t *testing.T) {
+	t.Parallel()
+	w := newUpdateWorld(t, updateOptions{state: oldState})
+	w.u.runFinish = func(context.Context, string) error {
+		err := os.MkdirAll(filepath.Join(w.pages, "p_1"), 0o700)
+		if err != nil {
+			return err
+		}
+		return errFinish
+	}
+	err := w.u.run(context.Background(), true)
+	if exitCode(t, err) != 1 {
+		t.Fatalf("exit: %v", err)
+	}
+	hasContent(t, w.state, oldState)
+	isGone(t, w.pages, w.pages+".prev")
 }

@@ -82,3 +82,43 @@ func TestMkdirAllMakesNestedFolders(t *testing.T) {
 		t.Errorf("folder: %v %v", info, err)
 	}
 }
+
+func TestRemoveAllDeletesAFolderWithItsContentAndNothingOutside(t *testing.T) {
+	t.Parallel()
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "pages")
+	folder := filepath.Join(dir, "p_1", "versions")
+	err := os.MkdirAll(folder, 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = os.WriteFile(filepath.Join(folder, "v-1.html"), []byte("x"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := filepath.Join(parent, "settings.json")
+	err = os.WriteFile(outside, []byte("{}"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = inside.RemoveAll(dir, "../settings.json")
+	if err == nil {
+		t.Error("removed a file outside the folder")
+	}
+	err = inside.RemoveAll(dir, "p_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = inside.RemoveAll(dir, "p_1")
+	if err != nil {
+		t.Errorf("removing a folder that is gone: %v", err)
+	}
+	_, err = os.Stat(filepath.Join(dir, "p_1"))
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the folder is still there (%v)", err)
+	}
+	_, err = os.Stat(outside)
+	if err != nil {
+		t.Errorf("the file outside is gone: %v", err)
+	}
+}

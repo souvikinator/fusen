@@ -54,7 +54,7 @@ CI runs `make check` and `make e2e`. `make e2e` uses ports 4797 to 4799; set `E2
 | `cmd/fusen`       | the binary                                                                               |
 | `internal/cli`    | the commands                                                                             |
 | `internal/server` | the local server: the owner API, guest links, publishing, the Worker sync                |
-| `internal/store`  | pages and comments, saved in `~/.fusen/state.json`                                       |
+| `internal/store`  | pages and comments, one folder per page in `~/.fusen/pages`                              |
 | `internal/agents` | one driver per coding agent; [its README](internal/agents/README.md) says how to add one |
 | `web/overlay`     | the comment layer in the browser                                                         |
 | `web/worker`      | the Cloudflare Worker that serves shared links                                           |

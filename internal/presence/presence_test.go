@@ -602,3 +602,24 @@ func TestUntilGoneHearsAProcessExitUnlessUnwatched(t *testing.T) {
 		unwatch()
 	}
 }
+
+func TestTheOwnerGoneCallbackHearsOnlyOfAProcessThatExitsInATurn(t *testing.T) {
+	t.Parallel()
+	type gone struct {
+		session string
+		owner   int
+	}
+	var heard []gone
+	tracker, _, procs := newTrackerWithProcesses(func(string) {})
+	tracker.WhenOwnerGone(func(session string, owner int) { heard = append(heard, gone{session, owner}) })
+	tracker.TurnStarted("s", "claude", 100)
+	tracker.TurnStarted("t", "claude", 200)
+	tracker.TurnEnded("t", 200)
+
+	procs.exit(100)
+	procs.exit(200)
+
+	if len(heard) != 1 || heard[0] != (gone{"s", 100}) {
+		t.Errorf("heard %+v, want only session s's process 100", heard)
+	}
+}

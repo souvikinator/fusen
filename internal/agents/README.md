@@ -167,6 +167,34 @@ It also ends when the server says idle, superseded or taken, when the session cl
 agent process is gone, or on an error: a failed report or a lost watch ends it with that error. The
 woken turn runs `listen` again, which starts the next listener.
 
+## When an ask counts as unanswered
+
+An ask the agent got and then stopped on (Esc, a model error, a kill) is marked `unansweredAt`, and
+the page says `No answer` with an Ask again button. The mark goes on only when the turn that
+**received** the ask has ended, or its agent process went away, with no agent reply in the thread
+since the ask was sent. `internal/handoff/lost.go` follows each hand-over in memory for that:
+
+1. The hand-over names the asks, the session and the agent process (`owner`).
+2. The turn that gets them is the one running when a typed prompt takes them (`pending-comments`),
+   otherwise the owner's next `turn-started`. A `turn-ended` before that belongs to the turn before
+   (Pi reports a turn's end twice; Codex has the `Stop` hook and the daemon watch) and marks nothing.
+3. The `confirm` can come before the turn starts (Claude Code, Codex) or after it, even after it
+   ended (a plugin whose post resolves with the turn): the mark waits for both the confirm and the
+   end.
+4. A `release` forgets the hand-over, and an agent reply clears the mark, even a late one.
+
+The order of events per agent:
+
+| Agent                  | Order                                                                                                             |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Claude Code            | turn ends, hand-over, confirm (before the hook exits 2), woken turn starts, reply, turn ends                      |
+| Codex                  | turn ends, hand-over, wake, confirm and the daemon's `turn-started` in either order, reply, turn ends             |
+| OpenCode, Pi, oh-my-pi | turn ends, hand-over, the plugin posts, the turn starts and the confirm follows in either order, reply, turn ends |
+
+A restart of fusen forgets the turns and the hand-overs, so an ask delivered before it stays
+delivered and is never marked. The agent process exiting marks its confirmed asks too, except for
+Codex, whose daemon finishes the turn and answers after its window is gone.
+
 ## Adding an agent
 
 1. Find how the agent runs something when a turn **starts** and when it **ends** (hooks, or a

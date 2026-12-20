@@ -43,7 +43,7 @@ func (s *Server) renewShell(ctx context.Context, pageID string, conn *cloudflare
 	if latest.Number != record.Version {
 		return nil
 	}
-	html, err := os.ReadFile(latest.File)
+	html, err := os.ReadFile(s.store.VersionFile(latest))
 	if err != nil {
 		return fmt.Errorf("read version %d of %s: %w", latest.Number, pageID, err)
 	}

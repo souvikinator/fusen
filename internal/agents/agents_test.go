@@ -473,3 +473,13 @@ func TestOnlyClaudeCanTellAHeadlessRunFromItsEnvironment(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyAWakerDriversTurnsSurviveTheAgentProcess(t *testing.T) {
+	t.Parallel()
+	for _, driver := range Drivers {
+		want := driver.Name == "codex"
+		if driver.TurnsSurviveQuit() != want {
+			t.Errorf("%s: TurnsSurviveQuit = %v, want %v", driver.Name, !want, want)
+		}
+	}
+}

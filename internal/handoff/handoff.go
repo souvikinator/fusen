@@ -51,6 +51,7 @@ type Handoff struct {
 	pageURL  func(pageID string) string
 
 	exists func(pid int) bool
+	lost   *lost
 
 	mu        sync.Mutex
 	listeners map[string]listener
@@ -64,7 +65,7 @@ type listener struct {
 
 // New returns a Handoff over st that reports listeners to tracker.
 func New(st *store.Store, tracker *presence.Tracker, pageURL func(pageID string) string) *Handoff {
-	return &Handoff{store: st, presence: tracker, pageURL: pageURL, exists: proc.Exists, listeners: map[string]listener{}}
+	return &Handoff{store: st, presence: tracker, pageURL: pageURL, exists: proc.Exists, lost: newLost(st), listeners: map[string]listener{}}
 }
 
 // Pull returns what is waiting right now, without waiting, even in the middle of a turn: its caller
@@ -75,10 +76,16 @@ func (h *Handoff) Pull(q Query) (Result, error) {
 		return Result{Status: StatusNone}, nil
 	}
 	result, done, err := h.check(q, false)
-	if err != nil || done {
+	if err != nil {
 		return result, err
 	}
-	return Result{Status: StatusNone}, nil
+	if !done {
+		return Result{Status: StatusNone}, nil
+	}
+	if result.Handoff != "" && h.presence.InTurn(q.Session, q.Owner) {
+		h.lost.joinedTurn(result.Handoff)
+	}
+	return result, nil
 }
 
 // Wait holds until there are comments, the session owns no pages, or the wait ends. A listener is
@@ -121,7 +128,7 @@ func (h *Handoff) Wait(ctx context.Context, q Query, timeout time.Duration) (Res
 
 func (h *Handoff) handOver(ctx context.Context, session string, mine chan struct{}, result Result) (Result, error) {
 	if ctx.Err() != nil && result.Handoff != "" {
-		_, releaseErr := h.store.Release(result.Handoff)
+		_, releaseErr := h.Release(result.Handoff)
 		h.finish(session, mine, presence.ReasonGone)
 		return Result{}, errors.Join(fmt.Errorf("listener went away: %w", ctx.Err()), releaseErr)
 	}
@@ -183,7 +190,7 @@ func (h *Handoff) check(q Query, inTurn bool) (result Result, done bool, err err
 		return Result{}, false, nil
 	}
 	pages := h.store.PagesOfSession(q.Session)
-	handed, taken, err := h.take(pages)
+	handed, taken, err := h.take(q, pages)
 	if err != nil || taken {
 		return handed, taken, err
 	}
@@ -193,7 +200,7 @@ func (h *Handoff) check(q Query, inTurn bool) (result Result, done bool, err err
 	return Result{}, false, nil
 }
 
-func (h *Handoff) take(pages []store.Page) (result Result, taken bool, err error) {
+func (h *Handoff) take(q Query, pages []store.Page) (result Result, taken bool, err error) {
 	ids := make([]string, 0, len(pages))
 	byID := make(map[string]store.Page, len(pages))
 	for _, page := range pages {
@@ -204,6 +211,44 @@ func (h *Handoff) take(pages []store.Page) (result Result, taken bool, err error
 	if err != nil || len(comments) == 0 {
 		return Result{}, false, err
 	}
+	h.lost.handed(q, handoffID, comments)
 	text := formatPending(byID, comments, h.store.Thread, h.pageURL)
 	return Result{Status: StatusComments, Text: text, Handoff: handoffID}, true, nil
+}
+
+// Confirm marks a hand-over's comments delivered and returns how many.
+func (h *Handoff) Confirm(handoffID string) (int, error) {
+	count, err := h.store.Confirm(handoffID)
+	if err != nil {
+		return 0, fmt.Errorf("confirm: %w", err)
+	}
+	return count, h.lost.confirmed(handoffID)
+}
+
+// Release puts a hand-over's comments back in the queue and returns how many.
+func (h *Handoff) Release(handoffID string) (int, error) {
+	count, err := h.store.Release(handoffID)
+	h.lost.released(handoffID)
+	if err != nil {
+		return 0, fmt.Errorf("release: %w", err)
+	}
+	return count, nil
+}
+
+// TurnStarted records that the agent process q.Owner started a turn.
+func (h *Handoff) TurnStarted(q Query) {
+	h.presence.TurnStarted(q.Session, q.Agent, q.Owner)
+	h.lost.turnStarted(q.Session, q.Owner)
+}
+
+// TurnEnded records that the agent process q.Owner's turn ended, and marks the asks that turn got
+// and left without an answer.
+func (h *Handoff) TurnEnded(q Query) error {
+	h.presence.TurnEnded(q.Session, q.Owner)
+	return h.lost.turnEnded(q.Session, q.Owner)
+}
+
+// OwnerGone marks the asks an agent process got and left without an answer when it went away.
+func (h *Handoff) OwnerGone(session string, owner int) error {
+	return h.lost.ownerGone(session, owner)
 }

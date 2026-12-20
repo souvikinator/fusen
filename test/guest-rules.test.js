@@ -92,7 +92,7 @@ test('an anchor is cleaned like on the wifi link', () => {
 const shown = (thread) => ({ id: thread.id, mine: thread.mine, status: thread.status });
 
 test('a guest sees what they see on the wifi link', () => {
-  const agentOnly = new Set(['guestId', 'askId', 'sentAt', 'deliveredAt']);
+  const agentOnly = new Set(['guestId', 'askId', 'sentAt', 'deliveredAt', 'unansweredAt']);
   for (const { name, viewer, threads, expect } of visibilityCases) {
     const seen = forViewer(threads, viewer, false);
     const got = seen.map((thread) => ({ ...shown(thread), replies: thread.replies.map((reply) => shown(reply)) }));

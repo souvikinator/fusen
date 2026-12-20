@@ -207,7 +207,7 @@ func TestWhatAGuestSeesMatchesTheSharedCases(t *testing.T) {
 			got = append(got, view)
 			for _, comment := range append([]store.Comment{public.Comment}, public.Replies...) {
 				shown := asGuest(comment, c.Viewer)
-				if shown.GuestID != "" || shown.AskID != "" || shown.SentAt != nil || shown.DeliveredAt != nil {
+				if shown.GuestID != "" || shown.AskID != "" || shown.SentAt != nil || shown.DeliveredAt != nil || shown.UnansweredAt != nil {
 					t.Errorf("%s: %s leaks agent details: %+v", c.Name, comment.ID, shown)
 				}
 			}
@@ -221,7 +221,7 @@ func TestWhatAGuestSeesMatchesTheSharedCases(t *testing.T) {
 func pageWith(t *testing.T, threads []store.Thread) (s *Server, pageID string) {
 	t.Helper()
 	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "state.json"), nil)
+	st, err := store.Open(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

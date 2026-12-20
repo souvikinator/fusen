@@ -4,16 +4,11 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"time"
 
-	"github.com/souvikinator/fusen/internal/inside"
-	"github.com/souvikinator/fusen/internal/safefile"
 	"github.com/souvikinator/fusen/internal/snapshot"
 	"github.com/souvikinator/fusen/internal/store"
 )
@@ -365,31 +360,12 @@ func (s *Server) versionOf(job *publishJob) (store.Version, error) {
 }
 
 func (s *Server) saveVersion(pageID string, html []byte, checksum string) (store.Version, error) {
-	versions := s.cfg.VersionsDir()
-	err := inside.MkdirAll(versions, pageID, safefile.PrivateDir)
+	version, leftover, err := s.store.AddVersion(store.NewVersion{PageID: pageID, HTML: html, Checksum: checksum})
 	if err != nil {
-		return store.Version{}, fmt.Errorf("save version: %w", err)
+		return store.Version{}, err
 	}
-	file, err := os.CreateTemp(filepath.Join(versions, pageID), "v-*.html")
-	if err != nil {
-		return store.Version{}, fmt.Errorf("save version: %w", err)
-	}
-	_, writeErr := file.Write(html)
-	syncErr := file.Sync()
-	closeErr := file.Close()
-	joined := errors.Join(writeErr, syncErr, closeErr)
-	if joined != nil {
-		return store.Version{}, fmt.Errorf("save version: %w", errors.Join(joined, inside.Remove(versions, file.Name())))
-	}
-	version, replaced, err := s.store.AddVersion(store.NewVersion{PageID: pageID, File: file.Name(), Bytes: int64(len(html)), Checksum: checksum})
-	if err != nil {
-		return store.Version{}, errors.Join(err, inside.Remove(versions, file.Name()))
-	}
-	for _, old := range replaced {
-		err := inside.Remove(versions, old)
-		if err != nil {
-			s.log.Warn("remove old version", "file", old, "err", err)
-		}
+	if leftover != nil {
+		s.log.Warn("remove old version", "err", leftover)
 	}
 	return version, nil
 }

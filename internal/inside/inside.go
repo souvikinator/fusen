@@ -20,6 +20,17 @@ func Remove(dir, path string) error {
 	})
 }
 
+// RemoveAll deletes path and everything under it; path must lie under dir, and one that is already gone is not an error.
+func RemoveAll(dir, path string) error {
+	return in(dir, path, func(root *os.Root, name string) error {
+		err := root.RemoveAll(name)
+		if err != nil {
+			return fmt.Errorf("remove all: %w", err)
+		}
+		return nil
+	})
+}
+
 // MkdirAll creates dir if needed, then path and any missing parents under it, with mode.
 func MkdirAll(dir, path string, mode fs.FileMode) error {
 	err := os.MkdirAll(dir, mode)

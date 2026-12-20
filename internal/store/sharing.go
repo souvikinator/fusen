@@ -13,7 +13,8 @@ var (
 	ErrShareClosed = errors.New("this link has expired or was turned off")
 )
 
-// Version is the frozen copy of a page made at its latest publish.
+// Version is the frozen copy of a page made at its latest publish. File is the name of the copy in
+// the page's versions folder.
 type Version struct {
 	ID        string `json:"id"`
 	PageID    string `json:"pageId"`
@@ -52,13 +53,23 @@ type Gist struct {
 // NewVersion is a published copy to record.
 type NewVersion struct {
 	PageID   string
-	File     string
-	Bytes    int64
+	HTML     []byte
 	Checksum string
 }
 
-// AddVersion records a new published copy and returns the replaced versions' files to delete.
-func (s *Store) AddVersion(v NewVersion) (added Version, replaced []string, err error) {
+// AddVersion saves a published copy in the page's versions folder and records it. The file is written
+// before the store is locked, so a large page does not hold up other calls. Files of the versions it
+// replaces are removed afterwards; if that fails, the new version is saved all the same and leftover says why.
+func (s *Store) AddVersion(v NewVersion) (added Version, leftover, err error) {
+	_, exists := s.Page(v.PageID)
+	if !exists {
+		return Version{}, nil, ErrNoPage
+	}
+	name, err := s.layout.writeSnapshot(v.PageID, v.HTML)
+	if err != nil {
+		return Version{}, nil, err
+	}
+	var replaced []string
 	err = s.write(func(d *state) ([]string, error) {
 		if d.Pages[v.PageID] == nil {
 			return nil, ErrNoPage
@@ -74,16 +85,22 @@ func (s *Store) AddVersion(v NewVersion) (added Version, replaced []string, err 
 			ID:        newID("v", func(id string) bool { return d.Versions[id] != nil }),
 			PageID:    v.PageID,
 			Number:    number,
-			File:      v.File,
-			Bytes:     v.Bytes,
+			File:      name,
+			Bytes:     int64(len(v.HTML)),
 			Checksum:  v.Checksum,
 			CreatedAt: d.now(),
 		}
 		d.Versions[added.ID] = &added
 		return []string{v.PageID}, nil
 	})
-	return added, replaced, err
+	if err != nil {
+		return Version{}, nil, errors.Join(err, s.layout.removeSnapshots(v.PageID, name))
+	}
+	return added, s.layout.removeSnapshots(v.PageID, replaced...), nil
 }
+
+// VersionFile is the path of a version's published copy.
+func (s *Store) VersionFile(v Version) string { return s.layout.versionFile(v) }
 
 // NextVersion is the number the page's next published version will get.
 func (s *Store) NextVersion(pageID string) int {

@@ -18,8 +18,9 @@ const isAlive = (pid) => {
 
 const AGENT_PROCESS = fileURLToPath(new URL('e2e-agent-process.mjs', import.meta.url));
 
-export async function agents({ check, fusen, api, project, env, bin, port }) {
-  const { onFinish, finish } = finisher();
+// Stand-in agent processes: each is a real process that runs `fusen hook <event>` as its own child
+// for every event it is told, so what the server sees is what a real agent's hooks make it see.
+export function standInAgents({ bin, env, project, onFinish }) {
   const folder = fs.mkdtempSync(path.join(project, 'agents-'));
   let count = 0;
 
@@ -28,8 +29,7 @@ export async function agents({ check, fusen, api, project, env, bin, port }) {
     return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined;
   };
 
-  // A real process that runs `fusen hook <event>` as its own child for each event it is told.
-  function agent(session) {
+  return function agent(session) {
     count += 1;
     const dir = path.join(folder, `agent-${count}`);
     fs.mkdirSync(dir);
@@ -66,7 +66,12 @@ export async function agents({ check, fusen, api, project, env, bin, port }) {
       };
     };
     return { run, kill: () => proc.kill('SIGKILL') };
-  }
+  };
+}
+
+export async function agents({ check, fusen, api, project, env, bin, port }) {
+  const { onFinish, finish } = finisher();
+  const agent = standInAgents({ bin, env, project, onFinish });
 
   function review(session) {
     const file = `${session}.html`;

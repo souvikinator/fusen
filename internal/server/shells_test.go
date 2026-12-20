@@ -167,7 +167,7 @@ func TestAPageWhoseCopyIsGoneDoesNotStopTheOthersOrTheSync(t *testing.T) {
 	if !ok {
 		t.Fatal("the page has no version")
 	}
-	err := os.Remove(lost.File)
+	err := os.Remove(h.server.store.VersionFile(lost))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestTheSyncConnectsEvenWhenAPageCannotBeRenewed(t *testing.T) {
 	if !ok {
 		t.Fatal("the page has no version")
 	}
-	err := os.Remove(lost.File)
+	err := os.Remove(h.server.store.VersionFile(lost))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -157,6 +157,7 @@ func (d *state) attachReply(reply *Comment, parentID string) error {
 			reply.AskID = ask.ID
 			reply.Private = reply.Private || ask.Private
 		}
+		d.forEachAsk(root, func(asked *Comment) { asked.UnansweredAt = nil })
 	}
 	if reply.Author == AuthorUser && root.Status == CommentResolved {
 		root.reopen()
@@ -170,13 +171,22 @@ func (d *state) askAnswered(root *Comment, parentID string) *Comment {
 		return parent
 	}
 	var latest *Comment
+	d.forEachAsk(root, func(ask *Comment) {
+		if latest == nil || compareCreated(*ask, *latest) > 0 {
+			latest = ask
+		}
+	})
+	return latest
+}
+
+// forEachAsk calls do with each ask in the thread root opens.
+func (d *state) forEachAsk(root *Comment, do func(ask *Comment)) {
 	for _, comment := range d.Comments {
 		inThread := comment == root || string(comment.ParentID) == root.ID
-		if inThread && comment.IsAsk() && (latest == nil || compareCreated(*comment, *latest) > 0) {
-			latest = comment
+		if inThread && comment.IsAsk() {
+			do(comment)
 		}
 	}
-	return latest
 }
 
 func (c *Comment) reopen() {
@@ -295,6 +305,60 @@ func (s *Store) Resolve(pageID, commentID string) (Comment, error) {
 		return []string{root.PageID}, nil
 	})
 	return resolved, err
+}
+
+// MarkUnanswered notes that the turn which got each of these asks ended with no answer. It skips
+// an ask that is not delivered, or that the agent has replied to since it was sent.
+func (s *Store) MarkUnanswered(askIDs []string) error {
+	return s.write(func(d *state) ([]string, error) {
+		at := d.now()
+		var touched []string
+		for _, id := range askIDs {
+			ask := d.Comments[id]
+			if ask != nil && ask.IsAsk() && ask.Status == CommentDelivered && ask.UnansweredAt == nil && !d.answered(ask) {
+				ask.UnansweredAt = &at
+				touched = append(touched, ask.PageID)
+			}
+		}
+		return touched, nil
+	})
+}
+
+// answered reports whether the agent replied in the ask's thread after the ask was sent.
+func (d *state) answered(ask *Comment) bool {
+	rootID := d.rootOf(ask.ID).ID
+	for _, comment := range d.Comments {
+		if comment.Author == AuthorAgent && string(comment.ParentID) == rootID && !comment.CreatedAt.Before(ask.SentAt.Time) {
+			return true
+		}
+	}
+	return false
+}
+
+// AskAgain sends the asks in a comment's thread that the agent left unanswered once more.
+func (s *Store) AskAgain(pageID, commentID string) (Comment, error) {
+	var root Comment
+	err := s.write(func(d *state) ([]string, error) {
+		found := d.rootOf(commentID)
+		if found == nil || found.PageID != pageID {
+			return nil, ErrNoComment
+		}
+		at := d.now()
+		var touched []string
+		d.forEachAsk(found, func(ask *Comment) {
+			if ask.UnansweredAt != nil && ask.Status == CommentDelivered {
+				ask.Status, ask.SentAt = CommentSent, &at
+				ask.DeliveredAt, ask.UnansweredAt = nil, nil
+				touched = append(touched, ask.PageID)
+			}
+		})
+		if len(touched) == 0 {
+			return nil, ErrNotUnanswered
+		}
+		root = *found
+		return touched, nil
+	})
+	return root, err
 }
 
 // TakePending hands every waiting sent comment on these pages to one listener, oldest first.
