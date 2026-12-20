@@ -232,6 +232,20 @@ func TestSessionFromEnvironment(t *testing.T) {
 	}
 }
 
+func TestPiSessionVariableNamesTheSessionButNoAgent(t *testing.T) {
+	t.Parallel()
+	env := map[string]string{"PI_SESSION_ID": "pi-1"}
+	session, agent := FromEnvironment(func(name string) string { return env[name] })
+	if session != "pi-1" || agent != "" {
+		t.Fatalf("got %q %q", session, agent)
+	}
+	env["FUSEN_SESSION"] = "manual"
+	session, _ = FromEnvironment(func(name string) string { return env[name] })
+	if session != "manual" {
+		t.Fatalf("FUSEN_SESSION should win over PI_SESSION_ID, got %q", session)
+	}
+}
+
 func TestADryRunTellsNotInstalledFromOutOfDate(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()

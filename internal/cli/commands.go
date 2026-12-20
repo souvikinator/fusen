@@ -18,7 +18,6 @@ import (
 	"github.com/souvikinator/fusen/internal/agents"
 	"github.com/souvikinator/fusen/internal/client"
 	"github.com/souvikinator/fusen/internal/config"
-	"github.com/souvikinator/fusen/internal/handoff"
 	"github.com/souvikinator/fusen/internal/plain"
 	"github.com/souvikinator/fusen/internal/store"
 )
@@ -84,6 +83,11 @@ func runOpen(ctx context.Context, a *app, flags openFlags, file string) error {
 		a.openBrowser(ctx, opened.URL)
 	}
 	a.printf("Opened %s for review: %s\npage id: %s\n", opened.Page.Title, opened.URL, opened.Page.ID)
+	if opened.Page.Session == "" {
+		a.printf("No agent session ran this command, so comments on this page won't reach an agent.\n")
+		a.printf("Open it from a supported agent's session, or pass --session.\n")
+		return nil
+	}
 	a.printf("The user can now comment on the page. Their comments will reach you automatically when you end your turn;\n")
 	a.printf("edit the file to apply changes (the page reloads itself), then answer with `fusen reply <id> \"...\"`.\n")
 	a.printf("Only the user resolves threads.\n")
@@ -125,47 +129,6 @@ func runReply(ctx context.Context, a *app, id string, text []string) error {
 	}
 	a.printf("replied to %s\n", id)
 	return nil
-}
-
-var noCommentsMessage = map[handoff.Status]string{
-	handoff.StatusNone: "No new comments yet; the review is still open.",
-	handoff.StatusIdle: "No pages under review.",
-}
-
-func pullCmd(ctx context.Context, a *app) *cobra.Command {
-	var session string
-	cmd := &cobra.Command{
-		Use:   "pull",
-		Short: "Print comments waiting for this directory or session",
-		Args:  exactly(0),
-		RunE:  func(_ *cobra.Command, _ []string) error { return runPull(ctx, a, session) },
-	}
-	cmd.Flags().StringVar(&session, "session", "", "agent session id")
-	return a.configured(cmd)
-}
-
-func runPull(ctx context.Context, a *app, session string) error {
-	if !a.client.Alive(ctx) {
-		a.printf("No comments (fusen is not running).\n")
-		return nil
-	}
-	envSession, _ := agents.FromEnvironment(a.env.Getenv)
-	query := queryString(handoff.Query{Session: cmp.Or(session, envSession), Cwd: a.env.Cwd})
-	var result handoff.Result
-	err := a.client.Do(ctx, http.MethodGet, "/api/pending?"+query, nil, &result)
-	if err != nil {
-		return err
-	}
-	if result.Status != handoff.StatusComments {
-		a.printf("%s\n", noCommentsMessage[result.Status])
-		return nil
-	}
-	_, printErr := fmt.Fprintf(a.env.Stdout, "%s\n", result.Text)
-	settleErr := settle(ctx, a.client, result, printErr == nil)
-	if printErr != nil {
-		return errors.Join(fmt.Errorf("print comments: %w", printErr), settleErr)
-	}
-	return settleErr
 }
 
 func doneCmd(ctx context.Context, a *app) *cobra.Command {

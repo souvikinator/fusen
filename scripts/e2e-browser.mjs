@@ -117,8 +117,8 @@ await waitFor(async () => {
   return frame && contexts.get(frame.id);
 });
 
-const agentListens = () => {
-  const listener = listen({ bin: BIN, env, cwd: project, session: 'e2e', seconds: 180 });
+const agentListens = async () => {
+  const listener = await listen({ bin: BIN, env, cwd: project, session: 'e2e', seconds: 180, api, pageId });
   children.push(listener.child);
   return listener;
 };

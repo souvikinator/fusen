@@ -1,9 +1,12 @@
 // Package agents holds everything fusen knows about each coding agent.
 package agents
 
-import "slices"
+import (
+	"cmp"
+	"slices"
+)
 
-// Delivery is how an agent takes comments when a turn ends.
+// Delivery is how an agent's listener hands it comments.
 type Delivery int
 
 const (
@@ -17,8 +20,9 @@ const (
 
 // Driver is one coding agent.
 type Driver struct {
-	Name             string
-	Label            string
+	Name  string
+	Label string
+	// SessionVariables are variables only this agent sets, so they name the session and the agent.
 	SessionVariables []string
 	Delivery         Delivery
 	WakeVia          string
@@ -53,7 +57,9 @@ func Label(name string) string {
 
 // FromEnvironment returns the session id and agent name of the agent that ran this command.
 func FromEnvironment(getenv func(string) string) (session, agent string) {
-	session = getenv("FUSEN_SESSION")
+	// FUSEN_SESSION is set by a person or by fusen's OpenCode plugin, PI_SESSION_ID by Pi and
+	// oh-my-pi alike: neither says which agent runs the session.
+	session = cmp.Or(getenv("FUSEN_SESSION"), getenv("PI_SESSION_ID"))
 	for _, driver := range Drivers {
 		for _, name := range driver.SessionVariables {
 			value := getenv(name)

@@ -266,7 +266,7 @@ async function askFromSelection({ tab, check, api, pageId, focused, modeRows, op
 
 async function agentAnswers({ tab, check, fusen, api, pageId, agentListens, askThread }) {
   const { shell, shot } = tab;
-  const first = await handedOver(agentListens());
+  const first = await handedOver(await agentListens());
   check(
     'a listening agent gets the waiting ask at once, and only the ask',
     first.code === 2 && first.text.includes('Name the service') && !first.text.includes('Show p95 too'),
@@ -372,7 +372,7 @@ async function askPrivately({ tab, check, fusen, api, pageId, agentListens, pick
     ),
   );
   await shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
-  const second = await handedOver(agentListens());
+  const second = await handedOver(await agentListens());
   check(
     'the agent is told the question is private',
     second.code === 2 && second.text.includes('Is p95 worth adding?') && second.text.includes('It is private'),
@@ -437,10 +437,10 @@ async function askPrivately({ tab, check, fusen, api, pageId, agentListens, pick
 
 async function listeningAgent({ tab, check, agentListens }) {
   const { shell } = tab;
-  const idle = agentListens();
+  const idle = await agentListens();
   const handOver = async () => {
     const result = await handedOver(idle);
-    agentListens();
+    await agentListens();
     return result;
   };
   check('a listening agent shows as a dot', await waitFor(() => shell(`return !!q('.status .dot.listening')`), 5000));

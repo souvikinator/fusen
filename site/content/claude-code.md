@@ -14,13 +14,13 @@ description: "Review Claude Code's HTML output with comments: a background hook 
 fusen install claude
 ```
 
-This adds two hooks to `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`), and the fusen skill to
+This adds fusen's hooks to `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`), and the fusen skill to
 `~/.claude/skills/fusen/`. Restart any Claude Code sessions that are open, so they load the hooks.
 
 ## What you see
 
-When Claude finishes a turn, a hook starts listening in the background. Claude is idle: you can
-still type to it, and it uses no tokens.
+From your first message in a session, a hook listens in the background. Between turns Claude is
+idle: you can still type to it, and it uses no tokens.
 
 When you send a comment, Claude wakes up with it. In the terminal it shows as **Stop hook
 feedback**. Claude edits the file, answers under your comment, and listens again.
@@ -29,6 +29,8 @@ If you type to Claude yourself, any comments that are waiting go along with your
 
 ## Good to know
 
-- The listening lasts one day. After that, it starts again when Claude finishes its next turn.
+- The listening lasts one day after Claude's last turn. After that, it starts again with your next
+  message.
 - Comments go to the session that opened the page. Another Claude session in the same folder
   doesn't get them.
+- You need Claude Code {{< min-version "claude" >}} or newer.

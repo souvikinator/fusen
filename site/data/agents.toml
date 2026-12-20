@@ -2,23 +2,28 @@
 name = 'Claude Code'
 runs_on = 'Your Claude plan, or an API key'
 install = 'claude'
+min_version = '2.1.335'
 
 [[agents]]
 name = 'Codex'
 runs_on = 'Your ChatGPT plan, or an API key'
 install = 'codex'
+min_version = '0.148'
 
 [[agents]]
 name = 'OpenCode'
 runs_on = 'Any provider you have set up'
 install = 'opencode'
+min_version = '1.2.7'
 
 [[agents]]
 name = 'Pi'
 runs_on = 'Any provider you have set up'
 install = 'pi'
+min_version = '0.82'
 
 [[agents]]
 name = 'omp'
 runs_on = 'Any provider you have set up'
 install = 'omp'
+min_version = '18.19'

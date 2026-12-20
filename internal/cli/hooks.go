@@ -33,7 +33,6 @@ const (
 
 type hookInput struct {
 	SessionID string `json:"session_id"`
-	Cwd       string `json:"cwd"`
 }
 
 type hookFlags struct {
@@ -97,7 +96,6 @@ func runHook(ctx context.Context, a *app, flags hookFlags, event hookEvent) erro
 	}
 	query := handoff.Query{
 		Session: cmp.Or(flags.session, input.SessionID),
-		Cwd:     cmp.Or(input.Cwd, a.env.Cwd),
 		Agent:   flags.agent,
 		Owner:   cmp.Or(flags.owner, a.env.Parent),
 	}
@@ -193,7 +191,6 @@ func queryString(query handoff.Query) string { return client.Query(queryValues(q
 func queryValues(query handoff.Query) map[string]string {
 	return map[string]string{
 		"session": query.Session,
-		"cwd":     query.Cwd,
 		"agent":   query.Agent,
 		"owner":   strconv.Itoa(query.Owner),
 	}

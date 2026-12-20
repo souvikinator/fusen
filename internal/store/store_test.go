@@ -262,31 +262,25 @@ func TestReopeningAFileKeepsItsPageAndThreads(t *testing.T) {
 	}
 }
 
-func TestASessionClaimsUnownedPagesUnderItsDirectory(t *testing.T) {
+func TestAPageBelongsToTheSessionThatOpenedItAndNoOtherSessionSeesIt(t *testing.T) {
 	t.Parallel()
 	s, dir := newStore(t)
-	inside := mustOpenPage(t, s, filepath.Join(dir, "project", "a.html"))
-	outside := mustOpenPage(t, s, filepath.Join(t.TempDir(), "b.html"))
+	mine, err := s.OpenPage(OpenRequest{File: filepath.Join(dir, "a.html"), Session: "s1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.OpenPage(OpenRequest{File: filepath.Join(dir, "b.html"), Session: "s2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustOpenPage(t, s, filepath.Join(dir, "c.html"))
 
-	unclaimed := s.UnclaimedPages(filepath.Join(dir, "project"))
-	if len(unclaimed) != 1 || unclaimed[0].ID != inside.ID {
-		t.Fatalf("unclaimed under the directory: %+v", unclaimed)
+	pages := s.PagesOfSession("s1")
+	if len(pages) != 1 || pages[0].ID != mine.ID {
+		t.Fatalf("pages of s1: %+v", pages)
 	}
-	claimed, err := s.ClaimPages("s1", filepath.Join(dir, "project"))
-	if err != nil || len(claimed) != 1 || claimed[0].Session != "s1" {
-		t.Fatalf("claimed: %+v %v", claimed, err)
-	}
-	other, err := s.ClaimPages("s2", filepath.Join(dir, "project"))
-	if err != nil || len(other) != 0 {
-		t.Fatalf("a second session took an owned page: %+v", other)
-	}
-	unclaimed = s.UnclaimedPages(filepath.Join(dir, "project"))
-	if len(unclaimed) != 0 {
-		t.Fatalf("a claimed page still counts as unclaimed: %+v", unclaimed)
-	}
-	page, _ := s.Page(outside.ID)
-	if page.Session != "" {
-		t.Fatal("a page outside the directory was claimed")
+	if len(s.PagesOfSession("s3")) != 0 {
+		t.Fatal("a session got a page it did not open")
 	}
 }
 

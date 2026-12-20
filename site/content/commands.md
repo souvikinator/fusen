@@ -13,12 +13,11 @@ Add `--help` to any command to see how to use it.
 
 Your agent runs these. You rarely type them yourself.
 
-| Command                                                            | What it does                    |
-| ------------------------------------------------------------------ | ------------------------------- |
-| `fusen open <file> [--title] [--session] [--agent] [--no-browser]` | Show a page for review          |
-| `fusen reply <comment-id> <text>`                                  | Answer a thread as the agent    |
-| `fusen pull [--session]`                                           | Print comments that are waiting |
-| `fusen done <page-id>`                                             | End a review, as the agent      |
+| Command                                                            | What it does                 |
+| ------------------------------------------------------------------ | ---------------------------- |
+| `fusen open <file> [--title] [--session] [--agent] [--no-browser]` | Show a page for review       |
+| `fusen reply <comment-id> <text>`                                  | Answer a thread as the agent |
+| `fusen done <page-id>`                                             | End a review, as the agent   |
 
 ## Pages
 

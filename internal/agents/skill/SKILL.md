@@ -37,7 +37,6 @@ or share pages** yourself: the user does that from the page's Share button.
 
 ## Other commands
 
-- `fusen pull` — print comments that are waiting (useful if hooks are not installed).
 - `fusen list` — pages and open threads.
 - `fusen done <page-id>` — close a review yourself, only if the user asks.
 

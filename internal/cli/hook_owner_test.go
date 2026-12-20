@@ -59,7 +59,7 @@ func TestAListenerEndsQuietlyWhenItsOwnerIsGone(t *testing.T) {
 				w.parent = owner.Process.Pid
 			}
 			flags := append([]string{"--timeout", "30s"}, c.flags(owner.Process.Pid)...)
-			done := w.listenThroughATurn(id, "s1", flags...)
+			done := w.listenThroughATurn(id, flags...)
 			select {
 			case early := <-done:
 				t.Fatalf("the hook ended while its owner was alive: %+v", early)
@@ -115,7 +115,7 @@ func TestAListenerTurnedAwayByAnotherLiveAgentExitsQuietlyAtOnce(t *testing.T) {
 	w := newWorld(t)
 	id := w.openPage("owned.html", "<p>x</p>")
 	first := startOwner(t)
-	holding := w.listenThroughATurn(id, "s1", "--timeout", "30s", "--owner", strconv.Itoa(first.Process.Pid))
+	holding := w.listenThroughATurn(id, "--timeout", "30s", "--owner", strconv.Itoa(first.Process.Pid))
 
 	began := time.Now()
 	got := w.hook("listen", "s1", "--agent", "claude", "--timeout", "30s", "--owner", strconv.Itoa(os.Getpid()))

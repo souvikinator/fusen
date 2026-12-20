@@ -93,10 +93,10 @@ async function post(route, body) {
   return response.json();
 }
 
-async function openPage(name) {
+async function openPage(name, session) {
   const file = path.join(project, name);
   fs.writeFileSync(file, '<p>hello</p>');
-  const { page } = await post('/api/pages', { file, cwd: project });
+  const { page } = await post('/api/pages', { file, session });
   return page.id;
 }
 
@@ -172,7 +172,7 @@ async function host(agent, file) {
       },
       session: { prompt: (args) => deliver(args.body.parts[0].text) },
     };
-    const plugin = await FusenPlugin({ client, directory: project });
+    const plugin = await FusenPlugin({ client });
     const event = (type, properties) => plugin.event({ event: { type, properties } });
     return {
       ...common,
@@ -192,19 +192,43 @@ async function host(agent, file) {
       return deliver(text);
     },
   });
-  const context = (session) => ({
-    cwd: project,
-    sessionManager: { getSessionId: () => session },
-    ui: {
+  // Like Pi's, a context is unusable once its session is replaced, reloaded or shut down: every read throws.
+  const context = (session) => {
+    let isStale = false;
+    const live = (value) => {
+      if (isStale) {
+        throw new Error('This extension ctx is stale after session replacement or reload.');
+      }
+      return value;
+    };
+    const ui = {
       notify: (message) => {
         notices.push(message);
       },
-    },
-  });
+    };
+    return {
+      get sessionManager() {
+        return live({ getSessionId: () => session });
+      },
+      get ui() {
+        return live(ui);
+      },
+      goStale: () => {
+        isStale = true;
+      },
+    };
+  };
   return {
     ...common,
     startTurn: (session) => handlers.agent_start({}, context(session)),
     endTurn: (session) => handlers.agent_end({}, context(session)),
+    // A headless run: Pi fires both events, then shuts the session down before anything is awaited.
+    endTurnHeadless: (session) => {
+      const ended = context(session);
+      handlers.agent_end({}, ended);
+      handlers.agent_settled({}, ended);
+      ended.goStale();
+    },
     remove: () => handlers.session_shutdown(),
   };
 }
@@ -234,7 +258,7 @@ for (const agent of ['opencode', 'pi', 'omp']) {
   test(`the ${agent} plugin signals a turn, listens through it and hands comments over after it ends`, async () => {
     const fake = await host(agent, installedFiles()[agent]);
     const session = `${agent}-turn`;
-    const pageId = await openPage(`${agent}-turn.html`);
+    const pageId = await openPage(`${agent}-turn.html`, session);
     fake.startTurn(session);
     assert.ok(await waitUntil(() => isWorking(pageId)), 'the turn shows as working before any comment');
     const { name } = await agentOf(pageId);
@@ -256,7 +280,7 @@ for (const agent of ['opencode', 'pi', 'omp']) {
   test(`the ${agent} plugin reconnects after fusen restarts`, { timeout: 30_000 }, async () => {
     const fake = await host(agent, installedFiles()[agent]);
     const session = `${agent}-restart`;
-    const pageId = await openPage(`${agent}-restart.html`);
+    const pageId = await openPage(`${agent}-restart.html`, session);
     fake.startTurn(session);
     assert.ok(await waitUntil(() => isWorking(pageId)));
     fake.endTurn(session);
@@ -273,7 +297,7 @@ for (const agent of ['opencode', 'pi', 'omp']) {
   test(`the ${agent} plugin releases the comments when it cannot post them`, async () => {
     const fake = await host(agent, installedFiles()[agent]);
     const session = `${agent}-failed`;
-    const pageId = await openPage(`${agent}-failed.html`);
+    const pageId = await openPage(`${agent}-failed.html`, session);
     fake.failDelivery(true);
     fake.startTurn(session);
     assert.ok(await waitUntil(() => isWorking(pageId)));
@@ -299,7 +323,7 @@ for (const agent of ['pi', 'omp']) {
   test(`the ${agent} plugin has a listener from the turn start, even if the turn never reports its end`, async () => {
     const fake = await host(agent, installedFiles()[agent]);
     const session = `${agent}-cut`;
-    const pageId = await openPage(`${agent}-cut.html`);
+    const pageId = await openPage(`${agent}-cut.html`, session);
     fake.startTurn(session);
     assert.ok(await waitUntil(() => isWorking(pageId)));
     await ask(pageId, 'after the error');
@@ -311,6 +335,43 @@ for (const agent of ['pi', 'omp']) {
     await done(pageId);
   });
 }
+
+for (const agent of ['pi', 'omp']) {
+  test(`the ${agent} plugin reads nothing from Pi's context once the turn's events returned`, async () => {
+    const { file, lines, pids } = stubbed(agent);
+    const fake = await host(agent, file);
+    const rejections = [];
+    const onRejection = (reason) => {
+      rejections.push(reason);
+    };
+    process.on('unhandledRejection', onRejection);
+    try {
+      fake.startTurn('s1');
+      assert.ok(await waitUntil(() => pids('listen').length === 1));
+      process.kill(pids('listen')[0], 'SIGUSR1');
+      assert.ok(await waitUntil(() => lines().includes('listening s1')));
+      fake.endTurnHeadless('s1');
+      const turnEnded = () => lines().filter((line) => line.startsWith('turn-ended s1')).length;
+      assert.ok(await waitUntil(() => turnEnded() === 2), 'both turn-ended reached fusen');
+      assert.deepEqual(rejections, []);
+      assert.deepEqual(fake.notices, []);
+    } finally {
+      process.off('unhandledRejection', onRejection);
+      fake.remove('s1');
+    }
+  });
+}
+
+test('the OpenCode plugin gives shell commands the session id, and leaves plain terminals alone', async () => {
+  const { FusenPlugin } = await import(installedFiles().opencode);
+  const plugin = await FusenPlugin({ client: {} });
+  const inSession = { env: { PATH: '/bin' } };
+  await plugin['shell.env']({ cwd: project, sessionID: 'oc-shell' }, inSession);
+  assert.deepEqual(inSession.env, { PATH: '/bin', FUSEN_SESSION: 'oc-shell' });
+  const plainTerminal = { env: { PATH: '/bin' } };
+  await plugin['shell.env']({ cwd: project }, plainTerminal);
+  assert.deepEqual(plainTerminal.env, { PATH: '/bin' });
+});
 
 test('the Pi extension tells the user when fusen refuses it', async () => {
   const fake = await host('pi', installed.pi);

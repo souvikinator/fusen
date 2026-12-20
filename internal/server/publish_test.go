@@ -341,7 +341,7 @@ func TestGuestsCommentButOnlyTheOwnerAsksTheAgent(t *testing.T) {
 	if status != http.StatusForbidden {
 		t.Errorf("a guest asked the agent: %d", status)
 	}
-	result, err := h.server.handoff.Pull(handoff.Query{Cwd: h.project})
+	result, err := h.server.handoff.Pull(handoff.Query{Session: "s1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +349,7 @@ func TestGuestsCommentButOnlyTheOwnerAsksTheAgent(t *testing.T) {
 		t.Errorf("the agent should get the owner's question only:\n%s", result.Text)
 	}
 	h.do("POST", "/api/pages/"+id+"/comments", map[string]any{"body": "Is Ana right?", "ask": true, "parentId": posted.Comment.ID}, nil)
-	result, err = h.server.handoff.Pull(handoff.Query{Cwd: h.project})
+	result, err = h.server.handoff.Pull(handoff.Query{Session: "s1"})
 	if err != nil {
 		t.Fatal(err)
 	}

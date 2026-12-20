@@ -161,7 +161,7 @@ func (h *harness) open(name, html string) string {
 	var opened struct {
 		Page struct{ ID string } `json:"page"`
 	}
-	status := h.do("POST", "/api/pages", map[string]string{"file": file, "cwd": h.project}, &opened)
+	status := h.do("POST", "/api/pages", map[string]string{"file": file, "cwd": h.project, "session": "s1"}, &opened)
 	if status != http.StatusOK {
 		h.t.Fatalf("open %s: status %d", name, status)
 	}
@@ -308,8 +308,8 @@ func TestBrowsersCantDoWhatOnlyTheCLIMay(t *testing.T) {
 	for _, request := range []struct{ method, path string }{
 		{"POST", "/api/pages"},
 		{"POST", "/api/comments/" + opened.Comment.ID + "/reply"},
-		{"GET", "/api/pending?cwd=/"},
-		{"GET", "/api/wait?cwd=/&timeout=1"},
+		{"GET", "/api/pending?session=s1"},
+		{"GET", "/api/wait?session=s1&timeout=1"},
 		{"POST", "/api/stop"},
 	} {
 		body := map[string]string{"file": secret, "body": "fake agent answer"}
@@ -318,7 +318,7 @@ func TestBrowsersCantDoWhatOnlyTheCLIMay(t *testing.T) {
 			t.Errorf("%s %s without the key: %d", request.method, request.path, status)
 		}
 	}
-	status := h.send("GET", "/api/pending?cwd=/", nil, nil, map[string]string{config.KeyHeader: "wrong"})
+	status := h.send("GET", "/api/pending?session=s1", nil, nil, map[string]string{config.KeyHeader: "wrong"})
 	if status != http.StatusForbidden {
 		t.Errorf("pending with a wrong key: %d", status)
 	}
@@ -557,7 +557,7 @@ func TestPresenceShowsOnThePage(t *testing.T) {
 	}
 	done := make(chan int, 1)
 	go func() {
-		done <- h.do("GET", "/api/wait?session=s6&agent=claude&timeout=30&cwd="+h.project, nil, nil)
+		done <- h.do("GET", "/api/wait?session=s1&agent=claude&timeout=30", nil, nil)
 	}()
 	for deadline := time.Now().Add(3 * time.Second); view().State != "listening"; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {

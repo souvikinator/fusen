@@ -384,18 +384,19 @@ func (s *Server) refreshWatch(pageID string) {
 	}
 }
 
-func handoffQuery(r *http.Request) handoff.Query {
+var errNoSession = errorf(http.StatusBadRequest, "a session is required")
+
+func handoffQuery(r *http.Request) (handoff.Query, error) {
 	query := r.URL.Query()
+	session := query.Get("session")
+	if session == "" {
+		return handoff.Query{}, errNoSession
+	}
 	owner, err := strconv.Atoi(query.Get("owner"))
 	if err != nil || owner < 0 {
 		owner = 0
 	}
-	return handoff.Query{
-		Session: query.Get("session"),
-		Cwd:     query.Get("cwd"),
-		Agent:   query.Get("agent"),
-		Owner:   owner,
-	}
+	return handoff.Query{Session: session, Agent: query.Get("agent"), Owner: owner}, nil
 }
 
 func (s *Server) confirmHandoff(r *http.Request) (any, error) {
@@ -415,33 +416,48 @@ func (s *Server) releaseHandoff(r *http.Request) (any, error) {
 }
 
 func (s *Server) turnStarted(r *http.Request) (any, error) {
-	query := handoffQuery(r)
+	query, err := handoffQuery(r)
+	if err != nil {
+		return nil, err
+	}
 	s.presence.TurnStarted(query.Session, query.Agent, query.Owner)
 	return map[string]any{"ok": true}, nil
 }
 
 func (s *Server) turnEnded(r *http.Request) (any, error) {
-	query := handoffQuery(r)
+	query, err := handoffQuery(r)
+	if err != nil {
+		return nil, err
+	}
 	s.presence.TurnEnded(query.Session, query.Owner)
 	return map[string]any{"ok": true}, nil
 }
 
 func (s *Server) pending(r *http.Request) (any, error) {
-	return s.handoff.Pull(handoffQuery(r))
+	query, err := handoffQuery(r)
+	if err != nil {
+		return nil, err
+	}
+	return s.handoff.Pull(query)
 }
 
 func (s *Server) wait(w http.ResponseWriter, r *http.Request) {
+	query, err := handoffQuery(r)
+	if err != nil {
+		fail(s.log, w, r, err)
+		return
+	}
 	timeout := defaultWait
 	text := r.URL.Query().Get("timeout")
 	if text != "" {
-		seconds, err := strconv.ParseFloat(text, 64)
-		if err != nil || seconds <= 0 {
+		seconds, parseErr := strconv.ParseFloat(text, 64)
+		if parseErr != nil || seconds <= 0 {
 			fail(s.log, w, r, errorf(http.StatusBadRequest, "timeout must be a positive number of seconds"))
 			return
 		}
 		timeout = min(time.Duration(seconds*float64(time.Second)), maxWait)
 	}
-	result, err := s.handoff.Wait(r.Context(), handoffQuery(r), timeout)
+	result, err := s.handoff.Wait(r.Context(), query, timeout)
 	if r.Context().Err() != nil {
 		return
 	}

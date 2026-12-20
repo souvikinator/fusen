@@ -135,35 +135,6 @@ func (s *Store) SetPageStatus(id string, status PageStatus) (Page, error) {
 	return updated, err
 }
 
-// UnclaimedPages returns the session-less pages whose file is under cwd, newest first.
-func (s *Store) UnclaimedPages(cwd string) []Page {
-	if cwd == "" {
-		return nil
-	}
-	unclaimed := s.PagesOfSession("")
-	dir := realPath(cwd)
-	return slices.DeleteFunc(unclaimed, func(page Page) bool { return !isUnder(realPath(page.File), dir) })
-}
-
-// ClaimPages returns a session's pages, claiming unclaimed ones under cwd.
-func (s *Store) ClaimPages(session, cwd string) ([]Page, error) {
-	unclaimed := s.UnclaimedPages(cwd)
-	var pages []Page
-	err := s.write(func(d *state) ([]string, error) {
-		var claimed []string
-		for _, candidate := range unclaimed {
-			page := d.Pages[candidate.ID]
-			if page != nil && page.Session == "" {
-				page.Session = Optional(session)
-				claimed = append(claimed, page.ID)
-			}
-		}
-		pages = d.pagesOfSession(session)
-		return claimed, nil
-	})
-	return pages, err
-}
-
 // PagesOfSession returns the pages a session owns, most recently updated first.
 func (s *Store) PagesOfSession(session string) []Page {
 	s.mu.Lock()
@@ -179,32 +150,4 @@ func (d *state) pagesOfSession(session string) []Page {
 		}
 	}
 	return pages
-}
-
-func isUnder(file, dir string) bool {
-	relative, err := filepath.Rel(dir, file)
-	if err != nil {
-		return false
-	}
-	return relative == "." || (relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)))
-}
-
-func realPath(path string) string {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return filepath.Clean(path)
-	}
-	var missing []string
-	for current := abs; ; current = filepath.Dir(current) {
-		resolved, err := filepath.EvalSymlinks(current)
-		if err == nil {
-			slices.Reverse(missing)
-			return filepath.Join(append([]string{resolved}, missing...)...)
-		}
-		parent := filepath.Dir(current)
-		if parent == current {
-			return abs
-		}
-		missing = append(missing, filepath.Base(current))
-	}
 }

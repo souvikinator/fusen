@@ -112,13 +112,13 @@ func doctorServer(ctx context.Context, a *app) []check {
 		switch {
 		case page.Session == "":
 			out = append(out, check{
-				false, fmt.Sprintf("%q: no agent session has claimed it", page.Title),
-				"the agent's hooks haven't run since it was opened: are they installed (below), and did the agent finish a turn?",
+				false, fmt.Sprintf("%q: no agent session opened it", page.Title),
+				"comments on it reach no agent: open it again from your agent's session (an agent too old to say its session can't own a page)",
 			})
 		case page.Agent.State == presence.Offline:
 			out = append(out, check{
 				false, fmt.Sprintf("%q: its agent session isn't listening", page.Title),
-				"comments you send wait until it ends a turn; if the session is closed, open the page from a new one",
+				"comments you send wait for its next turn: type something to it; if the session is closed, open the page from a new one",
 			})
 		}
 	}

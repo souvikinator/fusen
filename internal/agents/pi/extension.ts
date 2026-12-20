@@ -5,9 +5,19 @@ import type { Readable, Writable } from 'node:stream';
 import { createInterface } from 'node:readline';
 
 interface PiContext {
-  cwd: string;
   sessionManager: { getSessionId(): string };
   ui?: { notify(message: string, level: 'error'): void };
+}
+
+// What a handler needs from Pi's context, read at once: Pi makes a context unusable when its session is
+// replaced, reloaded or shut down, and every read then throws. The ui object stays usable.
+interface Turn {
+  session: string;
+  ui: PiContext['ui'];
+}
+
+function turnOf(context: PiContext): Turn {
+  return { session: context.sessionManager.getSessionId(), ui: context.ui };
 }
 
 interface PiExtensionApi {
@@ -52,16 +62,15 @@ async function readLines(
 
 interface Listener {
   session: string;
-  cwd: string;
   signal: AbortSignal;
 }
 
 async function hear(
-  { session, cwd, signal }: Listener,
+  { session, signal }: Listener,
   deliver: (text: string) => Promise<void>,
   onListening: () => void,
 ): Promise<void> {
-  const child = spawn(FUSEN, ['hook', 'listen', '--agent', AGENT, '--session', session], { cwd, signal });
+  const child = spawn(FUSEN, ['hook', 'listen', '--agent', AGENT, '--session', session], { signal });
   child.stdin.on('error', () => {
     // the hook already ended: its exit code says how it went
   });
@@ -78,10 +87,8 @@ async function hear(
 }
 
 // Tells fusen the turn ended, so the page stops showing the agent working, and comments can go out.
-async function tellTurnEnded(context: PiContext): Promise<void> {
-  const session = context.sessionManager.getSessionId();
+async function tellTurnEnded(session: string): Promise<void> {
   const child = spawn(FUSEN, ['hook', 'turn-ended', '--agent', AGENT, '--session', session], {
-    cwd: context.cwd,
     stdio: 'ignore',
   });
   const [code] = (await once(child, 'close')) as [number | null];
@@ -103,8 +110,7 @@ export default function fusen(pi: PiExtensionApi): void {
 
   // Runs tell once everything earlier in the session has reached fusen: a turn's end must not
   // overtake its start, nor the start of the next turn. tell never rejects.
-  function inOrder(context: PiContext, tell: () => Promise<void>): void {
-    const session = context.sessionManager.getSessionId();
+  function inOrder(session: string, tell: () => Promise<void>): void {
     told.set(session, after(told.get(session), tell));
   }
 
@@ -117,16 +123,15 @@ export default function fusen(pi: PiExtensionApi): void {
     return controller.signal;
   }
 
-  async function hearTurn(context: PiContext, onListening: () => void): Promise<void> {
-    const session = context.sessionManager.getSessionId();
+  async function hearTurn({ session, ui }: Turn, onListening: () => void): Promise<void> {
     const signal = signalOf(session);
     // A follow-up waits for a running turn, so a hand-over in the middle of one is safe.
     const deliver = (text: string): Promise<void> => pi.sendUserMessage(text, { deliverAs: 'followUp' });
     try {
-      await hear({ session, cwd: context.cwd, signal }, deliver, onListening);
+      await hear({ session, signal }, deliver, onListening);
     } catch (error) {
       if (!signal.aborted) {
-        context.ui?.notify(`fusen: ${String(error)}`, 'error');
+        ui?.notify(`fusen: ${String(error)}`, 'error');
       }
     } finally {
       onListening();
@@ -136,29 +141,30 @@ export default function fusen(pi: PiExtensionApi): void {
   // One listener per turn. A newer turn never kills it: the server replaces it, or it is finishing
   // a hand-over, which killing would deliver twice. Settles once the listener said it is listening,
   // which is when fusen knows the turn started, or closed.
-  function startListening(context: PiContext): Promise<void> {
+  function startListening(turn: Turn): Promise<void> {
     return new Promise<void>((resolve) => {
-      void hearTurn(context, resolve);
+      void hearTurn(turn, resolve);
     });
   }
 
-  async function endTurn(context: PiContext): Promise<void> {
+  async function endTurn({ session, ui }: Turn): Promise<void> {
     try {
-      await tellTurnEnded(context);
+      await tellTurnEnded(session);
     } catch (error) {
-      context.ui?.notify(`fusen: ${String(error)}`, 'error');
+      ui?.notify(`fusen: ${String(error)}`, 'error');
     }
   }
 
   pi.on('agent_start', (_event, context) => {
-    inOrder(context, () => startListening(context));
+    const turn = turnOf(context);
+    inOrder(turn.session, () => startListening(turn));
   });
-  pi.on('agent_settled', (_event, context) => {
-    inOrder(context, () => endTurn(context));
-  });
-  pi.on('agent_end', (_event, context) => {
-    inOrder(context, () => endTurn(context));
-  });
+  const onTurnEnded = (_event: unknown, context: PiContext): void => {
+    const turn = turnOf(context);
+    inOrder(turn.session, () => endTurn(turn));
+  };
+  pi.on('agent_settled', onTurnEnded);
+  pi.on('agent_end', onTurnEnded);
   pi.on('session_shutdown', () => {
     for (const controller of aborts.values()) {
       controller.abort();

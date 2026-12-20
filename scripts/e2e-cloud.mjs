@@ -485,7 +485,15 @@ check(
   await waitFor(() => bothSay(/^Agent isn’t connected$/), SLOW_MS),
   `${await statusOn(laptop)} / ${await phoneStatus()}`,
 );
-const agent = listen({ bin: BIN, env: fusen.env, cwd: fusen.project, session: 'e2e-cloud', seconds: 60 });
+const agent = await listen({
+  bin: BIN,
+  env: fusen.env,
+  cwd: fusen.project,
+  session: 'e2e-cloud',
+  seconds: 60,
+  api: fusen.api,
+  pageId,
+});
 check(
   'once an agent listens on the laptop, the phone says so too',
   await waitFor(() => bothSay(/^Agent is (listening \(Claude Code\)|working)/), SLOW_MS),

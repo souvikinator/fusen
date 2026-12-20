@@ -38,7 +38,6 @@ type Result struct {
 // Query says which agent is asking.
 type Query struct {
 	Session string
-	Cwd     string
 	Agent   string
 	// Owner is the agent process asking; 0 when unknown.
 	Owner int
@@ -86,13 +85,9 @@ func (h *Handoff) Pull(q Query) (Result, error) {
 // Wait holds until there are comments, nothing is under review, or the wait ends. A listener is
 // never answered while its agent process is in a turn: comments and idle both wait for the turn's end.
 func (h *Handoff) Wait(ctx context.Context, q Query, timeout time.Duration) (Result, error) {
-	var mine chan struct{}
-	if q.Session != "" {
-		var ok bool
-		mine, ok = h.claim(q)
-		if !ok {
-			return Result{Status: StatusTaken}, nil
-		}
+	mine, ok := h.claim(q)
+	if !ok {
+		return Result{Status: StatusTaken}, nil
 	}
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -171,9 +166,6 @@ func (h *Handoff) heldByAnotherLocked(q Query) bool {
 }
 
 func (h *Handoff) finish(session string, mine chan struct{}, reason presence.Reason) {
-	if mine == nil {
-		return
-	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	gone := h.listeners[session]
@@ -185,13 +177,13 @@ func (h *Handoff) finish(session string, mine chan struct{}, reason presence.Rea
 }
 
 // check answers a listener whose agent process is, or is not, in a turn. In a turn it answers
-// nothing, as the agent may still open a page; it only claims the session's pages. Between turns it
-// hands over the comments waiting, or says idle once nothing is under review.
+// nothing, as the agent may still open a page. Between turns it hands over the comments waiting,
+// or says idle once nothing is under review.
 func (h *Handoff) check(q Query, inTurn bool) (result Result, done bool, err error) {
-	pages, err := h.pagesOf(q)
-	if err != nil || inTurn {
-		return Result{}, false, err
+	if inTurn {
+		return Result{}, false, nil
 	}
+	pages := h.store.PagesOfSession(q.Session)
 	handed, taken, err := h.take(pages)
 	if err != nil || taken {
 		return handed, taken, err
@@ -215,11 +207,4 @@ func (h *Handoff) take(pages []store.Page) (result Result, taken bool, err error
 	}
 	text := formatPending(byID, comments, h.store.Thread, h.pageURL)
 	return Result{Status: StatusComments, Text: text, Handoff: handoffID}, true, nil
-}
-
-func (h *Handoff) pagesOf(q Query) ([]store.Page, error) {
-	if q.Session == "" {
-		return h.store.UnclaimedPages(q.Cwd), nil
-	}
-	return h.store.ClaimPages(q.Session, q.Cwd)
 }

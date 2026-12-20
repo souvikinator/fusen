@@ -72,7 +72,7 @@ Environment variables:
   FUSEN_HOME          where fusen keeps its files (default ~/.fusen)
   FUSEN_SESSION       the agent session, if the agent doesn't say
   FUSEN_NO_BROWSER=1  open never starts a browser
-  FUSEN_LISTEN_WAIT   seconds a stop hook waits to wake an agent with comments
+  FUSEN_LISTEN_WAIT   seconds a listener waits for comments to hand to its agent
   FUSEN_UPDATE_URL    where releases are looked up (default fusen's GitHub releases)
   FUSEN_NO_UPDATE_CHECK=1  never look for a new release by itself
   CLOUDFLARE_API_TOKEN     a Cloudflare token to use instead of logging in (for CI)
@@ -134,7 +134,7 @@ func newRoot(ctx context.Context, a *app) *cobra.Command {
 	root.SetUsageTemplate(root.UsageTemplate() + "{{if not .HasParent}}" + envNotes + "{{end}}")
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return fmt.Errorf("%w: %w", errUsage, err) })
 	root.AddCommand(
-		openCmd(ctx, a), replyCmd(ctx, a), pullCmd(ctx, a), doneCmd(ctx, a), listCmd(ctx, a), sharesCmd(ctx, a),
+		openCmd(ctx, a), replyCmd(ctx, a), doneCmd(ctx, a), listCmd(ctx, a), sharesCmd(ctx, a),
 		connectCmd(ctx, a), disconnectCmd(ctx, a), viewerCmd(a), installCmd(a), doctorCmd(ctx, a),
 		serveCmd(ctx, a), stopCmd(ctx, a), versionCmd(a), updateCmd(ctx, a), hookCmd(ctx, a),
 	)

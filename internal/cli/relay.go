@@ -143,7 +143,7 @@ func relayComments(ctx context.Context, a *app, waker agents.Waker, query handof
 
 // detachHook runs `fusen hook <event>` for the session in the background, outliving this hook.
 func (a *app) detachHook(event string, query handoff.Query) error {
-	return a.env.Detach(query.Cwd, a.cfg.LogFile(), "hook", event, "--agent", query.Agent, "--session", query.Session, "--owner", strconv.Itoa(query.Owner))
+	return a.env.Detach(a.env.Cwd, a.cfg.LogFile(), "hook", event, "--agent", query.Agent, "--session", query.Session, "--owner", strconv.Itoa(query.Owner))
 }
 
 // reaches asks whether fusen can start turns in the session from outside. Any error means it can't

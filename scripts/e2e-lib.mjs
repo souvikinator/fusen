@@ -323,8 +323,13 @@ export function finisher() {
   };
 }
 
-export function listen({ bin, env, cwd, session, seconds }) {
-  const child = spawn(bin, ['hook', 'stop', '--agent', 'claude', '--session', session, '--timeout', `${seconds}s`], {
+// An agent that ended a turn and now waits for comments. The turn is ended only once the page
+// shows working: that proves the server recorded the turn the listener started.
+export async function listen({ bin, env, cwd, session, seconds, api, pageId }) {
+  const turnEnded = () =>
+    execFileSync(bin, ['hook', 'turn-ended', '--agent', 'claude', '--session', session], { env, cwd });
+  turnEnded();
+  const child = spawn(bin, ['hook', 'listen', '--agent', 'claude', '--session', session, '--timeout', `${seconds}s`], {
     env,
     cwd,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -334,6 +339,14 @@ export function listen({ bin, env, cwd, session, seconds }) {
   child.stderr.on('data', (chunk) => {
     said.push(String(chunk));
   });
+  const recorded = await waitFor(async () => {
+    const { agent } = await api(`/api/pages/${pageId}`);
+    return agent.state === 'working';
+  });
+  if (!recorded) {
+    throw new Error('the listener never started a turn: the page did not show working');
+  }
+  turnEnded();
   return { child, said };
 }
 

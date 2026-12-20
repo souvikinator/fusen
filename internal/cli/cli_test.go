@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/souvikinator/fusen/internal/agents"
 	"github.com/souvikinator/fusen/internal/client"
 	"github.com/souvikinator/fusen/internal/config"
 	"github.com/souvikinator/fusen/internal/server"
@@ -148,7 +149,7 @@ func (w *world) runWith(stdin io.Reader, out io.Writer, args ...string) ran {
 }
 
 func (w *world) hook(event, session string, flags ...string) ran {
-	input := fmt.Sprintf(`{"session_id":%q,"cwd":%q}`, session, w.project)
+	input := fmt.Sprintf(`{"session_id":%q}`, session)
 	return w.run(input, append([]string{"hook", event}, flags...)...)
 }
 
@@ -161,17 +162,17 @@ func (w *world) hookAsync(event, session string, flags ...string) <-chan ran {
 
 // listenThroughATurn starts a Claude listener and waits until the page shows the agent working,
 // which is after the listener marked the turn and attached.
-func (w *world) listenThroughATurn(pageID, session string, flags ...string) <-chan ran {
+func (w *world) listenThroughATurn(pageID string, flags ...string) <-chan ran {
 	w.t.Helper()
-	listening := w.hookAsync("listen", session, append([]string{"--agent", "claude"}, flags...)...)
+	listening := w.hookAsync("listen", "s1", append([]string{"--agent", "claude"}, flags...)...)
 	waitForState(w.t, w, pageID, "working")
 	return listening
 }
 
 // endTurn tells fusen the agent's turn ended, the way its hooks do.
-func (w *world) endTurn(session string) {
+func (w *world) endTurn() {
 	w.t.Helper()
-	ended := w.hook("turn-ended", session, "--agent", "claude")
+	ended := w.hook("turn-ended", "s1", "--agent", "claude")
 	if ended.code != 0 || ended.errOut != "" {
 		w.t.Fatalf("turn-ended: %+v", ended)
 	}
@@ -185,7 +186,12 @@ func (w *world) openPage(name, html string, args ...string) string {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	opened := w.run("", append([]string{"open", name}, args...)...)
+	command := []string{"open", name}
+	session, _ := agents.FromEnvironment(w.getenv)
+	if session == "" {
+		command = append(command, "--session", "s1")
+	}
+	opened := w.run("", append(command, args...)...)
 	match := pageIDLine.FindStringSubmatch(opened.out)
 	if opened.code != 0 || match == nil {
 		w.t.Fatalf("open: %+v", opened)
@@ -239,8 +245,8 @@ func TestTheFullReviewLoop(t *testing.T) {
 	first := w.comment(id, "Show p95 too", map[string]any{"anchor": map[string]string{"quote": "p99 spiked to 2.4s"}})
 	w.comment(id, "Why only one region?", nil)
 	w.comment(id, "Just a note for the team", map[string]any{"ask": false})
-	listening := w.listenThroughATurn(id, "s1")
-	w.endTurn("s1")
+	listening := w.listenThroughATurn(id)
+	w.endTurn()
 	delivered := receive(t, listening)
 	if delivered.code != wakeExitCode {
 		t.Fatalf("listener output: %+v", delivered)
@@ -258,7 +264,7 @@ func TestTheFullReviewLoop(t *testing.T) {
 		}
 	}
 
-	stranger := w.run(`{"session_id":"s2","cwd":"/elsewhere"}`, "hook", "pending-comments")
+	stranger := w.run(`{"session_id":"s2"}`, "hook", "pending-comments")
 	if stranger.out != "" {
 		t.Errorf("another session saw the comments: %q", stranger.out)
 	}
@@ -288,13 +294,13 @@ func TestTheFullReviewLoop(t *testing.T) {
 		t.Errorf("follow-up text:\n%s", text)
 	}
 
-	w.endTurn("s1") // the turn the first hand-over started
-	listening = w.listenThroughATurn(id, "s1")
+	w.endTurn() // the turn the first hand-over started
+	listening = w.listenThroughATurn(id)
 	done := w.run("", "done", id)
 	if done.code != 0 {
 		t.Fatalf("done: %+v", done)
 	}
-	w.endTurn("s1")
+	w.endTurn()
 	released := receive(t, listening)
 	if released.out != "" || released.code != 0 {
 		t.Errorf("done should release the listener quietly: %+v", released)
@@ -305,13 +311,13 @@ func TestAnEndedTurnEndsWorkingWhenNoListenerIsLeft(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	id := w.openPage("interrupt.html", "<p>x</p>")
-	listening := w.listenThroughATurn(id, "s8")
+	listening := w.listenThroughATurn(id)
 	w.comment(id, "make the title shorter", nil)
-	w.endTurn("s8")
+	w.endTurn()
 	receive(t, listening)
 	waitForState(t, w, id, "working") // the comments woke the agent
 
-	w.endTurn("s8")
+	w.endTurn()
 
 	waitForState(t, w, id, "offline")
 }
@@ -320,9 +326,9 @@ func TestATypedPromptShowsWorkingUntilTheTurnEnds(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	id := w.openPage("typed.html", "<p>x</p>")
-	listening := w.listenThroughATurn(id, "s9")
+	listening := w.listenThroughATurn(id)
 
-	w.endTurn("s9")
+	w.endTurn()
 
 	waitForState(t, w, id, "listening")
 	w.run("", "done", id)
@@ -333,8 +339,8 @@ func TestAListenerReconnectsAfterARestart(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	id := w.openPage("restart.html", "<p>x</p>")
-	listening := w.listenThroughATurn(id, "s7")
-	w.endTurn("s7")
+	listening := w.listenThroughATurn(id)
+	w.endTurn()
 	waitForState(t, w, id, "listening")
 
 	w.restart()
@@ -359,6 +365,48 @@ func TestOpenRecordsTheAgentSessionFromTheEnvironment(t *testing.T) {
 	}
 }
 
+func TestOpenTiesThePageToPisSessionAndPromisesComments(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.vars["PI_SESSION_ID"] = "pi-123"
+	writeErr := os.WriteFile(filepath.Join(w.project, "pi.html"), []byte("<p>hi</p>"), 0o644)
+	if writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	opened := w.run("", "open", "pi.html")
+	match := pageIDLine.FindStringSubmatch(opened.out)
+	if opened.code != 0 || match == nil {
+		t.Fatalf("open: %+v", opened)
+	}
+	var view struct{ Page store.Page }
+	w.api(http.MethodGet, "/api/pages/"+match[1], nil, &view)
+	if view.Page.Session != "pi-123" || view.Page.Agent != "" {
+		t.Fatalf("page = %+v", view.Page)
+	}
+	if !strings.Contains(opened.out, "Their comments will reach you") {
+		t.Errorf("open output lacks the promise:\n%s", opened.out)
+	}
+}
+
+func TestOpenWithNoSessionSaysNoAgentWillHearTheComments(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	writeErr := os.WriteFile(filepath.Join(w.project, "alone.html"), []byte("<p>hi</p>"), 0o644)
+	if writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	opened := w.run("", "open", "alone.html")
+	if opened.code != 0 || !strings.Contains(opened.out, "page id: ") {
+		t.Fatalf("open: %+v", opened)
+	}
+	if !strings.Contains(opened.out, "No agent session ran this command") || !strings.Contains(opened.out, "--session") {
+		t.Errorf("open output lacks the no-session message:\n%s", opened.out)
+	}
+	if strings.Contains(opened.out, "will reach you") {
+		t.Errorf("open promised comments to nobody:\n%s", opened.out)
+	}
+}
+
 func TestHooksStayOutOfTheWayWhenFusenIsDown(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -368,10 +416,6 @@ func TestHooksStayOutOfTheWayWhenFusenIsDown(t *testing.T) {
 		if got.code != 0 || got.out != "" || got.errOut != "" {
 			t.Errorf("%s with fusen down: %+v", event, got)
 		}
-	}
-	pulled := w.run("", "pull")
-	if !strings.Contains(pulled.out, "not running") {
-		t.Errorf("pull: %+v", pulled)
 	}
 	w.serve(mustListen(t, w.vars["FUSEN_PORT"]))
 }

@@ -79,6 +79,7 @@ func TestListenForAnAgentFusenCannotWakeIsAUsageError(t *testing.T) {
 func TestAnIdleCodexSessionIsWokenFromOutside(t *testing.T) {
 	t.Parallel()
 	w, daemon := codexWorld(t)
+	w.vars["CODEX_SESSION_ID"] = codexThread
 	id := w.openPage("wake.html", "<h1>Pricing</h1>")
 	daemon.Set(codexThread, codexapp.Idle)
 	listener := w.backgroundListen()
@@ -108,6 +109,7 @@ func TestAnIdleCodexSessionIsWokenFromOutside(t *testing.T) {
 func TestTheBackgroundListenerReportsTheTurnsTheDaemonShows(t *testing.T) {
 	t.Parallel()
 	w, daemon := codexWorld(t)
+	w.vars["CODEX_SESSION_ID"] = codexThread
 	id := w.openPage("esc.html", "<h1>Pricing</h1>")
 	daemon.Set(codexThread, codexapp.Idle)
 	w.backgroundListen()
@@ -123,6 +125,7 @@ func TestTheBackgroundListenerReportsTheTurnsTheDaemonShows(t *testing.T) {
 func TestTheBackgroundListenerReportsATurnAlreadyRunningWhenItStarts(t *testing.T) {
 	t.Parallel()
 	w, daemon := codexWorld(t)
+	w.vars["CODEX_SESSION_ID"] = codexThread
 	id := w.openPage("running.html", "<h1>Pricing</h1>")
 	daemon.Set(codexThread, codexapp.Active)
 	w.backgroundListen()
@@ -133,6 +136,7 @@ func TestTheBackgroundListenerReportsATurnAlreadyRunningWhenItStarts(t *testing.
 func TestTheBackgroundListenerHandsCommentsOverOnlyAfterTheTurnEnded(t *testing.T) {
 	t.Parallel()
 	w, daemon := codexWorld(t)
+	w.vars["CODEX_SESSION_ID"] = codexThread
 	id := w.openPage("later.html", "<h1>Pricing</h1>")
 	daemon.Set(codexThread, codexapp.Active)
 	w.backgroundListen()
@@ -160,6 +164,7 @@ func TestTheBackgroundListenerHandsCommentsOverOnlyAfterTheTurnEnded(t *testing.
 func TestTheBackgroundListenerLeavesWhenCodexQuitsMidTurn(t *testing.T) {
 	t.Parallel()
 	w, daemon := codexWorld(t)
+	w.vars["CODEX_SESSION_ID"] = codexThread
 	id := w.openPage("quit.html", "<h1>Pricing</h1>")
 	daemon.Set(codexThread, codexapp.Active)
 	listener := w.backgroundListen()
@@ -200,6 +205,7 @@ func TestTheBackgroundListenerLeavesQuietlyWhenTheSessionCannotBeReached(t *test
 func TestTheBackgroundListenerEndsWithAnErrorWhenItCannotReportATurn(t *testing.T) {
 	t.Parallel()
 	w, daemon := codexWorld(t)
+	w.vars["CODEX_SESSION_ID"] = codexThread
 	w.openPage("refused.html", "<p>x</p>")
 	err := os.WriteFile(w.cfg.KeyFile(), []byte("not the key"), 0o600)
 	if err != nil {
@@ -256,7 +262,7 @@ func (b *busyOnceWaker) Wake(ctx context.Context, _, text string) error {
 		b.woken <- text
 		return nil
 	}
-	err := b.w.client.Do(ctx, http.MethodPost, "/api/turn-started?session="+codexThread+"&cwd="+b.w.project, struct{}{}, nil)
+	err := b.w.client.Do(ctx, http.MethodPost, "/api/turn-started?session="+codexThread, struct{}{}, nil)
 	b.woken <- text
 	if err != nil {
 		return err
@@ -267,11 +273,12 @@ func (b *busyOnceWaker) Wake(ctx context.Context, _, text string) error {
 func TestTheBackgroundListenerStaysWhenTheSessionIsBusyAndRelaysAfterTheTurn(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
+	w.vars["CODEX_SESSION_ID"] = codexThread
 	id := w.openPage("busy.html", "<h1>Pricing</h1>")
 	w.comment(id, "Shorter title", nil)
 	waker := &busyOnceWaker{w: w, woken: make(chan string, 2)}
 	a := &app{cfg: w.cfg, client: w.client}
-	query := handoff.Query{Session: codexThread, Cwd: w.project, Agent: "codex"}
+	query := handoff.Query{Session: codexThread, Agent: "codex"}
 	relayed := make(chan error, 1)
 	go func() { relayed <- relayComments(context.Background(), a, waker, query, time.Minute) }()
 
@@ -283,7 +290,7 @@ func TestTheBackgroundListenerStaysWhenTheSessionIsBusyAndRelaysAfterTheTurn(t *
 		t.Fatalf("the listener left after a busy wake: %v", err)
 	default:
 	}
-	w.api(http.MethodPost, "/api/turn-ended?session="+codexThread+"&cwd="+w.project, struct{}{}, nil)
+	w.api(http.MethodPost, "/api/turn-ended?session="+codexThread, struct{}{}, nil)
 
 	again := <-waker.woken
 	if again != first {

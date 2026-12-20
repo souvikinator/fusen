@@ -30,8 +30,8 @@ async function readLines(stdout, stdin, deliver, onListening) {
   }
 }
 
-async function hear({ session, cwd, signal }, deliver, onListening) {
-  const child = spawn(FUSEN, ['hook', 'listen', '--agent', AGENT, '--session', session], { cwd, signal });
+async function hear({ session, signal }, deliver, onListening) {
+  const child = spawn(FUSEN, ['hook', 'listen', '--agent', AGENT, '--session', session], { signal });
   child.stdin.on('error', () => {
     // the hook already ended: its exit code says how it went
   });
@@ -50,8 +50,8 @@ async function hear({ session, cwd, signal }, deliver, onListening) {
 }
 
 // Tells fusen the turn ended, so the page stops showing the agent working, and comments can go out.
-async function tellTurnEnded(session, cwd) {
-  const child = spawn(FUSEN, ['hook', 'turn-ended', '--agent', AGENT, '--session', session], { cwd, stdio: 'ignore' });
+async function tellTurnEnded(session) {
+  const child = spawn(FUSEN, ['hook', 'turn-ended', '--agent', AGENT, '--session', session], { stdio: 'ignore' });
   const [code] = await once(child, 'close');
   if (code !== 0) {
     throw new Error(`fusen hook turn-ended failed with exit code ${code}`);
@@ -68,16 +68,14 @@ const isBusyEvent = (event) => event.type === 'session.status' && event.properti
 
 class Sessions {
   #client;
-  #directory;
   // Per session: the abort controller of its listeners, the turn the agent is in, and the last
   // thing told to fusen, so fusen hears each turn's start and end in the order they happened.
   #aborts = new Map();
   #turns = new Map();
   #told = new Map();
 
-  constructor(client, directory) {
+  constructor(client) {
     this.#client = client;
-    this.#directory = directory;
   }
 
   async #report(error) {
@@ -129,7 +127,7 @@ class Sessions {
   async #hear(sessionID, onListening) {
     const signal = this.#signalOf(sessionID);
     try {
-      const where = { session: sessionID, cwd: this.#directory, signal };
+      const where = { session: sessionID, signal };
       await hear(where, (text) => this.#deliver(sessionID, text, signal), onListening);
     } catch (error) {
       if (!signal.aborted) {
@@ -142,7 +140,7 @@ class Sessions {
 
   async #endTurn(sessionID) {
     try {
-      await tellTurnEnded(sessionID, this.#directory);
+      await tellTurnEnded(sessionID);
     } catch (error) {
       await this.#report(error);
     }
@@ -174,7 +172,16 @@ class Sessions {
   }
 }
 
-export const FusenPlugin = ({ client, directory }) => {
-  const sessions = new Sessions(client, directory);
-  return Promise.resolve({ event: ({ event }) => sessions.onEvent(event) });
+export const FusenPlugin = ({ client }) => {
+  const sessions = new Sessions(client);
+  return Promise.resolve({
+    event: ({ event }) => sessions.onEvent(event),
+    // Lets `fusen open` tell which session ran it. Plain terminals have no session.
+    'shell.env': ({ sessionID }, output) => {
+      if (sessionID) {
+        output.env.FUSEN_SESSION = sessionID;
+      }
+      return Promise.resolve();
+    },
+  });
 };

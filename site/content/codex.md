@@ -14,11 +14,11 @@ description: "Use fusen with OpenAI Codex: your comments start a new turn in the
 fusen install codex
 ```
 
-This adds two hooks to `~/.codex/hooks.json` (or `$CODEX_HOME`) and a short note to
+This adds fusen's hooks to `~/.codex/hooks.json` (or `$CODEX_HOME`) and a short note to
 `~/.codex/AGENTS.md`. Then:
 
 1. Restart any Codex sessions that are open.
-2. Codex asks you to review new hooks. Open `/hooks` and trust fusen's two: Stop and
+2. Codex asks you to review new hooks. Open `/hooks` and trust fusen's, on Stop and
    UserPromptSubmit.
 
 ## How it works
@@ -26,9 +26,9 @@ This adds two hooks to `~/.codex/hooks.json` (or `$CODEX_HOME`) and a short note
 A Codex hook can't wake a session that is idle. So fusen uses Codex's **app-server daemon**: the
 background service that Codex sessions run on.
 
-When a turn ends, a small fusen process waits for your comments. When one arrives, it starts a new
-turn with it, as if you had typed it. While it waits, the session is idle: no spinner, and no
-tokens used.
+From your first message in a session, a small fusen process waits for your comments. When one
+arrives while Codex is idle, it starts a new turn with it, as if you had typed it. While it waits,
+the session is idle: no spinner, and no tokens used.
 
 Codex normally starts the daemon by itself with your first session. But a session started with
 `-c`, `--enable`, `--disable` or `--search`, or with `codex exec`, runs without the daemon. fusen
@@ -37,6 +37,7 @@ To keep those settings and the daemon, put them in `~/.codex/config.toml` instea
 
 ## Good to know
 
+- You need Codex {{< min-version "codex" >}} or newer.
 - fusen never interrupts a turn you started. Comments that arrive during it wait until it ends.
 - If Codex shows "Reconnecting to server…", the daemon stopped. Run
   `codex app-server daemon start`, and open sessions come back with their history.

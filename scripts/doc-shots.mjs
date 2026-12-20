@@ -62,8 +62,16 @@ process.on('exit', () => {
   finish();
   fusen.stop();
 });
-const agentListens = (seconds) => {
-  const { child } = listen({ bin: BIN, env: fusen.env, cwd: shopFolder, session: 'docs', seconds });
+const agentListens = async (seconds) => {
+  const { child } = await listen({
+    bin: BIN,
+    env: fusen.env,
+    cwd: shopFolder,
+    session: 'docs',
+    seconds,
+    api: fusen.api,
+    pageId,
+  });
   onFinish(() => child.kill());
   return child;
 };
@@ -84,7 +92,7 @@ const isAsking = async () => {
 };
 async function agentReads() {
   while (await isAsking()) {
-    await once(agentListens(60), 'exit');
+    await once(await agentListens(60), 'exit');
   }
 }
 
@@ -192,7 +200,7 @@ await agentReads();
 const [first, second] = await threads();
 fusen.run('reply', first.id, 'Added p50 next to it: 640 ms at the peak, against 120 ms normally.');
 fusen.run('reply', second.id, 'Linked #4182 under the paragraph.');
-agentListens(600);
+await agentListens(600);
 const link = await shareOnWifi();
 
 const guest = driverFor(await connect(await guestChrome.newTab()), here);
@@ -219,7 +227,7 @@ await until(async () => !(await isAsking()), 20_000);
 const all = await threads();
 const third = all.find((thread) => ![first.id, second.id].includes(thread.id));
 fusen.run('reply', third.id, 'Yes: 71% were carts with 20 or more items. Added the split under the stats.');
-agentListens(600);
+await agentListens(600);
 await closeAll(tab);
 
 async function desktop() {

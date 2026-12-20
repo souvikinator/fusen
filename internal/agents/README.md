@@ -24,16 +24,16 @@ The plugin, extension and skill are compiled into the binary, so installing need
 
 ## What a driver provides
 
-| Field                       | Meaning                                                                                                                                                        |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Name`                      | What `fusen install <name>` takes, and what listeners report as `agent`.                                                                                       |
-| `Label`                     | The agent's display name.                                                                                                                                      |
-| `Delivery`                  | How the agent takes comments; see below. `fusen hook listen` hands them over that way.                                                                         |
-| `SessionVariables`          | Environment variables the agent sets for the commands it runs that carry its session id. Only list one if it equals the id the agent's hooks or plugin report. |
-| `install`                   | Wires fusen into the agent's config, writing only through `ctx.Changes`, so dry runs, backups and idempotency work. Returns a short note, e.g. "Restart ...".  |
-| `WakeVia` (with `waker`)    | How fusen wakes the agent, in words: `fusen install` prints it ("through Codex's app-server daemon"), so the CLI names no agent.                               |
-| `waker` (optional)          | For an agent whose sessions fusen can start a turn in from outside (Codex, through its app-server daemon). `background-listen` then follows and wakes it.      |
-| `UnattendedWhen` (optional) | Tells from a hook's environment that nobody attends the session, so no listener starts and no turn is marked.                                                  |
+| Field                       | Meaning                                                                                                                                                                |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Name`                      | What `fusen install <name>` takes, and what listeners report as `agent`.                                                                                               |
+| `Label`                     | The agent's display name.                                                                                                                                              |
+| `Delivery`                  | How the agent takes comments; see below. `fusen hook listen` hands them over that way.                                                                                 |
+| `SessionVariables`          | Variables only this agent sets for the commands it runs, so they name the session and the agent. Only list one if it equals the id the agent's hooks or plugin report. |
+| `install`                   | Wires fusen into the agent's config, writing only through `ctx.Changes`, so dry runs, backups and idempotency work. Returns a short note, e.g. "Restart ...".          |
+| `WakeVia` (with `waker`)    | How fusen wakes the agent, in words: `fusen install` prints it ("through Codex's app-server daemon"), so the CLI names no agent.                                       |
+| `waker` (optional)          | For an agent whose sessions fusen can start a turn in from outside (Codex, through its app-server daemon). `background-listen` then follows and wakes it.              |
+| `UnattendedWhen` (optional) | Tells from a hook's environment that nobody attends the session, so no listener starts and no turn is marked.                                                          |
 
 ## How comments reach a session
 
@@ -83,8 +83,7 @@ the session) or `timeout`. The server follows three rules:
 1. Attaching a listener never ends a turn.
 2. Comments go to a listener only while its agent process (`owner`) is not in a turn.
 3. While the listener's agent process is in a turn, the listener gets no answer at all, not even
-   `idle`: the agent may still open a page. Pages are still claimed for the session while it waits,
-   so a page opened mid-turn shows the agent as working.
+   `idle`: the agent may still open a page, and a page opened mid-turn shows the agent as working.
 
 So when the turn is over: waiting comments are handed over; with none and no page under review the
 listener gets `idle` and exits; with none and a page under review it keeps waiting.
@@ -103,6 +102,25 @@ to do, or fusen not running, is exit 0 with no output.
 
 The page treats a session as **working** while a turn runs, **listening** while a listener is
 attached and no turn runs, and **not connected** otherwise, in which case Send is disabled.
+
+### Which session owns a page
+
+A page belongs to the session that ran `fusen open` for it. A listener gets only its own session's
+pages, and a request without a session is refused (400). There is no lookup by folder. A page opened
+with no session is handed to nobody, and `fusen open` says so.
+
+`fusen open` reads the session from its environment (`FromEnvironment`):
+
+| Agent             | Where the session id comes from                                                         |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| Claude Code       | `CLAUDE_CODE_SESSION_ID`, set on every shell command                                    |
+| Codex             | `CODEX_SESSION_ID`, set on every shell command                                          |
+| Pi, oh-my-pi      | `PI_SESSION_ID`, set by the agent itself (Pi 0.82, oh-my-pi 18.19 or newer)             |
+| OpenCode (1.2.7+) | The plugin's `shell.env` hook sets `FUSEN_SESSION` for every shell command in a session |
+
+`FUSEN_SESSION` also works by hand and wins over the others. `PI_SESSION_ID` and `FUSEN_SESSION` name
+a session but not the agent, so they are not in a driver's `SessionVariables`; the listener reports
+the agent name.
 
 ## How the page knows a turn runs
 

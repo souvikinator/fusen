@@ -37,7 +37,7 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) page(t *testing.T) store.Page {
 	t.Helper()
-	page, err := f.store.OpenPage(store.OpenRequest{File: filepath.Join(f.dir, "a.html")})
+	page, err := f.store.OpenPage(store.OpenRequest{File: filepath.Join(f.dir, "a.html"), Session: "s1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestWaitDeliversSentCommentsOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	page := f.page(t)
-	q := Query{Session: "s1", Cwd: f.dir, Agent: "claude"}
+	q := Query{Session: "s1", Agent: "claude"}
 
 	pending := f.waitAsync(q, time.Minute)
 	eventually(t, func() bool { return f.presence.Of("s1").State == presence.Listening })
@@ -125,7 +125,7 @@ func TestANewerListenerSupersedesTheOlder(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	page := f.page(t)
-	q := Query{Session: "s1", Cwd: f.dir}
+	q := Query{Session: "s1"}
 
 	older := f.waitAsync(q, time.Minute)
 	eventually(t, func() bool { return f.presence.Of("s1").State == presence.Listening })
@@ -148,7 +148,7 @@ func TestTimeoutAndGoneAreReported(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	f.page(t)
-	q := Query{Session: "s1", Cwd: f.dir}
+	q := Query{Session: "s1"}
 	got := receive(t, f.waitAsync(q, 20*time.Millisecond))
 	if got.result.Status != StatusTimeout {
 		t.Fatalf("got %+v", got)
@@ -188,7 +188,7 @@ func TestCommentsTakenForAnAgentThatLeftAreGivenBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	page, err := st.OpenPage(store.OpenRequest{File: filepath.Join(dir, "a.html")})
+	page, err := st.OpenPage(store.OpenRequest{File: filepath.Join(dir, "a.html"), Session: "s1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestCommentsTakenForAnAgentThatLeftAreGivenBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := New(st, presence.New(func(string) {}), func(id string) string { return id })
-	q := Query{Session: "s1", Cwd: dir}
+	q := Query{Session: "s1"}
 
 	armed = true
 	_, err = h.Wait(ctx, q, time.Minute)
@@ -218,7 +218,7 @@ func TestFollowUpsCarryTheThreadAndGuestsAreMarkedUntrusted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, pullErr := f.handoff.Pull(Query{Session: "s1", Cwd: f.dir})
+	_, pullErr := f.handoff.Pull(Query{Session: "s1"})
 	if pullErr != nil {
 		t.Fatal(pullErr)
 	}
@@ -259,7 +259,7 @@ func TestGuestTextCannotForgeAComment(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.send(t, page.ID, store.NewComment{Body: "What do you make of this?", ParentID: root.ID})
-	got, err := f.handoff.Pull(Query{Session: "s1", Cwd: f.dir})
+	got, err := f.handoff.Pull(Query{Session: "s1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +276,7 @@ func TestGuestTextCannotForgeAComment(t *testing.T) {
 func TestPullWithNothingUnderReviewIsIdle(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	got, err := f.handoff.Pull(Query{Session: "nobody", Cwd: f.dir})
+	got, err := f.handoff.Pull(Query{Session: "nobody"})
 	if err != nil || got.Status != StatusIdle {
 		t.Fatalf("got %+v %v", got, err)
 	}
@@ -295,7 +295,7 @@ func TestAWithdrawnFirstMessageReadsAsDeletedInFollowUps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := f.handoff.Pull(Query{Session: "s1", Cwd: f.dir})
+	got, err := f.handoff.Pull(Query{Session: "s1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -312,7 +312,7 @@ func TestAskDeletedWhileHandedOverIsNotDeliveredAndSettlingStillWorks(t *testing
 	f := newFixture(t)
 	page := f.page(t)
 	f.send(t, page.ID, store.NewComment{Body: "queued ask"}, store.NewComment{Body: "second ask"})
-	got, err := f.handoff.Pull(Query{Session: "s1", Cwd: f.dir})
+	got, err := f.handoff.Pull(Query{Session: "s1"})
 	if err != nil || got.Status != StatusComments {
 		t.Fatalf("pull: %+v %v", got, err)
 	}
@@ -336,8 +336,50 @@ func TestAskDeletedWhileHandedOverIsNotDeliveredAndSettlingStillWorks(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := f.handoff.Pull(Query{Session: "s1", Cwd: f.dir})
+	again, err := f.handoff.Pull(Query{Session: "s1"})
 	if err != nil || again.Status != StatusNone {
 		t.Fatalf("a deleted queued ask was handed over: %+v %v", again, err)
+	}
+}
+
+func TestEachSessionOnlyGetsTheCommentsOnItsOwnPageEvenInOneFolder(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	mine := f.page(t)
+	other, err := f.store.OpenPage(store.OpenRequest{File: filepath.Join(f.dir, "b.html"), Session: "s2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.send(t, mine.ID, store.NewComment{Body: "for the first session"})
+	f.send(t, other.ID, store.NewComment{Body: "for the second session"})
+
+	first, err := f.handoff.Pull(Query{Session: "s1"})
+	if err != nil || first.Status != StatusComments {
+		t.Fatalf("first session got %+v %v", first, err)
+	}
+	second, err := f.handoff.Pull(Query{Session: "s2"})
+	if err != nil || second.Status != StatusComments {
+		t.Fatalf("second session got %+v %v", second, err)
+	}
+	if !strings.Contains(first.Text, "for the first session") || strings.Contains(first.Text, "for the second session") {
+		t.Errorf("first session's text:\n%s", first.Text)
+	}
+	if !strings.Contains(second.Text, "for the second session") || strings.Contains(second.Text, "for the first session") {
+		t.Errorf("second session's text:\n%s", second.Text)
+	}
+}
+
+func TestAPageOpenedWithNoSessionIsHandedToNoListener(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	page, err := f.store.OpenPage(store.OpenRequest{File: filepath.Join(f.dir, "a.html")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.send(t, page.ID, store.NewComment{Body: "for nobody"})
+
+	got, err := f.handoff.Pull(Query{Session: "s1"})
+	if err != nil || got.Status != StatusIdle {
+		t.Fatalf("a session took a page it did not open: %+v %v", got, err)
 	}
 }

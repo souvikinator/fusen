@@ -47,7 +47,7 @@ func TestListenMarksTheTurnItselfAndWakesClaudeOnceTheTurnEnded(t *testing.T) {
 	if delivered {
 		t.Fatal("comments were handed over in the middle of a turn")
 	}
-	w.endTurn("s1")
+	w.endTurn()
 
 	got := receive(t, listening)
 	if got.code != wakeExitCode || got.out != "" || !says(got.errOut, "mid turn") {
@@ -63,13 +63,13 @@ func TestListenLeavesWhenTheTurnEndsWithNothingUnderReview(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	id := w.openPage("idle.html", "<p>x</p>")
-	listening := w.listenThroughATurn(id, "s1")
+	listening := w.listenThroughATurn(id)
 	done := w.run("", "done", id)
 	if done.code != 0 {
 		t.Fatalf("done: %+v", done)
 	}
 
-	w.endTurn("s1")
+	w.endTurn()
 
 	got := receive(t, listening)
 	if got.code != 0 || got.out != "" || got.errOut != "" {
@@ -105,10 +105,10 @@ func TestTurnEndedEndsTheTurn(t *testing.T) {
 	w := newWorld(t)
 	w.vars["CLAUDE_CODE_SESSION_ID"] = "s1"
 	id := w.openPage("ended.html", "<p>x</p>")
-	w.api(http.MethodPost, "/api/turn-started?session=s1&cwd="+w.project, struct{}{}, nil)
+	w.api(http.MethodPost, "/api/turn-started?session=s1", struct{}{}, nil)
 	waitForState(t, w, id, "working")
 
-	w.endTurn("s1")
+	w.endTurn()
 
 	waitForState(t, w, id, "offline")
 }
@@ -173,8 +173,8 @@ func TestAPluginWithNoStdinNeverAnswered(t *testing.T) {
 
 func TestReadHookInputReportsWhatItCannotRead(t *testing.T) {
 	t.Parallel()
-	input, err := readHookInput(Env{Stdin: strings.NewReader(`{"session_id":"s1","cwd":"/work"}`)})
-	if err != nil || input.SessionID != "s1" || input.Cwd != "/work" {
+	input, err := readHookInput(Env{Stdin: strings.NewReader(`{"session_id":"s1"}`)})
+	if err != nil || input.SessionID != "s1" {
 		t.Errorf("good input: %+v, %v", input, err)
 	}
 	_, err = readHookInput(Env{Stdin: strings.NewReader("")})
