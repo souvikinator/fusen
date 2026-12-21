@@ -77,15 +77,28 @@ type targetView struct {
 	Version   int         `json:"version,omitempty"`
 	ExpiresAt *store.Time `json:"expiresAt,omitempty"`
 	Where     string      `json:"where,omitempty"`
-	Warnings  []string    `json:"warnings"`
+	Warnings  []notice    `json:"warnings"`
 	// AddressChanged says a live wifi link now has another address than the one shared before.
 	AddressChanged bool     `json:"addressChanged,omitempty"`
 	Phone          string   `json:"phone,omitempty"`
 	PhoneQR        []string `json:"phoneQr,omitempty"`
 }
 
+// A notice is a line Share shows under a place. Help, when set, names the docs section that says more, and Share
+// links it as Learn more; the overlay keeps the sections' addresses (HELP in web/overlay/share.js).
+type notice struct {
+	Text string `json:"text"`
+	Help string `json:"help,omitempty"`
+}
+
+// The docs sections notices point to.
+const (
+	helpCloudflare = "cloudflare-problem"
+	helpBigPages   = "big-pages"
+)
+
 func newView(name string, ready error) targetView {
-	view := targetView{Name: name, Ready: ready == nil, State: stateOff, Warnings: []string{}}
+	view := targetView{Name: name, Ready: ready == nil, State: stateOff, Warnings: []notice{}}
 	if ready != nil {
 		view.Reason = ready.Error()
 	}

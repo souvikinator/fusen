@@ -15,7 +15,7 @@ const KNOWN = {
   'site/static/demo/ui.js': ['innerHTML'], // the same, on the website's demo
   'web/viewer/viewer.js': ['srcdoc'], // the gist's page, in a sandbox with no origin
   'web/overlay/components.js': ['href=${'], // a markdown link: http, https or mailto only
-  'web/overlay/share.js': ['.href = '], // a blob address of the page's own downloaded copy
+  'web/overlay/share.js': ['href=${', '.href = '], // a fixed docs section on fusen's website; the downloaded copy's blob
   'web/overlay/palette.js': ['href=${'], // fusen's website, from the build
   'web/overlay/home.js': ['href=${'], // the same
 };

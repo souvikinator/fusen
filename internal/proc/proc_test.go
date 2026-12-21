@@ -23,7 +23,12 @@ func TestStartRunsInItsOwnSessionAndAppendsToTheLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), "sh", "-c", "echo out; echo err >&2")
+	// The child waits for stdin to close before it exits: on macOS getsid fails on a child that has already exited.
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", "echo out; echo err >&2; cat >/dev/null")
+	hold, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	err = proc.Start(cmd, logFile)
 	if err != nil {
 		t.Fatal(err)
@@ -31,6 +36,10 @@ func TestStartRunsInItsOwnSessionAndAppendsToTheLog(t *testing.T) {
 	session, err := unix.Getsid(cmd.Process.Pid)
 	if err != nil || session != cmd.Process.Pid {
 		t.Errorf("session %d for process %d, want its own (%v)", session, cmd.Process.Pid, err)
+	}
+	err = hold.Close()
+	if err != nil {
+		t.Fatal(err)
 	}
 	err = cmd.Wait()
 	if err != nil {

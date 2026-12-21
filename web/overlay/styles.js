@@ -435,6 +435,7 @@ const BASE = `
   .ph { display: flex; align-items: center; gap: 10px; padding: 11px 12px; }
   .sdot { width: 8px; height: 8px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--faint); }
   .place.on .sdot { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 22%, transparent); }
+  .place.paused .sdot { background: var(--red-strong); box-shadow: 0 0 0 3px var(--red-tint); }
   .pic { width: 16px; height: 16px; margin: 0 -4px; color: var(--muted); }
   .pic .ic { width: 16px; height: 16px; }
   .pt { display: grid; min-width: 0; margin-right: auto; line-height: 1.3; }
@@ -455,6 +456,10 @@ const BASE = `
   .confirm.off { background: var(--red-tint); }
   .confirm .acts { display: flex; gap: 6px; margin-left: auto; }
   .confirm .expiry { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+  .confirm .note { flex-basis: 100%; }
+  .pb .again { display: grid; justify-items: start; gap: 8px; }
+  .note .more { color: inherit; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+  .toast code, .note code, .pt small code { padding: 1px 4px; border-radius: 4px; color: inherit; background: color-mix(in srgb, currentColor 14%, transparent); }
   .confirm.sf-check { margin: 0 12px 10px; }
   .alert { display: grid; gap: 6px; width: 100%; padding: 9px 11px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--red) 55%, transparent); background: color-mix(in srgb, var(--red) 8%, transparent); font-size: 12px; }
   .alert ul { margin: 0; padding-left: 16px; }

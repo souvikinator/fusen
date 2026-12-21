@@ -914,16 +914,21 @@ func TestPreviewFlagsSecretsAndBigPagesForGistpreview(t *testing.T) {
 	h := newSharingHarness(t)
 	big := "<p>" + strings.Repeat("x", gistPreviewLimit) + "</p><p>token ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</p>"
 	id := h.open("big.html", big)
+	var out published
 	for _, places := range [][]string{{targetWifi}, {targetGist}} {
 		preview := h.preview(id, places...)
 		if len(preview.Secrets) != 1 || !strings.Contains(preview.Secrets[0], "GitHub token") {
 			t.Errorf("secrets turning on %v: %v", places, preview.Secrets)
 		}
 		warnings := targetNamed(t, preview.Targets, targetGist).Warnings
-		if len(warnings) != 1 || !strings.Contains(warnings[0], "gistpreview") {
+		if len(warnings) != 1 || warnings[0].Help != helpBigPages {
 			t.Errorf("warnings turning on %v: %v", places, warnings)
 		}
-		h.publish(id, places...)
+		_, out = h.publish(id, places...)
+	}
+	live := targetNamed(t, out.Targets, targetGist)
+	if live.State != stateLive || len(live.Warnings) != 1 || live.Warnings[0].Help != helpBigPages {
+		t.Errorf("a gist that is on with a copy too big for gistpreview: %+v", live)
 	}
 }
 

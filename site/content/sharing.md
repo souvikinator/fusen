@@ -70,8 +70,8 @@ published yet.
 A link for people on the same network as you. Phones can scan the QR code.
 
 - Your laptop has to stay on and awake.
-- The link stops working if you move to another network. Share says so, and publishing there
-  makes a new link.
+- The link works only on the network it was made on. On another network, Share says it's paused:
+  press **Share on this network** for a link there. The first link works again when you're back.
 - If your laptop gets a new address on the same network, links you shared before stop working.
   Share says so: send the new link.
 - Wifi links are not encrypted. Use them only on a network you trust.

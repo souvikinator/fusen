@@ -105,6 +105,10 @@ export function Markdown({ text }) {
   return blocksView(blocks);
 }
 
+// Text shows a message from fusen with its `commands` as code.
+export const Text = ({ text }) =>
+  text.split('`').map((part, index) => (index % 2 === 1 ? html`<code>${part}</code>` : part));
+
 export const QuoteLine = ({ anchor }) => anchor?.quote && html`<div class="quote">${quoteLabel(anchor.quote)}</div>`;
 
 export const Toggle = ({ isOn, label, isDisabled, onToggle }) => html`

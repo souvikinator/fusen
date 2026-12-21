@@ -29,13 +29,29 @@ file.
 
 ## A shared link doesn't open
 
-| What you see                               | What to do                                                       |
-| ------------------------------------------ | ---------------------------------------------------------------- |
-| "Works only on the network it was made on" | You changed networks. Share the page again                       |
-| A phone can't open a wifi link             | Some networks block this. Use [Cloudflare](../share-cloudflare/) |
-| A gist page is cut off                     | The page is too big. See [Big pages](../sharing/#big-pages)      |
-| "Your Worker no longer knows fusen"        | Run `fusen connect cloudflare` again                             |
-| "Already opened on another device"         | Press **New code** under **On my phone** in Share                |
+| What you see                       | What to do                                                           |
+| ---------------------------------- | -------------------------------------------------------------------- |
+| "Paused: made on another network"  | Press **Share on this network** in Share, or go back to that network |
+| A phone can't open a wifi link     | Some networks block this. Use [Cloudflare](../share-cloudflare/)     |
+| A gist page is cut off             | The page is too big. See [Big pages](../sharing/#big-pages)          |
+| A Cloudflare link has a problem    | See [below](#a-cloudflare-link-has-a-problem)                        |
+| "Already opened on another device" | Press **New code** under **On my phone** in Share                    |
+
+## A Cloudflare link has a problem
+
+Run this first. It checks that your Worker is up, runs this fusen and still knows fusen:
+
+```bash
+fusen doctor
+```
+
+| What Share says                       | Why                                                  | What to do                                                                                                                                                                  |
+| ------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Your Worker no longer has this page" | The Worker was deleted or deployed afresh            | Turn Cloudflare off and on in Share. The page goes up again, with a new link                                                                                                |
+| "Guests' comments can't reach you"    | The Worker's secret changed, so fusen can't read it  | Run `fusen connect cloudflare` again                                                                                                                                        |
+| "This link is on another Worker"      | You connected a different Worker since you shared it | Connect that Worker again to keep the link and its comments. Otherwise the next update you publish goes to this Worker, with a new link; the old one works until it expires |
+
+A link that expired turns off by itself. Turn it on again to bring back the same link.
 
 ## Logging in to Cloudflare or GitHub fails
 

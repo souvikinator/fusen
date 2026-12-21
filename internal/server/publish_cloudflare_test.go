@@ -504,7 +504,8 @@ func TestALinkOnAnotherWorkerIsLeftAlone(t *testing.T) {
 		}
 	})
 	cloud := targetNamed(t, h.preview(id).Targets, targetCloudflare)
-	if cloud.State != stateLive || len(cloud.Warnings) == 0 || !strings.Contains(cloud.Warnings[0], "another Worker") {
+	if cloud.State != stateLive || len(cloud.Warnings) != 1 || cloud.Warnings[0].Help != helpCloudflare ||
+		!strings.Contains(cloud.Warnings[0].Text, "another Worker") {
 		t.Errorf("a link on another Worker: %+v", cloud)
 	}
 	var refused struct{ Error string }
@@ -616,8 +617,12 @@ func TestAnExpiredCloudflareLinkCantBeExtended(t *testing.T) {
 
 	var refused struct{ Error string }
 	status := h.browser("PATCH", "/api/pages/"+id+"/publish/cloudflare", map[string]string{"expires": "7d"}, &refused)
-	if status != http.StatusConflict || !strings.Contains(refused.Error, "publish to Cloudflare again") {
+	if status != http.StatusConflict || !strings.Contains(refused.Error, "turn Cloudflare on again") {
 		t.Errorf("extending an expired link: %d %q", status, refused.Error)
+	}
+	expired := targetNamed(t, h.preview(id).Targets, targetCloudflare)
+	if expired.State != stateOff || len(expired.Warnings) != 0 {
+		t.Errorf("an expired link should read as off, like an expired wifi link: %+v", expired)
 	}
 	worker.seen(func() {
 		if len(worker.expiry) != 0 {
@@ -663,7 +668,8 @@ func TestAPageMissingFromTheWorkerShowsSo(t *testing.T) {
 	}
 	owner.hears(eventSharing)
 	cloud := targetNamed(t, h.preview(id).Targets, targetCloudflare)
-	if cloud.State != statePaused || len(cloud.Warnings) == 0 || !strings.Contains(cloud.Warnings[0], "no longer has this page") {
+	if cloud.State != statePaused || len(cloud.Warnings) != 1 || cloud.Warnings[0].Help != helpCloudflare ||
+		!strings.Contains(cloud.Warnings[0].Text, "no longer has this page") {
 		t.Fatalf("a page the Worker lost: %+v", cloud)
 	}
 	_, out := h.publish(id, targetCloudflare)
@@ -752,7 +758,8 @@ func TestALostWorkerIsNotTriedAgain(t *testing.T) {
 	}
 	eventually(t, "fusen finds the Worker lost", func() bool {
 		cloud := targetNamed(t, h.preview(id).Targets, targetCloudflare)
-		return len(cloud.Warnings) > 0 && strings.Contains(cloud.Warnings[0], "no longer knows fusen")
+		return len(cloud.Warnings) == 1 && cloud.Warnings[0].Help == helpCloudflare &&
+			strings.Contains(cloud.Warnings[0].Text, "comments can't reach you")
 	})
 	before := knocks()
 	time.Sleep(3 * retryAfter)

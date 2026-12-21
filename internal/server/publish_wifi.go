@@ -29,8 +29,6 @@ func (t wifiTarget) view(ctx context.Context, pageID string, _ *publishJob) targ
 		shares = t.s.store.Shares(pageID)
 		if len(shares) > 0 {
 			view.State = statePaused
-			view.Warnings = append(view.Warnings,
-				"Paused: this link was made on another network and works only there. Publish to share on this one.")
 		}
 	}
 	if len(shares) == 0 {
@@ -44,7 +42,7 @@ func (t wifiTarget) view(ctx context.Context, pageID string, _ *publishJob) targ
 		view.Version = version.Number
 	}
 	if portErr != nil && view.State == stateLive {
-		view.Warnings = append(view.Warnings, portErr.Error())
+		view.Warnings = append(view.Warnings, notice{Text: portErr.Error()})
 	}
 	return view
 }

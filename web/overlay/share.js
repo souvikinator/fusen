@@ -1,20 +1,32 @@
 import { html, useCallback, useEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
-import { fetchFile, PAGE_API, request, STALE } from './api.js';
-import { Toggle, useCopy } from './components.js';
+import { fetchFile, PAGE_API, request, SITE, STALE } from './api.js';
+import { Text, Toggle, useCopy } from './components.js';
 import { Icon } from './icons.js';
 import { ERROR_TOAST_MS, placeTitle, plural } from './util.js';
 
+// paused is what a place that is on but doesn't work says in its row, and stuck what the Share icon's tip says then. A
+// paused wifi link has one cause and one fix, so it says what it means and offers the fix (again); a Cloudflare link
+// can stop for several reasons, so the server says which in one line and the docs say what to do.
 const PLACES = {
   cloudflare: {
     where: 'Anyone with the link, anywhere',
     notSetUp: 'Not set up. Run `fusen connect cloudflare` once.',
     off: 'The link stops working for everyone.',
     yes: 'Turn off',
+    paused: 'The link doesn’t work',
+    stuck: 'the Cloudflare link doesn’t work',
   },
   wifi: {
     where: 'People on your network',
     off: 'People on your network lose the page.',
     yes: 'Turn off',
+    paused: 'Paused: made on another network',
+    stuck: 'Same wifi is paused',
+    again: {
+      line: 'It works again when you’re back on that network.',
+      label: 'Share on this network',
+      confirm: (version) => `Makes a link for this network, with version ${version}.`,
+    },
   },
   gist: {
     where: 'Unlisted, view only',
@@ -30,7 +42,23 @@ const EXPIRIES = [
   ['never', 'Never'],
 ];
 
-const Text = ({ text }) => text.split('`').map((part, index) => (index % 2 === 1 ? html`<code>${part}</code>` : part));
+// The docs sections a notice can point to, by the name the server gives (help in internal/server/publish.go).
+const HELP = {
+  'cloudflare-problem': 'troubleshooting/#a-cloudflare-link-has-a-problem',
+  'big-pages': 'sharing/#big-pages',
+};
+
+// A notice is a line about one place; one whose fix depends on the cause links to the docs that say what to do.
+function Notice({ notice }) {
+  const section = HELP[notice.help];
+  return html`
+    <p class="note warn"><${Text} text=${notice.text} />${
+      section &&
+      SITE &&
+      html` <a class="more" href=${new URL(section, SITE).href} target="_blank" rel="noopener">Learn more</a>`
+    }</p>
+  `;
+}
 
 const isOn = (target) => target.state !== 'off';
 const isLive = (target) => target.state === 'live';
@@ -77,7 +105,7 @@ export function stuckPlace(state) {
   if (!target) {
     return null;
   }
-  return `${placeTitle(target.name)} ${target.state === 'paused' ? 'is paused' : 'has a new address'}`;
+  return target.state === 'paused' ? PLACES[target.name].stuck : `${placeTitle(target.name)} has a new address`;
 }
 
 // A confirm asks what its publish would send: turning a place on shares the latest version there; an update or a
@@ -328,9 +356,12 @@ function TurnOnStrip({ target, sharing }) {
       <button class="btn ghost sm" onClick=${sharing.cancel}>Cancel</button>
       <button class="btn ink sm" disabled=${sharing.busy !== null} onClick=${sharing.recheck}>Check again</button></div>`;
   }
+  const { again } = PLACES[target.name];
+  const notices = preview.targets.find((place) => place.name === target.name)?.warnings ?? [];
   return html`
     <div class="confirm">
-      <span>Shares version ${preview.version} here.</span>
+      <span>${again && target.state === 'paused' ? again.confirm(preview.version) : `Shares version ${preview.version} here.`}</span>
+      ${notices.map((notice) => html`<${Notice} notice=${notice} />`)}
       ${
         target.expires &&
         html`<label class="expiry">Link works for <select value=${expires} onChange=${(event) => setExpires(event.target.value)}>
@@ -361,7 +392,7 @@ function placeNote(target) {
     return { text: target.reason, isWarning: true };
   }
   if (target.state === 'paused') {
-    return { text: 'Paused: you are on another network', isWarning: true };
+    return { text: place.paused, isWarning: true };
   }
   return { text: target.where ? `${place.where} · ${target.where}` : place.where, isWarning: false };
 }
@@ -377,13 +408,29 @@ function PlaceBody({ target, sharing, flash }) {
   if (asked === 'failed') {
     return html`<p class="note warn"><${Text} text=${sharing.confirm.reason} /></p>`;
   }
+  if (target.state === 'paused') {
+    return html`<${PausedBody} target=${target} sharing=${sharing} />`;
+  }
   if (!isLive(target) || !target.link) {
     return null;
   }
   return html`
     ${target.addressChanged && html`<p class="note warn">${ADDRESS_CHANGED}</p>`}
     <${LinkBody} target=${target} sharing=${sharing} flash=${flash} />
-    ${target.warnings.map((warning) => html`<p class="note warn">${warning}</p>`)}
+    ${target.warnings.map((notice) => html`<${Notice} notice=${notice} />`)}
+  `;
+}
+
+// A paused place has no working link to show: only why, and the fix when there is one fix.
+function PausedBody({ target, sharing }) {
+  const { again } = PLACES[target.name];
+  return html`
+    ${target.warnings.map((notice) => html`<${Notice} notice=${notice} />`)}
+    ${
+      again &&
+      html`<div class="again"><p class="note">${again.line}</p>
+        <button class="btn ghost sm" disabled=${sharing.busy !== null} onClick=${() => sharing.askOn(target.name)}>${again.label}</button></div>`
+    }
   `;
 }
 
@@ -392,9 +439,10 @@ function PlaceRow({ target, sharing, flash }) {
   const isTurnedOn = isOn(target);
   const canTurnOn = target.ready && !target.notSetUp;
   const toggle = () => (isTurnedOn ? sharing.askOff(target.name) : sharing.askOn(target.name));
-  const hasBody = sharing.confirm?.name === target.name || (isLive(target) && Boolean(target.link));
+  const hasBody =
+    sharing.confirm?.name === target.name || target.state === 'paused' || (isLive(target) && Boolean(target.link));
   return html`
-    <div class="place ${isTurnedOn ? 'on' : ''}">
+    <div class="place ${isTurnedOn ? 'on' : ''} ${target.state === 'paused' ? 'paused' : ''}">
       <div class="ph">
         <span class="sdot" />
         <span class="pt"><b>${placeTitle(target.name)}</b><small class=${note.isWarning ? 'warn' : ''}><${Text} text=${note.text} /></small></span>

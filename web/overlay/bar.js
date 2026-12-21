@@ -1,6 +1,6 @@
 import { html, useCallback, useEffect, useLayoutEffect, useRef } from '/_fusen/vendor/htm-preact.js';
 import { SITE } from './api.js';
-import { onMenuKeys, useFocusFirstRow } from './components.js';
+import { onMenuKeys, Text, useFocusFirstRow } from './components.js';
 import { barBox, clamp, dockStart, placePop, roomAt, spotOf, unionOf } from './geometry.js';
 import { Icon, Logo } from './icons.js';
 import { firstLine } from './markdown.js';
@@ -412,7 +412,7 @@ export function Toast({ toast, onDone }) {
     <div class="toast ${toast.tone ?? ''}" role="status" key=${toast.key}>
       ${toast.isBusy && html`<i class="spin" />`}
       ${toast.who && html`<${Avatar} author=${toast.who.author} name=${toast.who.name} />`}
-      <span>${toast.text}</span>
+      <span><${Text} text=${toast.text} /></span>
       ${toast.action && html`<button onClick=${run}>${toast.action.label}</button>`}
     </div>
   `;
