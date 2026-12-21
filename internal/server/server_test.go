@@ -626,6 +626,28 @@ func TestTabsHearAboutCommentsAndFileChanges(t *testing.T) {
 	}
 }
 
+func TestTabsHearWhenAFileThePageUsesChanges(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.write("parts/style.css", "p { color: red }")
+	id := h.open("styled.html", `<link rel="stylesheet" href="parts/style.css"><img src="chart.png"><p>v1</p>`)
+	base := h.contentPath(id)
+	opened := openTab(t, h.http.Client(), h.http.URL+"/api/pages/"+id+"/socket")
+
+	status, _, _ := h.getContent(base + "parts/style.css")
+	if status != http.StatusOK {
+		t.Fatalf("the stylesheet: status %d", status)
+	}
+	status, _, _ = h.getContent(base + "chart.png")
+	if status != http.StatusNotFound {
+		t.Fatalf("the chart that isn't there yet: status %d", status)
+	}
+	h.write("parts/style.css", "p { color: darkred }")
+	opened.hears(eventReload)
+	h.write("chart.png", "a chart")
+	opened.hears(eventReload)
+}
+
 func TestStopEndsServe(t *testing.T) {
 	t.Parallel()
 	cfg := config.Config{Port: 4747, GuestPort: 0, ContentPort: 4749, Home: t.TempDir()}

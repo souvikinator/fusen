@@ -182,6 +182,7 @@ function useBase() {
   const serverVersion = useServerVersion();
   const data = usePageData({
     onNewVersion,
+    onServerBack: reloadPage,
     onServerVersion: serverVersion.hear,
     flash: toaster.flash,
     name: IS_GUEST ? guestName.name : '',

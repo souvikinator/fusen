@@ -13,7 +13,7 @@ const isGone = (error) => [404, 410].includes(error.status);
 
 const withName = (url, name) => (name ? `${url}?name=${encodeURIComponent(name)}` : url);
 
-export function usePageData({ onNewVersion, onServerVersion, flash, name }) {
+export function usePageData({ onNewVersion, onServerBack, onServerVersion, flash, name }) {
   const [data, setData] = useState(
     () => SHIPPED_VIEW ?? { page: null, threads: [], people: [], agent: { state: 'offline' } },
   );
@@ -48,6 +48,9 @@ export function usePageData({ onNewVersion, onServerVersion, flash, name }) {
     const onDown = () => setServerDown(true);
     const onUp = async () => {
       setServerDown(false);
+      // Nothing watched the page's files while the server was away, and a restarted server no longer knows which files
+      // the page uses: loading the page again shows it as it is now, and tells the server.
+      onServerBack();
       try {
         await reload();
       } catch (error) {
@@ -69,7 +72,7 @@ export function usePageData({ onNewVersion, onServerVersion, flash, name }) {
         dropWhenHidden: SHIPPED_VIEW !== null,
       },
     );
-  }, [reload, flash, onNewVersion, onServerVersion, name]);
+  }, [reload, flash, onNewVersion, onServerBack, onServerVersion, name]);
 
   return { ...data, isServerDown, reload };
 }

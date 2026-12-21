@@ -367,13 +367,15 @@ func (s *Server) removePage(r *http.Request) (any, error) {
 	return map[string]any{"removed": id}, nil
 }
 
+// refreshWatch polls a page's files while someone views it. The watcher keeps the list of files the page loaded
+// between views.
 func (s *Server) refreshWatch(pageID string) {
 	page, ok := s.store.Page(pageID)
-	if ok && s.hub.viewers(pageID) > 0 {
-		s.watcher.Watch(page.ID, page.File)
-	} else {
-		s.watcher.Forget(pageID)
+	if !ok || s.hub.viewers(pageID) == 0 {
+		s.watcher.Stop(pageID)
+		return
 	}
+	s.watcher.Start(page.ID, page.File)
 }
 
 var errNoSession = errorf(http.StatusBadRequest, "a session is required")

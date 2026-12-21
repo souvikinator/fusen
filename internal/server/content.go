@@ -10,6 +10,7 @@ import (
 
 	"github.com/souvikinator/fusen/internal/address"
 	"github.com/souvikinator/fusen/internal/overlay"
+	"github.com/souvikinator/fusen/internal/store"
 )
 
 func (s *Server) contentHandler() http.Handler {
@@ -55,9 +56,7 @@ func (s *Server) serveContent(w http.ResponseWriter, r *http.Request) {
 	}
 	rest := r.PathValue("rest")
 	if rest != "" {
-		if !serveSibling(w, filepath.Dir(page.File), rest) {
-			http.NotFound(w, r)
-		}
+		s.serveFileOf(w, r, page, rest)
 		return
 	}
 	html, err := readPageFile(page.File)
@@ -67,6 +66,24 @@ func (s *Server) serveContent(w http.ResponseWriter, r *http.Request) {
 	}
 	probe := overlay.Probe{PageID: page.ID, ShellOrigins: s.ownerOrigins()}
 	writeHTML(w, http.StatusOK, overlay.InjectProbe(html, probe))
+}
+
+// serveFileOf serves a file from the page's folder and watches it, found or not: a change to a file the page uses, or
+// the arrival of one it asked for, reloads the page like an edit to the page itself.
+func (s *Server) serveFileOf(w http.ResponseWriter, r *http.Request, page store.Page, rel string) {
+	name, ok := siblingName(rel)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	dir := filepath.Dir(page.File)
+	err := s.watcher.Use(page.ID, filepath.Join(dir, filepath.FromSlash(name)))
+	if err != nil {
+		s.log.Warn("a file of the page is not watched", "page", page.ID, "file", name, "err", err)
+	}
+	if !serveSibling(w, dir, name) {
+		http.NotFound(w, r)
+	}
 }
 
 func (s *Server) contentBase(r *http.Request) string {
