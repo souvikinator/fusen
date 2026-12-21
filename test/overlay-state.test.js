@@ -64,6 +64,20 @@ test('C toggles the Comment tool and clears open popovers when it turns on', () 
   assert.equal(press({ ...initialUi, mode: 'comment' }, 'v').mode, 'browse');
 });
 
+test('the Comment tool closes an open panel when it turns on, by key or by button', () => {
+  const listed = { ...initialUi, panel: 'list' };
+  assert.deepEqual([press(listed, 'c').mode, press(listed, 'c').panel], ['comment', null]);
+  const clicked = uiReducer(listed, { type: 'mode', mode: 'comment' });
+  assert.deepEqual([clicked.mode, clicked.panel], ['comment', null]);
+  const reopened = uiReducer(clicked, { type: 'togglePanel', panel: 'list' });
+  assert.deepEqual(
+    [reopened.mode, reopened.panel],
+    ['comment', 'list'],
+    'the list can still be opened while commenting',
+  );
+  assert.equal(uiReducer(reopened, { type: 'mode', mode: 'browse' }).panel, 'list', 'leaving the tool keeps the list');
+});
+
 test('Escape closes a panel first, then a popover, and only then leaves the Comment tool', () => {
   const state = { ...initialUi, mode: 'comment', composer, panel: 'list' };
   const first = press(state, 'Escape');

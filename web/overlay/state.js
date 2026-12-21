@@ -19,8 +19,10 @@ const withoutPopovers = (state) => ({
   isSheetFolded: false,
 });
 
+// Comment mode starts with the page clear: an open panel, such as the Comments list on a phone, would take the click
+// meant for the page.
 function withMode(state, mode) {
-  return mode === 'comment' ? { ...withoutPopovers(state), mode, bubble: null } : { ...state, mode };
+  return mode === 'comment' ? { ...withoutPopovers(state), mode, bubble: null, panel: null } : { ...state, mode };
 }
 
 const docked = { isSheetFolded: false };
