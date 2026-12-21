@@ -128,7 +128,9 @@ type summary struct {
 	Live     []string       `json:"live"`
 	Open     int            `json:"open"`
 	// Unanswered counts the threads that say No answer, which the owner may ask again.
-	Unanswered  int          `json:"unanswered"`
+	Unanswered int `json:"unanswered"`
+	// Waiting counts the threads with an ask that waits to go to the agent.
+	Waiting     int          `json:"waiting"`
 	OpenThreads []threadLine `json:"openThreads"`
 	Heard       []heard      `json:"heard"`
 	Agent       struct {
@@ -182,6 +184,9 @@ func (s *Server) summaryOf(page *store.Page) summary {
 func (item *summary) count(thread *store.Thread) {
 	if thread.Unanswered() {
 		item.Unanswered++
+	}
+	if thread.Waiting() {
+		item.Waiting++
 	}
 	if thread.Status != store.CommentResolved {
 		item.Open++

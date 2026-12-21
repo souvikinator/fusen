@@ -167,6 +167,13 @@ func (t *Thread) Unanswered() bool {
 	return newest >= 0 && messages[newest].UnansweredAt != nil
 }
 
+// Waiting reports whether one of the open thread's asks waits to go to the agent.
+func (t *Thread) Waiting() bool {
+	return t.Status != CommentResolved && slices.ContainsFunc(t.Messages(), func(message Comment) bool {
+		return message.IsAsk() && message.Status == CommentSent
+	})
+}
+
 // Answered reports whether the agent has replied to the thread's newest ask.
 func (t *Thread) Answered() bool {
 	newest := ""

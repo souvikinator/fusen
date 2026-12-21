@@ -91,33 +91,53 @@ func doctorServer(ctx context.Context, a *app) []check {
 		keyCheck(a.cfg),
 	}
 	var overview struct {
-		Pages []struct {
-			Title string `json:"title"`
-			Agent struct {
-				State presence.State `json:"state"`
-			} `json:"agent"`
-			Session string `json:"session"`
-		} `json:"pages"`
+		Pages []doctorPage `json:"pages"`
 	}
 	err = a.client.Do(ctx, http.MethodGet, "/api/overview", nil, &overview)
 	if err != nil {
 		return append(out, check{false, "couldn't list pages: " + err.Error(), ""})
 	}
-	for _, page := range overview.Pages {
+	return append(out, waitingChecks(overview.Pages)...)
+}
+
+type doctorPage struct {
+	Title string `json:"title"`
+	Agent struct {
+		State presence.State `json:"state"`
+	} `json:"agent"`
+	Session string `json:"session"`
+	Waiting int    `json:"waiting"`
+}
+
+// waitingChecks are the pages with questions that no agent gets yet. A page with nothing waiting is fine, whatever
+// became of the session that opened it.
+func waitingChecks(pages []doctorPage) []check {
+	var out []check
+	for _, page := range pages {
+		if page.Waiting == 0 {
+			continue
+		}
 		switch {
 		case page.Session == "":
 			out = append(out, check{
-				false, fmt.Sprintf("%q: no agent session opened it", page.Title),
-				"comments on it reach no agent: open it again from your agent's session (an agent too old to say its session can't own a page)",
+				false, fmt.Sprintf("%q: %s, but no agent session opened the page", page.Title, questionsWait(page.Waiting)),
+				"open it again from your agent's session (an agent too old to say its session can't own a page)",
 			})
 		case page.Agent.State == presence.Offline:
 			out = append(out, check{
-				false, fmt.Sprintf("%q: its agent session isn't listening", page.Title),
-				"comments you send wait for its next turn: type something to it; if the session is closed, open the page from a new one",
+				false, fmt.Sprintf("%q: %s for its agent session, which isn't listening", page.Title, questionsWait(page.Waiting)),
+				"they go with its next turn: type something to it; if the session is closed, open the page from a new one",
 			})
 		}
 	}
 	return out
+}
+
+func questionsWait(n int) string {
+	if n == 1 {
+		return "1 question waits"
+	}
+	return fmt.Sprintf("%d questions wait", n)
 }
 
 func keyCheck(cfg config.Config) check {

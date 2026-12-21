@@ -26,6 +26,37 @@ func handedOver(t *testing.T, h *harness, pageID string) store.Comment {
 	return posted.Comment
 }
 
+func TestThePagesListCountsTheThreadsWithAQuestionThatWaitsForTheAgent(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	id := h.open("plan.html", "<p>x</p>")
+	counts := func(when string, want int) {
+		t.Helper()
+		var overview struct {
+			Pages []summary `json:"pages"`
+		}
+		h.do("GET", "/api/overview", nil, &overview)
+		i := slices.IndexFunc(overview.Pages, func(item summary) bool { return item.ID == id })
+		if i < 0 {
+			t.Fatal("the page isn't listed")
+		}
+		got := overview.Pages[i].Waiting
+		if got != want {
+			t.Errorf("%s: %d waiting, want %d", when, got, want)
+		}
+	}
+	h.do("POST", "/api/pages/"+id+"/comments", map[string]any{"body": "just a note"}, nil)
+	counts("a plain comment", 0)
+	ask := handedOver(t, h, id)
+	counts("an ask the agent got", 0)
+	h.do("POST", "/api/pages/"+id+"/comments", map[string]any{"body": "and this?", "ask": true, "parentId": ask.ID}, nil)
+	counts("a follow-up ask in the same thread", 1)
+	h.do("POST", "/api/pages/"+id+"/comments", map[string]any{"body": "another", "ask": true}, nil)
+	counts("a second thread asked", 2)
+	h.do("POST", "/api/pages/"+id+"/comments/"+ask.ID+"/resolve", struct{}{}, nil)
+	counts("the first thread resolved", 1)
+}
+
 func TestThePagesListCountsTheThreadsThatSayNoAnswer(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
