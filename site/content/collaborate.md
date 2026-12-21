@@ -11,7 +11,7 @@ the link you shared, is on the right.
 
 ## Share a link
 
-Click **Share**, turn on **Same wifi**, and press **Publish**. Send the link, or let people scan
+Click **Share**, flip the **Same wifi** switch, and press **Turn on**. Send the link, or let people scan
 the QR code. For people who are not on your wifi, use [Cloudflare](../share-cloudflare/). All the
 ways to share are in [Share a page](../sharing/).
 

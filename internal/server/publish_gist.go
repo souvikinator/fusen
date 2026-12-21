@@ -12,7 +12,6 @@ import (
 	"github.com/souvikinator/fusen/internal/config"
 	"github.com/souvikinator/fusen/internal/gist"
 	"github.com/souvikinator/fusen/internal/login"
-	"github.com/souvikinator/fusen/internal/snapshot"
 	"github.com/souvikinator/fusen/internal/store"
 )
 
@@ -52,14 +51,14 @@ func (t *gistTarget) isLive(pageID string) bool {
 	return ok
 }
 
-func (t *gistTarget) view(ctx context.Context, pageID string, frozen *snapshot.Result) targetView {
+func (t *gistTarget) view(ctx context.Context, pageID string, out *publishJob) targetView {
 	view := newView(targetGist, t.ready())
 	published, ok := t.s.store.GistOf(pageID)
 	if ok {
 		view.State, view.Link = stateLive, published.Link
 		view.Version = published.Version
 	}
-	if frozen == nil || !view.Ready {
+	if out == nil || !view.Ready {
 		return view
 	}
 	account, err := t.login(ctx)
@@ -73,10 +72,10 @@ func (t *gistTarget) view(ctx context.Context, pageID string, frozen *snapshot.R
 		view.Ready, view.Reason = false, err.Error()
 		return view
 	}
-	if settings.Viewer() == config.DefaultGistViewer && frozen.Bytes > gistPreviewLimit {
+	if settings.Viewer() == config.DefaultGistViewer && len(out.html) > gistPreviewLimit {
 		view.Warnings = append(view.Warnings, fmt.Sprintf(
 			"This copy is %.1f MB. gistpreview.github.io shows only about the first 1 MB, so the gist link would cut it off. "+
-				"Host fusen's own viewer (fusen viewer export) to show it whole.", float64(frozen.Bytes)/(1<<20)))
+				"Host fusen's own viewer (fusen viewer export) to show it whole.", float64(len(out.html))/(1<<20)))
 	}
 	return view
 }

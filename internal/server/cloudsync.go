@@ -356,15 +356,29 @@ func (c *cloudSync) news(pages []string, limits config.Limits) (*cloudflare.Sync
 	return req, sums, nil
 }
 
+// noteGone marks the pages the Worker no longer has, and tells the owner's tabs of those whose mark changed, since
+// their Cloudflare link stopped or started working.
 func (c *cloudSync) noteGone(pages, there []string) {
 	if there == nil {
 		return
 	}
+	for _, pageID := range c.markGone(pages, there) {
+		c.s.hub.publish(pageID, eventSharing)
+	}
+}
+
+func (c *cloudSync) markGone(pages, there []string) []string {
 	now := time.Now()
 	c.goneMu.Lock()
 	defer c.goneMu.Unlock()
+	var changed []string
 	for _, pageID := range pages {
 		record, ok := c.s.store.CloudflareOf(pageID)
-		c.gone[pageID] = ok && !isExpired(record.ExpiresAt, now) && !slices.Contains(there, pageID)
+		isGone := ok && !isExpired(record.ExpiresAt, now) && !slices.Contains(there, pageID)
+		if isGone != c.gone[pageID] {
+			changed = append(changed, pageID)
+		}
+		c.gone[pageID] = isGone
 	}
+	return changed
 }

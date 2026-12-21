@@ -571,7 +571,8 @@ func TestALiveTargetThatCantTakeAVersionHoldsThePublish(t *testing.T) {
 	}
 	h.write("plan.html", "<p>y</p>")
 
-	status, out := h.publish(id, targetWifi)
+	h.publish(id, targetWifi)
+	status, out := h.publish(id)
 	if status != http.StatusConflict || !strings.Contains(out.Error, "live on cloudflare") {
 		t.Fatalf("publishing past a disconnected Cloudflare: %d %q", status, out.Error)
 	}
@@ -593,7 +594,7 @@ func TestALiveTargetThatCantTakeAVersionHoldsThePublish(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("turning the link off once connected again: %d", status)
 	}
-	status, out = h.publish(id, targetWifi)
+	status, out = h.publish(id)
 	if status != http.StatusOK || out.Version.Number != 2 {
 		t.Errorf("publishing after turning the link off: %d %+v", status, out)
 	}
@@ -654,11 +655,13 @@ func TestAPageMissingFromTheWorkerShowsSo(t *testing.T) {
 	worker.connect(h.server)
 	id := h.open("plan.html", "<p>x</p>")
 	h.publish(id, targetCloudflare)
+	owner := openTab(t, h.http.Client(), h.http.URL+"/api/pages/"+id+"/socket")
 	worker.seen(func() { delete(worker.pages, id) })
 	err := h.server.cloudSync.sync(context.Background(), true)
 	if err != nil {
 		t.Fatal(err)
 	}
+	owner.hears(eventSharing)
 	cloud := targetNamed(t, h.preview(id).Targets, targetCloudflare)
 	if cloud.State != statePaused || len(cloud.Warnings) == 0 || !strings.Contains(cloud.Warnings[0], "no longer has this page") {
 		t.Fatalf("a page the Worker lost: %+v", cloud)

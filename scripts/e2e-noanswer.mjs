@@ -53,8 +53,9 @@ async function publishedOnWifi({ port, pageId }) {
     });
     return { ok: response.ok, body: await response.json() };
   };
-  const preview = await call('publish/preview', {});
-  const published = await call('publish', { checksum: preview.body.checksum, to: ['wifi'] });
+  const to = ['wifi'];
+  const preview = await call('publish/preview', { to });
+  const published = await call('publish', { checksum: preview.body.checksum, to });
   return published.ok ? published.body.targets.find((target) => target.name === 'wifi')?.link : undefined;
 }
 

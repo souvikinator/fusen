@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"time"
 
 	"github.com/souvikinator/fusen/internal/cloudflare"
@@ -43,11 +42,10 @@ func (s *Server) renewShell(ctx context.Context, pageID string, conn *cloudflare
 	if latest.Number != record.Version {
 		return nil
 	}
-	html, err := os.ReadFile(s.store.VersionFile(latest))
+	job, err := s.jobOf(&page, &latest)
 	if err != nil {
-		return fmt.Errorf("read version %d of %s: %w", latest.Number, pageID, err)
+		return err
 	}
-	job := &publishJob{page: page, html: html, checksum: latest.Checksum, number: latest.Number, out: &latest}
 	save, err := cloudflareTarget{s}.upload(ctx, job)
 	if err != nil {
 		return err

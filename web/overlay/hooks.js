@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from '/_fusen/vendor/htm-preact.js';
-import { commentUrl, IS_GUEST, IS_ON_LINK, PAGE_API, PAGE_ID, request, SHIPPED_VIEW } from './api.js';
+import { commentUrl, IS_GUEST, IS_ON_LINK, IS_PHONE, PAGE_API, PAGE_ID, request, SHIPPED_VIEW } from './api.js';
 import { KEYS_FORMAT } from './changes.js';
 import { mountPoint } from './host.js';
 import { listen } from './live.js';
@@ -18,11 +18,19 @@ export function usePageData({ onNewVersion, onServerBack, onServerVersion, flash
     () => SHIPPED_VIEW ?? { page: null, threads: [], people: [], agent: { state: 'offline' } },
   );
   const [isServerDown, setServerDown] = useState(false);
+  // sharingNews counts the server's word that a place the page is shared to works differently now.
+  const [sharingNews, setSharingNews] = useState(0);
   const latest = useRef(0);
   const reload = useCallback(async () => {
     latest.current += 1;
     const asked = latest.current;
     const next = await request('GET', PAGE_API);
+    // A phone whose link was replaced or turned off is a guest now: only loading the page again gives it the guest's
+    // page.
+    if (IS_PHONE && next.role !== 'owner') {
+      location.reload();
+      return next;
+    }
     if (asked === latest.current) {
       setData(next);
     }
@@ -44,6 +52,7 @@ export function usePageData({ onNewVersion, onServerBack, onServerVersion, flash
     };
     const onReload = () => void refresh();
     const onBusy = (reason) => flash(reason, ERROR_TOAST_MS);
+    const onSharing = () => setSharingNews((count) => count + 1);
     const onFailed = (error) => flash(`Couldn't load the latest comments: ${error.message}`, ERROR_TOAST_MS);
     const onDown = () => setServerDown(true);
     const onUp = async () => {
@@ -63,7 +72,7 @@ export function usePageData({ onNewVersion, onServerBack, onServerVersion, flash
     };
     return listen(
       withName(`${PAGE_API}/socket`, name),
-      (event, reason) => hasHandledLive(event, reason, { reload, onReload, onBusy, onFailed }),
+      (event, reason) => hasHandledLive(event, reason, { reload, onReload, onBusy, onSharing, onFailed }),
       {
         since: SHIPPED_VIEW?.stamp,
         onVersion: onServerVersion,
@@ -74,11 +83,11 @@ export function usePageData({ onNewVersion, onServerBack, onServerVersion, flash
     );
   }, [reload, flash, onNewVersion, onServerBack, onServerVersion, name]);
 
-  return { ...data, isServerDown, reload };
+  return { ...data, isServerDown, sharingNews, reload };
 }
 
 // Resolves to false when the change could not be loaded, so Live tells it again.
-async function hasHandledLive(event, reason, { reload, onReload, onBusy, onFailed }) {
+async function hasHandledLive(event, reason, { reload, onReload, onBusy, onSharing, onFailed }) {
   if (event === 'reload') {
     onReload();
     return true;
@@ -86,6 +95,10 @@ async function hasHandledLive(event, reason, { reload, onReload, onBusy, onFaile
   if (event === 'busy') {
     onBusy(reason);
     return true;
+  }
+  // A place that works differently also changes which places are live, which the page's data says, so it loads too.
+  if (event === 'sharing') {
+    onSharing();
   }
   try {
     await reload();

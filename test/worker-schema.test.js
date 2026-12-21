@@ -47,8 +47,17 @@ const BEFORE_VERSIONING = `
 test('an empty database gets every table and the newest version', () => {
   const sql = newSql();
   migrate(sql);
-  assert.deepEqual(tables(sql), ['agents', 'files', 'inbox', 'numbers', 'pages', 'people', 'phones']);
-  assert.equal(number(sql, 'schema'), 1);
+  assert.deepEqual(tables(sql), [
+    'agents',
+    'files',
+    'inbox',
+    'numbers',
+    'pages',
+    'people',
+    'phones',
+    'replaced_phones',
+  ]);
+  assert.equal(number(sql, 'schema'), 2);
   assert.ok(number(sql, 'instance') >= 0);
 });
 
@@ -56,10 +65,22 @@ test('a Worker from before versioning keeps its rows and gets a version', () => 
   const sql = newSql();
   sql.exec(BEFORE_VERSIONING);
   migrate(sql);
-  assert.equal(number(sql, 'schema'), 1);
+  assert.equal(number(sql, 'schema'), 2);
   assert.equal(number(sql, 'instance'), 77);
   assert.equal(number(sql, 'rev'), 5);
   assert.equal(sql.exec('SELECT title FROM pages WHERE id = ?', 'p1').toArray()[0].title, 'Title');
+});
+
+test('a Worker from the release before gets the replaced phones table and keeps its phone links', () => {
+  const sql = newSql();
+  sql.exec(BEFORE_VERSIONING);
+  sql.exec(
+    `INSERT INTO phones VALUES ('p1', 'hash', 'device'); INSERT INTO numbers (name, value) VALUES ('schema', 1);`,
+  );
+  migrate(sql);
+  assert.equal(number(sql, 'schema'), 2);
+  assert.ok(tables(sql).includes('replaced_phones'));
+  assert.equal(rows(sql, 'SELECT device FROM phones WHERE page_id = ?', 'p1')[0].device, 'device');
 });
 
 test('a current database runs nothing', () => {
@@ -68,7 +89,7 @@ test('a current database runs nothing', () => {
   const ran = [];
   migrate(sql, [noting(ran, 'one')]);
   assert.deepEqual(ran, []);
-  assert.equal(number(sql, 'schema'), 1);
+  assert.equal(number(sql, 'schema'), 2);
 });
 
 test('steps run once and in order, and the version follows them', () => {

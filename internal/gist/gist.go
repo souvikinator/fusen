@@ -167,6 +167,9 @@ func (p *Publisher) call(ctx context.Context, method, path string, payload, out 
 }
 
 func refusal(resp *http.Response) error {
+	if resp.StatusCode == http.StatusUnauthorized {
+		return &statusError{status: resp.StatusCode, message: "your login expired; run `fusen connect gist` to log in again"}
+	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
 	if err != nil {
 		return &statusError{status: resp.StatusCode, message: resp.Status}
@@ -177,9 +180,6 @@ func refusal(resp *http.Response) error {
 	message := resp.Status
 	if json.Unmarshal(raw, &answer) == nil && answer.Message != "" {
 		message = answer.Message
-	}
-	if resp.StatusCode == http.StatusUnauthorized {
-		message += ": run `fusen connect gist` to log in again"
 	}
 	return &statusError{status: resp.StatusCode, message: message}
 }

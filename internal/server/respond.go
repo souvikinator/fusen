@@ -25,9 +25,24 @@ const (
 	versionKey = "version"
 )
 
+// codeStale marks the one refusal the Share panel handles itself: the page changed after the panel showed what goes
+// out. Every other refusal shows its message.
+const codeStale = "stale"
+
 type httpError struct {
 	status  int
+	code    string
 	message string
+}
+
+var errStale = &httpError{
+	status: http.StatusConflict, code: codeStale, message: "the page changed since you looked; check what goes out again",
+}
+
+// refusal is the body of every error answer; code is set only on refusals the panel tells apart.
+type refusal struct {
+	Error string `json:"error"`
+	Code  string `json:"code,omitempty"`
 }
 
 func (e *httpError) Error() string { return e.message }
@@ -59,6 +74,14 @@ func statusOf(err error) int {
 	}
 }
 
+func codeOf(err error) string {
+	withStatus, ok := errors.AsType[*httpError](err)
+	if ok {
+		return withStatus.code
+	}
+	return ""
+}
+
 func isUnexpected(err error) bool { return statusOf(err) == http.StatusInternalServerError }
 
 func fail(log *slog.Logger, w http.ResponseWriter, r *http.Request, err error) {
@@ -68,11 +91,11 @@ func fail(log *slog.Logger, w http.ResponseWriter, r *http.Request, err error) {
 		log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 		message = "internal error; see the fusen log"
 	}
-	writeError(w, status, message)
+	writeJSON(w, status, refusal{Error: message, Code: codeOf(err)})
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {
-	writeJSON(w, status, map[string]string{"error": message})
+	writeJSON(w, status, refusal{Error: message})
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {

@@ -14,7 +14,6 @@ import (
 	"github.com/souvikinator/fusen/internal/cloudflare"
 	"github.com/souvikinator/fusen/internal/overlay"
 	"github.com/souvikinator/fusen/internal/presence"
-	"github.com/souvikinator/fusen/internal/snapshot"
 	"github.com/souvikinator/fusen/internal/store"
 	"github.com/souvikinator/fusen/internal/token"
 )
@@ -51,7 +50,7 @@ func (t cloudflareTarget) isLive(pageID string) bool {
 	return ok && !isExpired(record.ExpiresAt, time.Now())
 }
 
-func (t cloudflareTarget) view(ctx context.Context, pageID string, _ *snapshot.Result) targetView {
+func (t cloudflareTarget) view(ctx context.Context, pageID string, _ *publishJob) targetView {
 	client, err := t.s.worker()
 	view := newView(targetCloudflare, err)
 	view.NotSetUp = errors.Is(err, cloudflare.ErrNotConnected)

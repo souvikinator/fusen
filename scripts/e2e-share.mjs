@@ -22,9 +22,7 @@ async function sharePanel({ tab, check, footer }) {
   );
   check(
     'Share: Download is an icon in the head',
-    await shell(
-      `return !!q('.panel-head a[aria-label="Download the HTML"]')?.getAttribute('href').endsWith('/download')`,
-    ),
+    await shell(`return !!q('.panel-head button.hb[aria-label="Download the HTML"]')`),
   );
   check(
     'Share: each place has a switch',
@@ -42,20 +40,16 @@ async function publishOnWifi({ tab, check, port: PORT, footer, wifiSwitch, confi
     'turning wifi on asks first, with which version and how long the link works',
     await waitFor(
       async () =>
-        /Publishes version 1 here/.test(await confirmText()) &&
+        /Shares version 1 here/.test(await confirmText()) &&
         (await shell(`return !!q('.confirm label.expiry select')`)),
       9000,
     ),
     await confirmText(),
   );
-  check('nothing is out until Publish', await shell(`return !q('.linkrow')`));
+  check('nothing is out until Turn on', await shell(`return !q('.linkrow')`));
   await shell(`q('.confirm .btn.ink').click(); return 1`);
   const link = await waitFor(() => shell(`return q('.linkrow input')?.value ?? ''`), 5000);
-  check(
-    'publishing on wifi gives a link',
-    new RegExp(String.raw`^http://[\d.]+:${PORT + 1}/s/`).test(link || ''),
-    link,
-  );
+  check('turning wifi on gives a link', new RegExp(String.raw`^http://[\d.]+:${PORT + 1}/s/`).test(link || ''), link);
   check(
     'the place is on, and the footer says Version 1',
     await waitFor(async () => {
@@ -179,7 +173,7 @@ async function editAfterPublishing({ tab, check, project, page, footer }) {
   );
 }
 
-async function turnOffAndOn({ tab, check, footer, wifiSwitch, confirmText }) {
+async function turnOffAndOn({ tab, check, project, page, footer, wifiSwitch, confirmText }) {
   const { shell } = tab;
   await shell(`${wifiSwitch}.click(); return 1`);
   check(
@@ -200,17 +194,34 @@ async function turnOffAndOn({ tab, check, footer, wifiSwitch, confirmText }) {
       return isOff && now.note === 'Not shared anywhere';
     }),
   );
+  const published = page('v2').replace('The end.', 'The end. Rolled back at 15:40.');
+  fs.writeFileSync(path.join(project, 'report.html'), published.replace('The end.', 'The end. Not out yet.'));
+  await waitFor(async () => {
+    const now = await footer();
+    return (now.note ?? '').endsWith('not published');
+  }, 8000);
   await shell(`${wifiSwitch}.click(); return 1`);
   check(
-    'turning a place on again for the same page keeps its version',
-    await waitFor(async () => /Publishes version 2 here/.test(await confirmText()), 9000),
+    'turning a place on shares the latest version, not an edit that is not published',
+    await waitFor(async () => /^Shares version 2 here\./.test(await confirmText()), 9000),
     await confirmText(),
   );
   await shell(`q('.confirm .btn.ink').click(); return 1`);
   const link = await waitFor(() => shell(`return q('.linkrow input')?.value ?? ''`), 5000);
   check('the page can be shared again after turning it off', /^http:\/\/[\d.]+:/.test(link || ''), link);
-  const again = await footer();
-  check('and it is still version 2', again.version === 'Version 2', JSON.stringify(again));
+  check(
+    'and it is still version 2, with the edit still to publish',
+    await waitFor(async () => {
+      const now = await footer();
+      return now.version === 'Version 2' && (now.note ?? '').endsWith('not published');
+    }),
+    JSON.stringify(await footer()),
+  );
+  fs.writeFileSync(path.join(project, 'report.html'), published);
+  await waitFor(async () => {
+    const now = await footer();
+    return now.note === 'Up to date';
+  }, 8000);
   return link;
 }
 
@@ -236,17 +247,18 @@ async function leakyPage({ tab, check, fusen, project, port: PORT, shellURL, wif
         9000,
       ),
     );
-    check('Publish is grey until the tick', await shell(`return q('.confirm .btn.ink').disabled`));
+    check('Turn on is grey until the tick', await shell(`return q('.confirm .btn.ink').disabled`));
     await shell(`q('.confirm .alert input[type=checkbox]').click(); return 1`);
     check(
-      'ticking the check frees Publish',
+      'ticking the check frees Turn on',
       await waitFor(() => shell(`return q('.confirm .btn.ink').disabled === false`)),
     );
     await shell(`q('.confirm .btn.ink').click(); return 1`);
     check(
-      'publishing says a missing local file was left out',
+      'turning it on says a missing local file was left out',
       await waitFor(
-        () => shell(`return /Published version 1 · 1 reference left out/.test(q('.toast')?.textContent ?? '')`),
+        () =>
+          shell(`return /Same wifi is on with version 1 · 1 reference left out/.test(q('.toast')?.textContent ?? '')`),
         9000,
       ),
       await shell(`return q('.toast')?.textContent ?? ''`),

@@ -1,5 +1,5 @@
-import { html, useCallback, useEffect, useState } from '/_fusen/vendor/htm-preact.js';
-import { PAGE_API, request } from './api.js';
+import { html, useCallback, useEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
+import { fetchFile, PAGE_API, request, STALE } from './api.js';
 import { Toggle, useCopy } from './components.js';
 import { Icon } from './icons.js';
 import { ERROR_TOAST_MS, placeTitle, plural } from './util.js';
@@ -41,12 +41,16 @@ const formatDate = (iso) => {
   return `${day}, ${date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}`;
 };
 
-function publishedText(result) {
+// Turning a place on says the place is on; an update says it went out.
+function publishedText(result, to) {
+  const done = to.length > 0 ? `${placeTitle(to[0])} is on with version` : 'Published version';
   const missing = result.skipped.length > 0 ? ` · ${plural(result.skipped.length, 'reference')} left out` : '';
-  return `Published version ${result.version.number}${missing}`;
+  return `${done} ${result.version.number}${missing}`;
 }
 
-function useSharingState(isOpen, flash) {
+// The sharing state loads with the page, when Share opens, and whenever the server says a place works differently now
+// (news), so an open panel and the Share icon's dot change by themselves.
+function useSharingState({ isOpen, news, flash }) {
   const [state, setState] = useState(null);
   const load = useCallback(async () => {
     try {
@@ -60,10 +64,26 @@ function useSharingState(isOpen, flash) {
       void load();
     }
   }, [isOpen, load]);
+  useEffect(() => {
+    void load();
+  }, [news, load]);
   return { state, load };
 }
 
-const prepare = () => request('POST', `${PAGE_API}/publish/preview`);
+// stuckPlace says which place is on but can't reach people: a wifi link made on another network or now at another
+// address, or a Cloudflare link that expired or the Worker lost. Null when every place that is on works.
+export function stuckPlace(state) {
+  const target = state?.targets.find((place) => place.state === 'paused' || place.addressChanged);
+  if (!target) {
+    return null;
+  }
+  return `${placeTitle(target.name)} ${target.state === 'paused' ? 'is paused' : 'has a new address'}`;
+}
+
+// A confirm asks what its publish would send: turning a place on shares the latest version there; an update or a
+// download is the page as it is now.
+const askedFor = ({ name, kind }) => (kind === 'on' ? [name] : []);
+const prepare = (confirm) => request('POST', `${PAGE_API}/publish/preview`, { to: askedFor(confirm) });
 
 function useWork(load, flash) {
   const [busy, setBusy] = useState(null);
@@ -81,17 +101,19 @@ function useWork(load, flash) {
   return { busy, work };
 }
 
+// Only a page that changed since the preview asks for a fresh look; any other refusal is told under the place.
+const failedConfirm = (confirm, error) =>
+  error.code === STALE ? { ...confirm, preview: null } : { name: confirm.name, kind: 'failed', reason: error.message };
+
 function usePublish({ flash, onPublished, setConfirm }) {
   return async (preview, to, expires) => {
     try {
       const result = await request('POST', `${PAGE_API}/publish`, { checksum: preview.checksum, to, expires });
       setConfirm(null);
       await onPublished(result.version.number);
-      flash(publishedText(result));
+      flash(publishedText(result, to));
     } catch (error) {
-      if (error.status === 409) {
-        setConfirm((current) => current && { ...current, preview: null });
-      }
+      setConfirm((current) => current && failedConfirm(current, error));
       throw error;
     }
   };
@@ -109,20 +131,89 @@ async function changeExpiry(name, expires, flash) {
 
 const PREPARE_FAILED = "Couldn't prepare the copy";
 const PUBLISH_FAILED = "Couldn't publish";
+const DOWNLOAD_FAILED = "Couldn't download the page";
 
-export function useSharing(isOpen, { flash, onPublished, onNeedsCheck }) {
-  const { state, load } = useSharingState(isOpen, flash);
+// A confirm says what goes out. loads counts the page's loads, so when the page changes under an open confirm, the
+// confirm asks again and stays true.
+function useFreshConfirm({ confirm, setConfirm, loads, flash }) {
+  useEffect(() => {
+    let isCurrent = Boolean(confirm?.preview) && confirm.loads !== loads;
+    const refresh = async () => {
+      try {
+        const preview = await prepare(confirm);
+        if (isCurrent) {
+          setConfirm((current) =>
+            current?.name === confirm.name && current.kind === confirm.kind ? { ...current, preview, loads } : current,
+          );
+        }
+      } catch (error) {
+        flash(`${PREPARE_FAILED}: ${error.message}`, ERROR_TOAST_MS);
+      }
+    };
+    if (isCurrent) {
+      void refresh();
+    }
+    return () => {
+      isCurrent = false;
+    };
+  }, [confirm, setConfirm, loads, flash]);
+}
+
+// The download is the copy publishing makes, for the checksum the panel showed and checked for secrets. The blob
+// address that saves it is kept until the next download replaces it, or the controls go away.
+function useSave() {
+  const address = useRef(null);
+  useEffect(
+    () => () => {
+      if (address.current) {
+        URL.revokeObjectURL(address.current);
+      }
+    },
+    [],
+  );
+  return async (preview) => {
+    const file = await fetchFile(`${PAGE_API}/download?checksum=${encodeURIComponent(preview.checksum)}`);
+    if (address.current) {
+      URL.revokeObjectURL(address.current);
+    }
+    address.current = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = address.current;
+    link.download = preview.file;
+    link.click();
+  };
+}
+
+export function useSharing(isOpen, { news, loads, flash, onPublished, onNeedsCheck }) {
+  const { state, load } = useSharingState({ isOpen, news, flash });
   const { busy, work } = useWork(load, flash);
   const [confirm, setConfirm] = useState(null);
+  useFreshConfirm({ confirm, setConfirm, loads, flash });
   const publish = usePublish({ flash, onPublished, setConfirm });
+  const save = useSave();
+  const ask = async (name, kind) => setConfirm({ name, kind, preview: await prepare({ name, kind }), loads });
   const update = async () => {
-    const preview = await prepare();
+    const asked = { name: 'update', kind: 'update' };
+    const preview = await prepare(asked);
     if (preview.secrets.length > 0) {
-      setConfirm({ name: 'update', kind: 'update', preview });
+      setConfirm({ ...asked, preview, loads });
       onNeedsCheck();
       return;
     }
     await publish(preview, []);
+  };
+  const download = async () => {
+    const asked = { name: 'download', kind: 'download' };
+    const preview = await prepare(asked);
+    if (preview.secrets.length > 0) {
+      setConfirm({ ...asked, preview, loads });
+      return;
+    }
+    await save(preview);
+  };
+  const confirmDownload = async () => {
+    await save(confirm.preview);
+    setConfirm(null);
   };
   const off = async (name) => {
     await takeDown(name, flash);
@@ -134,13 +225,14 @@ export function useSharing(isOpen, { flash, onPublished, onNeedsCheck }) {
     confirm,
     cancel: () => setConfirm(null),
     askOff: (name) => setConfirm({ name, kind: 'off' }),
-    askOn: (name) =>
-      work('preview', async () => setConfirm({ name, kind: 'on', preview: await prepare() }), PREPARE_FAILED),
-    recheck: () => work('preview', async () => setConfirm({ ...confirm, preview: await prepare() }), PREPARE_FAILED),
-    turnOn: (expires) => work('publish', () => publish(confirm.preview, [confirm.name], expires), PUBLISH_FAILED),
+    askOn: (name) => work('preview', () => ask(name, 'on'), PREPARE_FAILED),
+    recheck: () => work('preview', () => ask(confirm.name, confirm.kind), PREPARE_FAILED),
+    turnOn: (expires) => work('on', () => publish(confirm.preview, [confirm.name], expires), "Couldn't turn it on"),
     turnOff: (name) => work('off', () => off(name), "Couldn't turn it off"),
     publishUpdate: () => work('publish', update, PUBLISH_FAILED),
     confirmUpdate: () => work('publish', () => publish(confirm.preview, []), PUBLISH_FAILED),
+    download: () => work('download', download, DOWNLOAD_FAILED),
+    confirmDownload: () => work('download', confirmDownload, DOWNLOAD_FAILED),
     changeExpiry: (name, expires) =>
       work('expiry', () => changeExpiry(name, expires, flash), "Couldn't change the expiry"),
     phoneOn: () => work('phone', () => request('POST', `${PAGE_API}/phone`), "Couldn't make a phone code"),
@@ -201,9 +293,8 @@ function LinkBody({ target, sharing, flash }) {
   `;
 }
 
-// A shared copy leaves frames of local pages empty, and says so before and after it goes out.
-const LeftOut = ({ frames }) =>
-  frames.map((frame) => html`<p class="note warn">${frame} won’t be on the shared page</p>`);
+const ADDRESS_CHANGED =
+  'Your laptop’s address on this network changed. Links you shared before use the old address. Share the new link.';
 
 function SecretsCheck({ secrets, isChecked, onCheck }) {
   return html`
@@ -215,39 +306,38 @@ function SecretsCheck({ secrets, isChecked, onCheck }) {
   `;
 }
 
-function onText({ targets, name, version, current }) {
-  const others = targets
-    .filter((target) => version !== current && isLive(target) && target.name !== name)
-    .map((target) => placeTitle(target.name));
-  const also = others.length > 0 ? ` ${others.join(' and ')} gets it too.` : '';
-  return `Publishes version ${version} here.${also}`;
+// The secrets tick belongs to one copy: render it keyed by the copy's checksum, so a fresh copy asks for it again.
+function CheckedActs({ preview, sharing, label, busyLabel, onConfirm }) {
+  const [isChecked, setIsChecked] = useState(false);
+  const isTickMissing = preview.secrets.length > 0 && !isChecked;
+  return html`
+    ${preview.secrets.length > 0 && html`<${SecretsCheck} secrets=${preview.secrets} isChecked=${isChecked} onCheck=${setIsChecked} />`}
+    <span class="acts">
+      <button class="btn ghost sm" onClick=${sharing.cancel}>Cancel</button>
+      <button class="btn ink sm" disabled=${isTickMissing || sharing.busy !== null} onClick=${onConfirm}>
+        ${busyLabel ?? label}</button>
+    </span>
+  `;
 }
 
-function TurnOnStrip({ target, targets, current, sharing }) {
+function TurnOnStrip({ target, sharing }) {
   const [expires, setExpires] = useState('7d');
-  const [isChecked, setIsChecked] = useState(false);
   const { preview } = sharing.confirm;
   if (!preview) {
     return html`<div class="confirm"><span>The page changed since you looked.</span>
       <button class="btn ghost sm" onClick=${sharing.cancel}>Cancel</button>
       <button class="btn ink sm" disabled=${sharing.busy !== null} onClick=${sharing.recheck}>Check again</button></div>`;
   }
-  const isTickMissing = preview.secrets.length > 0 && !isChecked;
   return html`
     <div class="confirm">
-      <span>${onText({ targets, name: target.name, version: preview.version, current })}</span>
-      <${LeftOut} frames=${preview.leftOut} />
+      <span>Shares version ${preview.version} here.</span>
       ${
         target.expires &&
         html`<label class="expiry">Link works for <select value=${expires} onChange=${(event) => setExpires(event.target.value)}>
           ${EXPIRIES.map(([key, label]) => html`<option value=${key}>${label}</option>`)}</select></label>`
       }
-      ${preview.secrets.length > 0 && html`<${SecretsCheck} secrets=${preview.secrets} isChecked=${isChecked} onCheck=${setIsChecked} />`}
-      <span class="acts">
-        <button class="btn ghost sm" onClick=${sharing.cancel}>Cancel</button>
-        <button class="btn ink sm" disabled=${isTickMissing || sharing.busy !== null} onClick=${() => sharing.turnOn(expires)}>
-          ${sharing.busy === 'publish' ? 'Publishing…' : 'Publish'}</button>
-      </span>
+      <${CheckedActs} key=${preview.checksum} preview=${preview} sharing=${sharing} label="Turn on"
+        busyLabel=${sharing.busy === 'on' ? 'Turning on…' : null} onConfirm=${() => sharing.turnOn(expires)} />
     </div>
   `;
 }
@@ -276,25 +366,28 @@ function placeNote(target) {
   return { text: target.where ? `${place.where} · ${target.where}` : place.where, isWarning: false };
 }
 
-function PlaceBody({ target, targets, current, leftOut, sharing, flash }) {
+function PlaceBody({ target, sharing, flash }) {
   const asked = sharing.confirm?.name === target.name ? sharing.confirm.kind : null;
   if (asked === 'on') {
-    return html`<${TurnOnStrip} key=${sharing.confirm.preview?.checksum} target=${target} targets=${targets} current=${current} sharing=${sharing} />`;
+    return html`<${TurnOnStrip} target=${target} sharing=${sharing} />`;
   }
   if (asked === 'off') {
     return html`<${TurnOffStrip} target=${target} sharing=${sharing} />`;
+  }
+  if (asked === 'failed') {
+    return html`<p class="note warn"><${Text} text=${sharing.confirm.reason} /></p>`;
   }
   if (!isLive(target) || !target.link) {
     return null;
   }
   return html`
+    ${target.addressChanged && html`<p class="note warn">${ADDRESS_CHANGED}</p>`}
     <${LinkBody} target=${target} sharing=${sharing} flash=${flash} />
-    <${LeftOut} frames=${leftOut} />
     ${target.warnings.map((warning) => html`<p class="note warn">${warning}</p>`)}
   `;
 }
 
-function PlaceRow({ target, targets, current, leftOut, sharing, flash }) {
+function PlaceRow({ target, sharing, flash }) {
   const note = placeNote(target);
   const isTurnedOn = isOn(target);
   const canTurnOn = target.ready && !target.notSetUp;
@@ -307,7 +400,7 @@ function PlaceRow({ target, targets, current, leftOut, sharing, flash }) {
         <span class="pt"><b>${placeTitle(target.name)}</b><small class=${note.isWarning ? 'warn' : ''}><${Text} text=${note.text} /></small></span>
         <${Toggle} isOn=${isTurnedOn} label=${placeTitle(target.name)} isDisabled=${sharing.busy !== null || (!isTurnedOn && !canTurnOn)} onToggle=${toggle} />
       </div>
-      ${hasBody && html`<div class="pb"><${PlaceBody} target=${target} targets=${targets} current=${current} leftOut=${leftOut} sharing=${sharing} flash=${flash} /></div>`}
+      ${hasBody && html`<div class="pb"><${PlaceBody} target=${target} sharing=${sharing} flash=${flash} /></div>`}
     </div>
   `;
 }
@@ -349,23 +442,18 @@ function footState({ state, unpublished }) {
     : { text: 'Up to date', canPublish: false };
 }
 
-function UpdateCheck({ sharing }) {
-  const [isChecked, setIsChecked] = useState(false);
-  return html`
-    <div class="confirm sf-check">
-      <${SecretsCheck} secrets=${sharing.confirm.preview.secrets} isChecked=${isChecked} onCheck=${setIsChecked} />
-      <span class="acts">
-        <button class="btn ghost sm" onClick=${sharing.cancel}>Cancel</button>
-        <button class="btn ink sm" disabled=${!isChecked || sharing.busy !== null} onClick=${sharing.confirmUpdate}>Publish</button>
-      </span>
-    </div>
-  `;
-}
+// Publishing an update or downloading a copy with secrets in it waits for the tick.
+const SecretsConfirm = ({ sharing, label, onConfirm }) => html`
+  <div class="confirm sf-check">
+    <${CheckedActs} key=${sharing.confirm.preview.checksum} preview=${sharing.confirm.preview} sharing=${sharing}
+      label=${label} onConfirm=${onConfirm} />
+  </div>
+`;
 
 function ShareFoot({ state, unpublished, sharing }) {
   const foot = footState({ state, unpublished });
   return html`
-    ${sharing.confirm?.kind === 'update' && sharing.confirm.preview && html`<${UpdateCheck} sharing=${sharing} />`}
+    ${sharing.confirm?.kind === 'update' && sharing.confirm.preview && html`<${SecretsConfirm} sharing=${sharing} label="Publish" onConfirm=${sharing.confirmUpdate} />`}
     <div class="sf">
       <span class="ver"><b>${state.version ? `Version ${state.version.number}` : 'Not published yet'}</b>
         <small>${foot.hasDot && html`<span class="pdot" />`}${foot.text}</small></span>
@@ -380,20 +468,21 @@ function ShareFoot({ state, unpublished, sharing }) {
 
 export function SharePanel({ sharing, unpublished, flash, onClose }) {
   const { state } = sharing;
-  const current = state?.version?.number;
   const cloudflare = state?.targets.find((target) => target.name === 'cloudflare');
   return html`
     <div class="card panel sharep" role="dialog" aria-label="Share">
       <div class="panel-head"><b>Share</b>
-        <a class="hb" href=${`${PAGE_API}/download`} download data-tip="Download the HTML" aria-label="Download the HTML"><${Icon.download} /></a>
+        <button class="hb" data-tip="Download the HTML" aria-label="Download the HTML" disabled=${sharing.busy !== null}
+          onClick=${sharing.download}><${Icon.download} /></button>
         <button class="hb" data-tip="Close" aria-label="Close" onClick=${onClose}><${Icon.close} /></button>
       </div>
+      ${sharing.confirm?.kind === 'download' && sharing.confirm.preview && html`<${SecretsConfirm} sharing=${sharing} label="Download" onConfirm=${sharing.confirmDownload} />`}
       ${state === null && html`<p class="empty">Loading…</p>`}
       ${
         state &&
         html`<div class="sbody">
           <div class="grp">People</div>
-          <div class="places">${state.targets.map((target) => html`<${PlaceRow} key=${target.name} target=${target} targets=${state.targets} current=${current} leftOut=${state.version?.leftOut ?? []} sharing=${sharing} flash=${flash} />`)}</div>
+          <div class="places">${state.targets.map((target) => html`<${PlaceRow} key=${target.name} target=${target} sharing=${sharing} flash=${flash} />`)}</div>
           ${cloudflare && html`<div class="grp">You</div><div class="places"><${PhoneRow} cloudflare=${cloudflare} sharing=${sharing} /></div>`}
         </div>
         <${ShareFoot} state=${state} unpublished=${unpublished} sharing=${sharing} />`

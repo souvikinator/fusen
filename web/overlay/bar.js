@@ -129,7 +129,10 @@ export function useBarDrag(spot, keep, setBox) {
   return { dock, onPointerDown, onGripKey };
 }
 
-const shareTip = ({ isLive, unpublished }) => {
+const shareTip = ({ isLive, unpublished, stuck }) => {
+  if (stuck) {
+    return `Share · ${stuck}`;
+  }
   if (unpublished > 0) {
     return `Share · ${plural(unpublished, 'change')} not published`;
   }
@@ -141,7 +144,8 @@ const TOOLS = {
     icon: Icon.share,
     tip: shareTip(tool),
     tone: tool.isLive ? 'sharing' : '',
-    hasDot: tool.unpublished > 0,
+    // A place that can't reach people (red) matters more than changes not published yet (amber).
+    dot: (tool.stuck && 'pdot stuck') || (tool.unpublished > 0 && 'pdot'),
     popup: 'dialog',
   }),
   more: (tool) => ({ icon: Icon.more, tip: 'More', popup: 'menu', hasNews: tool.hasNews }),
@@ -161,7 +165,7 @@ function Tool({ id, tool, buttonRef }) {
     <button class="tool ${state}" ref=${buttonRef} data-tip=${look.tip} aria-label=${look.tip}
       aria-haspopup=${look.popup} aria-expanded=${tool.isOpen} onClick=${tool.onClick} onKeyDown=${onKeyDown}>
       <${look.icon} />
-      ${look.hasDot && html`<span class="pdot" />`}
+      ${look.dot && html`<span class=${look.dot} />`}
       ${look.hasNews && html`<span class="ndot" />`}
     </button>
   `;

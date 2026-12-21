@@ -38,12 +38,13 @@ In **Share**, flip the switch next to the place you want.
 fusen shows what it will publish. Choose how long the link should work. If fusen finds something
 that looks like a secret, like a password or a key, it lists it. Tick the box to publish anyway.
 
-fusen only reads the page's own folder, and it skips hidden files.
+fusen only reads the page's own folder, and it skips hidden files. A frame that shows another
+page from the folder (an `<iframe>`) stays empty in the copy. Frames from other sites still work.
 
 </li>
 <li>
 
-### Press Publish
+### Press Turn on
 
 You get a link and a QR code. Send the link to anyone. It works for 7 days unless you chose
 something else. Links are long and random, so nobody can guess one.
@@ -58,15 +59,21 @@ To see what people can do on the link, read [Review with others](../collaborate/
 The link shows a copy. When the page changes, the copy stays the same until you publish again.
 
 fusen tells you when the copy is behind: the Share icon gets a dot, and a small bar next to the
-toolbar counts the changes. Press **Publish update** to send the new version. People who have the
-link open see the page change, with the new parts lit up for a moment.
+toolbar counts the changes. Press **Publish update** to send the new version to every place that is
+on. People who have the link open see the page change, with the new parts lit up for a moment.
+
+Turning on another place later shares the version that is already out, not changes you haven't
+published yet.
 
 ## Wifi
 
 A link for people on the same network as you. Phones can scan the QR code.
 
 - Your laptop has to stay on and awake.
-- The link stops working if you move to another network.
+- The link stops working if you move to another network. Share says so, and publishing there
+  makes a new link.
+- If your laptop gets a new address on the same network, links you shared before stop working.
+  Share says so: send the new link.
 - Wifi links are not encrypted. Use them only on a network you trust.
 
 ## GitHub gist
@@ -91,7 +98,7 @@ create gists, nothing else.
 
 ### Publish
 
-In **Share**, turn on **GitHub gist** and press **Publish**.
+In **Share**, flip the **GitHub gist** switch and press **Turn on**.
 
 </li>
 </ol>
@@ -116,8 +123,9 @@ links and `fusen shares revoke <id>` turns one off.
 
 ## Download the page
 
-The download icon at the top of **Share** saves the page as one HTML file. Send it any way you
-like.
+The download icon at the top of **Share** saves the page as one HTML file, the same copy a
+publish makes: its styles, images and scripts are inside, so it opens anywhere. If the secrets
+check finds something, you tick that you checked first. Send it any way you like.
 
 ## Limits
 

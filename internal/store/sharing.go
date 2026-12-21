@@ -2,8 +2,11 @@ package store
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"time"
+
+	"github.com/souvikinator/fusen/internal/inside"
 )
 
 // Sharing errors.
@@ -14,8 +17,8 @@ var (
 )
 
 // Version is the frozen copy of a page made at its latest publish. File is the name of the copy in
-// the page's versions folder. LeftOut lists the frames of local pages the copy leaves empty, like
-// "inner.html (iframe)".
+// the page's versions folder. Secrets lists what in the copy looks like a secret, like
+// "plan.html seems to contain a GitHub token", so turning on another place asks again.
 type Version struct {
 	ID        string   `json:"id"`
 	PageID    string   `json:"pageId"`
@@ -23,8 +26,14 @@ type Version struct {
 	File      string   `json:"file"`
 	Bytes     int64    `json:"bytes"`
 	Checksum  string   `json:"checksum,omitempty"`
-	LeftOut   []string `json:"leftOut,omitempty"`
+	Secrets   []string `json:"secrets,omitempty"`
 	CreatedAt Time     `json:"createdAt"`
+}
+
+// Origin is the network a wifi link was made on, and the laptop's address there that the link went out with.
+type Origin struct {
+	Network string
+	Address string
 }
 
 // Share is a wifi link to a page's latest version.
@@ -36,6 +45,7 @@ type Share struct {
 	ExpiresAt *Time  `json:"expiresAt,omitempty"`
 	RevokedAt *Time  `json:"revokedAt,omitempty"`
 	Network   string `json:"network,omitempty"`
+	Address   string `json:"address,omitempty"`
 }
 
 func (s *Share) active(now time.Time) bool {
@@ -57,7 +67,7 @@ type NewVersion struct {
 	PageID   string
 	HTML     []byte
 	Checksum string
-	LeftOut  []string
+	Secrets  []string
 }
 
 // AddVersion saves a published copy in the page's versions folder and records it. The file is written
@@ -91,7 +101,7 @@ func (s *Store) AddVersion(v NewVersion) (added Version, leftover, err error) {
 			File:      name,
 			Bytes:     int64(len(v.HTML)),
 			Checksum:  v.Checksum,
-			LeftOut:   v.LeftOut,
+			Secrets:   v.Secrets,
 			CreatedAt: d.now(),
 		}
 		d.Versions[added.ID] = &added
@@ -105,6 +115,15 @@ func (s *Store) AddVersion(v NewVersion) (added Version, leftover, err error) {
 
 // VersionFile is the path of a version's published copy.
 func (s *Store) VersionFile(v Version) string { return s.layout.versionFile(v) }
+
+// ReadVersion is a version's published copy, read from inside the page's versions folder.
+func (s *Store) ReadVersion(v Version) ([]byte, error) {
+	data, err := inside.ReadFile(s.layout.versionsDir(v.PageID), v.File)
+	if err != nil {
+		return nil, fmt.Errorf("read version %d: %w", v.Number, err)
+	}
+	return data, nil
+}
 
 // NextVersion is the number the page's next published version will get.
 func (s *Store) NextVersion(pageID string) int {
@@ -143,7 +162,7 @@ func (d *state) latestVersion(pageID string) *Version {
 }
 
 // CreateShare records a new link for the page, working on network.
-func (s *Store) CreateShare(pageID, token, network string, expiresAt *Time) (Share, error) {
+func (s *Store) CreateShare(pageID, token string, origin Origin, expiresAt *Time) (Share, error) {
 	var created Share
 	err := s.write(func(d *state) ([]string, error) {
 		if d.Pages[pageID] == nil {
@@ -153,7 +172,8 @@ func (s *Store) CreateShare(pageID, token, network string, expiresAt *Time) (Sha
 			ID:        newID("s", func(id string) bool { return d.Shares[id] != nil }),
 			PageID:    pageID,
 			Token:     token,
-			Network:   network,
+			Network:   origin.Network,
+			Address:   origin.Address,
 			CreatedAt: d.now(),
 			ExpiresAt: expiresAt,
 		}

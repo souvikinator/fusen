@@ -506,17 +506,23 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
 	writeShell(w, http.StatusOK, overlay.ShellHTML(shell), overlay.ShellPolicy(content))
 }
 
+// download gives the page as one file that works anywhere: the copy publishing makes, for the checksum the Share
+// panel showed and checked for secrets.
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	page, err := s.pageOr404(r)
 	if err != nil {
 		fail(s.log, w, r, err)
 		return
 	}
-	html, err := readPageFile(page.File)
+	frozen, err := buildSnapshot(&page)
 	if err != nil {
 		fail(s.log, w, r, err)
 		return
 	}
+	if r.URL.Query().Get("checksum") != frozen.Checksum {
+		fail(s.log, w, r, errStale)
+		return
+	}
 	w.Header().Set("Content-Disposition", attachment(filepath.Base(page.File)))
-	writeHTML(w, http.StatusOK, html)
+	writeHTML(w, http.StatusOK, frozen.HTML)
 }

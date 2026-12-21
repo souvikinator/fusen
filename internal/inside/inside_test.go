@@ -33,6 +33,21 @@ func TestRemoveDeletesAFileByFullPathOrName(t *testing.T) {
 	}
 }
 
+func TestReadFileReadsAFileByFullPathOrName(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	err := os.WriteFile(filepath.Join(dir, "v-1.html"), []byte("<p>v1</p>"), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(dir, "v-1.html"), "v-1.html"} {
+		data, err := inside.ReadFile(dir, path)
+		if err != nil || string(data) != "<p>v1</p>" {
+			t.Errorf("reading %s: %q, %v", path, data, err)
+		}
+	}
+}
+
 func TestRemoveOfAMissingFileIsFine(t *testing.T) {
 	t.Parallel()
 	err := inside.Remove(t.TempDir(), "gone.html")
@@ -58,6 +73,10 @@ func TestNothingOutsideTheFolderCanBeTouched(t *testing.T) {
 		err = inside.Remove(dir, path)
 		if err == nil {
 			t.Errorf("removing %s from inside %s worked", path, dir)
+		}
+		_, err = inside.ReadFile(dir, path)
+		if err == nil {
+			t.Errorf("reading %s from inside %s worked", path, dir)
 		}
 	}
 	err = inside.MkdirAll(dir, "../escaped", 0o700)

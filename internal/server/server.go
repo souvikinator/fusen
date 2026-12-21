@@ -93,7 +93,7 @@ func New(opts Options) (*Server, error) {
 	s.handoff = handoff.New(st, s.presence, s.pageURL)
 	s.presence.WhenOwnerGone(s.ownerGone)
 	s.watcher = watch.New(func(pageID string) { s.hub.publish(pageID, eventReload) })
-	s.guests = newGuestListener(opts.Config.GuestPort, logger, s.guestHandler(), st.AllActiveShares)
+	s.guests = newGuestListener(opts.Config.GuestPort, logger, s.guestHandler(), st.AllActiveShares, s.networkMoved)
 	pruned, err := st.PruneShares(time.Now().Add(-sharesKeptFor))
 	if err != nil {
 		logger.Warn("prune old links", "err", err)

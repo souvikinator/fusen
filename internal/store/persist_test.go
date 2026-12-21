@@ -99,11 +99,11 @@ func TestEveryChangeIsOnDiskWhenItReturns(t *testing.T) {
 			return err
 		}},
 		{"CreateShare", func() (err error) {
-			share, err = s.CreateShare(a.ID, "t1", "wifi", &soon)
+			share, err = s.CreateShare(a.ID, "t1", Origin{Network: "wifi"}, &soon)
 			return err
 		}},
 		{"CreateShare on another page", func() (err error) {
-			otherShare, err = s.CreateShare(b.ID, "t2", "", nil)
+			otherShare, err = s.CreateShare(b.ID, "t2", Origin{}, nil)
 			return err
 		}},
 		{"SetShareExpiry", func() error { _, err := s.SetShareExpiry(share.ID, nil); return err }},

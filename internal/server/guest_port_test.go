@@ -22,7 +22,7 @@ func (deadListener) Addr() net.Addr            { return &net.TCPAddr{IP: net.IPv
 
 func TestAGuestPortThatDiedIsOpenedAgain(t *testing.T) {
 	t.Parallel()
-	g := newGuestListener(0, quietLogger(), http.NotFoundHandler(), loopbackShares)
+	g := newGuestListener(0, quietLogger(), http.NotFoundHandler(), loopbackShares, func([]store.Share) {})
 	g.address = func() (net.IP, error) { return net.IPv4(127, 0, 0, 1), nil }
 	var listens atomic.Int32
 	g.listen = func(ctx context.Context, address string) (net.Listener, error) {
@@ -54,7 +54,7 @@ func TestAGuestPortThatDiedIsOpenedAgain(t *testing.T) {
 
 func TestAGuestPortThatFailedToOpenIsTriedAgainSoon(t *testing.T) {
 	t.Parallel()
-	g := newGuestListener(0, quietLogger(), http.NotFoundHandler(), loopbackShares)
+	g := newGuestListener(0, quietLogger(), http.NotFoundHandler(), loopbackShares, func([]store.Share) {})
 	g.address = func() (net.IP, error) { return net.IPv4(127, 0, 0, 1), nil }
 	g.retry = 10 * time.Millisecond
 	var listens atomic.Int32

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -366,19 +367,31 @@ func TestOpenRejectsMissingAndRelativeFiles(t *testing.T) {
 	}
 }
 
-func TestDownloadIsTheFileExactlyUnderASafeName(t *testing.T) {
+func TestDownloadIsThePackedCopyUnderASafeName(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	content := "<!doctype html><title>Plain</title><p>héllo</p>"
-	id := h.open(`my "odd" ü report.html`, content)
-	status, header, body := h.get("/api/pages/" + id + "/download")
-	if status != http.StatusOK || body != content {
+	h.write("style.css", "p{color:red}")
+	name := `my "odd" ü report.html`
+	id := h.open(name, `<!doctype html><title>Plain</title><link rel="stylesheet" href="style.css"><p>héllo</p>`)
+	var prepared struct{ Checksum, File string }
+	status := h.browser("POST", "/api/pages/"+id+"/publish/preview", nil, &prepared)
+	if status != http.StatusOK || prepared.File != name {
+		t.Fatalf("preview: %d %+v", status, prepared)
+	}
+	status, header, body := h.get("/api/pages/" + id + "/download?checksum=" + url.QueryEscape(prepared.Checksum))
+	if status != http.StatusOK || !strings.Contains(body, `href="data:text/css;base64,cHtjb2xvcjpyZWR9"`) ||
+		!strings.Contains(body, "<p>héllo</p>") {
 		t.Fatalf("download: %d %q", status, body)
 	}
 	want := `attachment; filename="my _odd_ _ report.html"; filename*=UTF-8''my%20%22odd%22%20%C3%BC%20report.html`
 	got := header.Get("Content-Disposition")
 	if got != want {
 		t.Errorf("disposition\n got %s\nwant %s", got, want)
+	}
+	h.write(name, "<p>changed after the preview</p>")
+	status, _, body = h.get("/api/pages/" + id + "/download?checksum=" + url.QueryEscape(prepared.Checksum))
+	if status != http.StatusConflict || !strings.Contains(body, `"code":"stale"`) {
+		t.Errorf("a copy the panel didn't check: %d %s", status, body)
 	}
 	status, _, _ = h.get("/api/pages/p_nope/download")
 	if status != http.StatusNotFound {

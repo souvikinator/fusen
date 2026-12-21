@@ -170,7 +170,10 @@ export class Pages extends DurableObject {
         return this.setPhone(id, await readJson(request, LIMITS.ownerRequestBytes));
       }
       case 'DELETE /_owner/pages/:id/phone': {
-        this.sql.exec('DELETE FROM phones WHERE page_id = ?', id);
+        this.storage.transactionSync(() => {
+          this.sql.exec('DELETE FROM phones WHERE page_id = ?', id);
+          this.sql.exec('DELETE FROM replaced_phones WHERE page_id = ?', id);
+        });
         return json(200, { deleted: id });
       }
       case 'POST /_owner/sync': {
@@ -243,7 +246,18 @@ export class Pages extends DurableObject {
     if (this.rows('SELECT id FROM pages WHERE id = ?', pageId).length === 0) {
       return json(404, { error: 'no such page' });
     }
-    this.sql.exec('INSERT OR REPLACE INTO phones (page_id, code_hash, device) VALUES (?, ?, NULL)', pageId, codeHash);
+    const [before] = this.rows('SELECT device FROM phones WHERE page_id = ?', pageId);
+    const replaced = before?.device ?? null;
+    this.storage.transactionSync(() => {
+      if (replaced !== null) {
+        this.sql.exec('INSERT OR IGNORE INTO replaced_phones (page_id, device) VALUES (?, ?)', pageId, replaced);
+      }
+      this.sql.exec('INSERT OR REPLACE INTO phones (page_id, code_hash, device) VALUES (?, ?, NULL)', pageId, codeHash);
+    });
+    if (replaced !== null) {
+      // The old phone loads the page again, as a guest that is told its link was replaced.
+      this.tellPhone(pageId, 'reload');
+    }
     return json(200, { phone: pageId });
   }
 
@@ -252,6 +266,7 @@ export class Pages extends DurableObject {
     this.sql.exec('DELETE FROM files WHERE page_id = ?', pageId);
     this.sql.exec('DELETE FROM inbox WHERE page_id = ?', pageId);
     this.sql.exec('DELETE FROM phones WHERE page_id = ?', pageId);
+    this.sql.exec('DELETE FROM replaced_phones WHERE page_id = ?', pageId);
     this.sql.exec('DELETE FROM people WHERE page_id = ?', pageId);
     this.sql.exec('DELETE FROM agents WHERE page_id = ?', pageId);
   }
@@ -570,13 +585,19 @@ export class Pages extends DurableObject {
     const codeHash = await hashOf(code);
     const cookie = viewer === '' ? await newCookie(this.secret) : null;
     const device = cookie ? await guestIdOf(this.secret, cookie) : viewer;
-    const claimed = this.sql.exec(
-      'UPDATE phones SET device = ? WHERE page_id = ? AND code_hash = ? AND (device IS NULL OR device = ?)',
-      device,
-      page.id,
-      codeHash,
-      device,
-    );
+    const claimed = this.storage.transactionSync(() => {
+      const claim = this.sql.exec(
+        'UPDATE phones SET device = ? WHERE page_id = ? AND code_hash = ? AND (device IS NULL OR device = ?)',
+        device,
+        page.id,
+        codeHash,
+        device,
+      );
+      if (claim.rowsWritten > 0) {
+        this.sql.exec('DELETE FROM replaced_phones WHERE page_id = ? AND device = ?', page.id, device);
+      }
+      return claim;
+    });
     if (claimed.rowsWritten === 0) {
       const isRightCode =
         this.rows('SELECT 1 FROM phones WHERE page_id = ? AND code_hash = ?', page.id, codeHash).length > 0;
@@ -592,6 +613,13 @@ export class Pages extends DurableObject {
       response.headers.append('set-cookie', cookieHeader(cookie));
     }
     return response;
+  }
+
+  isReplacedPhone(page, viewer) {
+    return (
+      viewer !== '' &&
+      this.rows('SELECT 1 FROM replaced_phones WHERE page_id = ? AND device = ?', page.id, viewer).length > 0
+    );
   }
 
   isOwner(page, viewer) {
@@ -624,6 +652,7 @@ export class Pages extends DurableObject {
     const isLaptopOn = this.openSockets(OWNER).length > 0;
     return {
       role: isOwner ? 'owner' : 'guest',
+      isPhoneReplaced: !isOwner && this.isReplacedPhone(page, viewer),
       page: { id: page.id, title: page.title },
       threads: forViewer(this.threads(page), viewer, isOwner),
       people: seenBy(key, this.peopleOnLaptop(page.id), this.peopleHere(page.id)),

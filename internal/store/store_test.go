@@ -539,7 +539,7 @@ func TestVersionsCountUpAndSharesExpire(t *testing.T) {
 
 	share := func(token string, expiresAt *Time) Share {
 		t.Helper()
-		made, createErr := s.CreateShare(page.ID, token, "", expiresAt)
+		made, createErr := s.CreateShare(page.ID, token, Origin{}, expiresAt)
 		if createErr != nil {
 			t.Fatal(createErr)
 		}
@@ -601,7 +601,7 @@ func TestPruneSharesForgetsOnlyLinksThatEndedBeforeTheCutoff(t *testing.T) {
 	lately := Time{Time: time.Now().Add(-time.Minute)}
 	share := func(token string, expiresAt *Time) Share {
 		t.Helper()
-		made, err := s.CreateShare(page.ID, token, "", expiresAt)
+		made, err := s.CreateShare(page.ID, token, Origin{}, expiresAt)
 		if err != nil {
 			t.Fatal(err)
 		}

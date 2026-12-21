@@ -1,4 +1,4 @@
-// Package inside changes files under a folder and refuses any path that leads out of it.
+// Package inside reads and changes files under a folder and refuses any path that leads out of it.
 package inside
 
 import (
@@ -8,6 +8,20 @@ import (
 	"os"
 	"path/filepath"
 )
+
+// ReadFile reads path, which must lie under dir.
+func ReadFile(dir, path string) ([]byte, error) {
+	var data []byte
+	err := in(dir, path, func(root *os.Root, name string) error {
+		read, err := root.ReadFile(name)
+		if err != nil {
+			return fmt.Errorf("read: %w", err)
+		}
+		data = read
+		return nil
+	})
+	return data, err
+}
 
 // Remove deletes path, which must lie under dir; a path that is already gone is not an error.
 func Remove(dir, path string) error {

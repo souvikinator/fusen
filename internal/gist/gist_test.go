@@ -218,8 +218,9 @@ func TestAnExpiredLoginSaysToConnectAgain(t *testing.T) {
 	var fake fakeGitHub
 	p := fake.serve(t, func(seen) (int, string) { return http.StatusUnauthorized, `{"message":"Bad credentials"}` })
 	_, err := p.Publish(context.Background(), &Request{Filename: "a.html"})
-	if !errors.Is(err, ErrGitHub) || !strings.Contains(err.Error(), "fusen connect gist") {
-		t.Errorf("err = %v", err)
+	want := "GitHub: your login expired; run `fusen connect gist` to log in again"
+	if !errors.Is(err, ErrGitHub) || err.Error() != want {
+		t.Errorf("err = %v, want %s", err, want)
 	}
 }
 

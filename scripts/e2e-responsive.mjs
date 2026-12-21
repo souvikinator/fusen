@@ -1,4 +1,5 @@
 import { phoneConfirmsOnThread, phoneDeletesOwn } from './e2e-delete.mjs';
+import { roomUnder } from '../web/overlay/geometry.js';
 import { sleep, waitFor } from './e2e-lib.mjs';
 
 async function narrowLaptop({ tab, check, shellURL }) {
@@ -182,10 +183,11 @@ async function phoneToolbar({ tab, check, shellURL }) {
       `const body = document.body; const below = document.documentElement.scrollHeight - (body.getBoundingClientRect().bottom + scrollY); return { extra: Math.round(below - parseFloat(getComputedStyle(body).marginBottom)) }`,
     ),
   );
+  const toolbar = await shell(`return q('.toolbar').getBoundingClientRect().height`);
   check(
-    'phone: the page adds no blank space for the toolbar',
-    end?.extra <= 0,
-    `${end?.extra}px after the page's own end`,
+    'phone: the page gets room after its end for the toolbar, as much as the toolbar needs',
+    end?.extra === roomUnder({ height: toolbar }),
+    `${end?.extra}px after the page's own end, toolbar ${toolbar}px`,
   );
   await inPage(`scrollTo(0, 0); return 1`);
 }

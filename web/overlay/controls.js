@@ -11,10 +11,10 @@ import {
   UnpublishedPill,
   useBarDrag,
 } from './bar.js';
-import { SITE } from './api.js';
+import { IS_REPLACED_PHONE, SITE } from './api.js';
 import { useDismissOnPressOutside, useFileChanged, useOverview, usePublishedPrint } from './hooks.js';
 import { PagesPalette } from './palette.js';
-import { SharePanel, useSharing } from './share.js';
+import { SharePanel, stuckPlace, useSharing } from './share.js';
 import { agentStatus, barTools, commentHint, menuRows } from './state.js';
 import { Sheet } from './thread.js';
 import { RELOAD_TOAST, UpdateCard, UpdateDetails, useUpdate } from './update.js';
@@ -106,6 +106,9 @@ function changesPill(frame) {
     onDismiss=${() => frame.post('dismissChanges')} />`;
 }
 
+// A phone whose link a new code replaced says so for as long as it is on the page.
+const REPLACED_PHONE_TOAST = { text: 'This phone link was replaced. Scan the new code to keep owner controls.' };
+
 function notices(app, owner) {
   const { ui, frame, toaster, isPhone } = app;
   const isHinting = ui.mode === 'comment' && ui.composer === null;
@@ -122,6 +125,7 @@ function notices(app, owner) {
     },
     owner?.updateToast && { key: 'update', content: html`<${Toast} toast=${owner.updateToast} />` },
     app.serverVersion.isChanged && { key: 'reload', content: html`<${Toast} toast=${RELOAD_TOAST} />` },
+    IS_REPLACED_PHONE && { key: 'replaced', content: html`<${Toast} toast=${REPLACED_PHONE_TOAST} />` },
   ];
 }
 
@@ -213,7 +217,13 @@ export function OwnerControls({ app }) {
   const remember = usePublishedPrint({ version, isChanged, post: frame.post });
   const onPublished = usePublished({ app, remember });
   const onNeedsCheck = useCallback(() => dispatch({ type: 'openPanel', panel: 'share' }), [dispatch]);
-  const sharing = useSharing(ui.panel === 'share', { flash: toaster.flash, onPublished, onNeedsCheck });
+  const sharing = useSharing(ui.panel === 'share', {
+    news: data.sharingNews,
+    loads: frame.loads,
+    flash: toaster.flash,
+    onPublished,
+    onNeedsCheck,
+  });
   const unpublished = unpublishedCount(frame.changes.unpublished, isChanged);
   const close = () => dispatch({ type: 'closePanel' });
   const owner = {
@@ -221,6 +231,7 @@ export function OwnerControls({ app }) {
       isOpen: ui.panel === 'share',
       isLive,
       unpublished,
+      stuck: stuckPlace(sharing.state),
       onClick: () => dispatch({ type: 'togglePanel', panel: 'share' }),
     },
     sharePanel: html`<${SharePanel} sharing=${sharing} unpublished=${unpublished} flash=${toaster.flash} onClose=${close} />`,

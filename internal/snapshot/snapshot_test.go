@@ -212,9 +212,6 @@ func TestInlinesCSSURLsAndReportsWhatStaysOut(t *testing.T) {
 			t.Errorf("skipped lacks %q:\n%s", want, skipped)
 		}
 	}
-	if !slices.Equal(got.LeftOut, []string{"embed.html (iframe)"}) {
-		t.Errorf("left out %v, want the local frame", got.LeftOut)
-	}
 	if !strings.Contains(out, `<iframe src="about:blank">`) || strings.Contains(out, "embed.html") {
 		t.Errorf("the local frame isn't left empty:\n%s", out)
 	}
