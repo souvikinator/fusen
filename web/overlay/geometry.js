@@ -88,6 +88,25 @@ export function cardBox(pin, size, room, side) {
   };
 }
 
+// A pin hides another when it covers more than half of it.
+const PIN_GAP = 4;
+const doesHide = (a, b) => Math.abs(a.x - b.x) < PIN_SIZE / 2 && Math.abs(a.y - b.y) < PIN_SIZE / 2;
+
+// clearOf moves a pin right, a pin's width at a time, until it hides none of the placed ones.
+function clearOf(spot, placed) {
+  const isHiding = placed.some((earlier) => doesHide(spot, earlier));
+  return isHiding ? clearOf({ ...spot, x: spot.x + PIN_SIZE + PIN_GAP }, placed) : spot;
+}
+
+// fanOut places pins in order, so every thread on a shared spot has a pin of its own to see and click.
+export function fanOut(points) {
+  const placed = [];
+  for (const point of points) {
+    placed.push(clearOf(point, placed));
+  }
+  return placed;
+}
+
 export function fitCard(size, room, pin) {
   const widest = Math.max(room.right - (pin.x + PIN_SIZE + CARD_GAP), pin.x - CARD_GAP - room.left);
   return {

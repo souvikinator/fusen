@@ -12,7 +12,7 @@ import { IS_GUEST, IS_ON_LINK, IS_PHONE } from './api.js';
 import { SelectionBubble } from './components.js';
 import { Controls, OwnerControls } from './controls.js';
 import { useFrame } from './frame.js';
-import { keepClear, roomForBar } from './geometry.js';
+import { fanOut, keepClear, roomForBar } from './geometry.js';
 import { attachShell, mountPoint } from './host.js';
 import { useIsPhone, usePageActions, usePageData, useShortcuts, useTheme, useVisibleLayer } from './hooks.js';
 import { initialUi, numberThreads, uiReducer } from './state.js';
@@ -43,9 +43,12 @@ function usePins(numbered, ui, frame) {
     [numbered, ui.openId],
   );
   useEffect(() => post('threads', { threads: forProbe(shown.map(({ thread }) => thread)) }), [shown, post]);
-  return isReady
-    ? shown.filter(({ thread }) => points[thread.id]).map((pin) => ({ ...pin, point: points[pin.thread.id] }))
-    : [];
+  if (!isReady) {
+    return [];
+  }
+  const placed = shown.filter(({ thread }) => points[thread.id]);
+  const spots = fanOut(placed.map(({ thread }) => points[thread.id]));
+  return placed.map((pin, index) => ({ ...pin, point: spots[index] }));
 }
 
 function useReveal(frame, clear) {

@@ -7,6 +7,7 @@ import {
   cardRoom,
   dockSide,
   dockStart,
+  fanOut,
   fitCard,
   keepClear,
   MIN_CARD,
@@ -668,4 +669,21 @@ test('a remembered size shrinks to fit a smaller window, on the roomier side of 
   const fitted = fitCard({ width: 900, height: 300 }, small, { x: 300, y: 100 });
   const box = cardBox({ x: 300, y: 100 }, fitted, small);
   assert.ok(box.left >= small.left && box.left + box.width <= small.right, JSON.stringify(box));
+});
+
+test('pins on one spot fan out to the right, and pins apart stay where they are', () => {
+  const step = 32;
+  const spot = { x: 100, y: 200 };
+  assert.deepEqual(fanOut([spot, spot, spot]), [spot, { x: 100 + step, y: 200 }, { x: 100 + 2 * step, y: 200 }]);
+  const near = { x: 103, y: 205 };
+  assert.deepEqual(fanOut([spot, near]), [spot, { x: 103 + step, y: 205 }], 'a pin mostly covering another moves too');
+  const nextLine = { x: 100, y: 227 };
+  const farRight = { x: 140, y: 200 };
+  assert.deepEqual(fanOut([spot, nextLine, farRight]), [spot, nextLine, farRight], 'pins that only touch stay put');
+  const besideMoved = { x: 130, y: 200 };
+  assert.deepEqual(
+    fanOut([spot, spot, besideMoved]),
+    [spot, { x: 100 + step, y: 200 }, { x: 130 + step, y: 200 }],
+    'a pin that lands on a moved pin moves on',
+  );
 });
