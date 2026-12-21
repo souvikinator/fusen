@@ -36,6 +36,7 @@ type Result struct {
 	Bytes    int      `json:"bytes"`
 	Inlined  []string `json:"inlined"`
 	Skipped  []string `json:"skipped"`
+	LeftOut  []string `json:"leftOut"`
 	Secrets  []string `json:"secrets"`
 }
 
@@ -56,10 +57,12 @@ var inlinable = map[string][]string{
 	"image":  {hrefAttr, "xlink:href"},
 }
 
+// frameTags show another page inside this one. A shared copy can't carry a page from the folder, so such a frame is
+// left empty: its address would load the share host's own page instead.
+var frameTags = []string{"iframe", "frame"}
+
 var addresses = map[string][]string{
 	"a":      {hrefAttr},
-	"iframe": {srcAttr},
-	"frame":  {srcAttr},
 	"object": {"data"},
 	"embed":  {srcAttr},
 	"form":   {"action"},
@@ -90,7 +93,7 @@ func Build(file string) (Result, error) {
 	sum := sha256.Sum256(out)
 	return Result{
 		HTML: out, Checksum: hex.EncodeToString(sum[:]), Bytes: len(out),
-		Inlined: nonNil(b.inlined), Skipped: nonNil(b.skipped), Secrets: nonNil(b.secrets),
+		Inlined: nonNil(b.inlined), Skipped: nonNil(b.skipped), LeftOut: nonNil(b.leftOut), Secrets: nonNil(b.secrets),
 	}, nil
 }
 
@@ -106,6 +109,7 @@ type builder struct {
 	total   int64
 	inlined []string
 	skipped []string
+	leftOut []string
 	secrets []string
 }
 
@@ -157,21 +161,7 @@ func (b *builder) inlineTag(token *html.Token) (bool, error) {
 	changed := false
 	for i := range token.Attr {
 		attr := &token.Attr[i]
-		var (
-			value string
-			err   error
-		)
-		switch {
-		case slices.Contains(attrs, attr.Key):
-			value, err = b.dataURL(attr.Val, "")
-		case attr.Key == "style" && strings.Contains(attr.Val, "url("):
-			var css []byte
-			css, err = b.inlineCSS([]byte(attr.Val), "")
-			value = string(css)
-		default:
-			b.noteAddress(token.Data, attr)
-			continue
-		}
+		value, err := b.packedValue(token.Data, attrs, attr)
 		if err != nil {
 			return false, err
 		}
@@ -181,6 +171,34 @@ func (b *builder) inlineTag(token *html.Token) (bool, error) {
 		}
 	}
 	return changed, nil
+}
+
+// packedValue is what an attribute of tag becomes in the shared copy; "" keeps it as it is. attrs are the tag's
+// attributes whose files get packed in.
+func (b *builder) packedValue(tag string, attrs []string, attr *html.Attribute) (string, error) {
+	switch {
+	case slices.Contains(attrs, attr.Key):
+		return b.dataURL(attr.Val, "")
+	case attr.Key == srcAttr && slices.Contains(frameTags, tag):
+		return b.emptyFrame(tag, attr.Val), nil
+	case attr.Key == "style" && strings.Contains(attr.Val, "url("):
+		css, err := b.inlineCSS([]byte(attr.Val), "")
+		return string(css), err
+	default:
+		b.noteAddress(tag, attr)
+		return "", nil
+	}
+}
+
+// emptyFrame is the address a frame keeps in the shared copy: none for a page from the folder, which it lists as left
+// out, and its own for any other.
+func (b *builder) emptyFrame(tag, src string) string {
+	rel, ok := localPath(src)
+	if !ok {
+		return src
+	}
+	b.leftOut = addOnce(b.leftOut, fmt.Sprintf("%s (%s)", rel, tag))
+	return "about:blank"
 }
 
 func (b *builder) noteAddress(tag string, attr *html.Attribute) {

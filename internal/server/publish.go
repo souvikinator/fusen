@@ -90,6 +90,7 @@ type publishJob struct {
 	page     store.Page
 	html     []byte
 	checksum string
+	leftOut  []string
 	number   int
 	expiry   time.Duration
 	out      *store.Version
@@ -98,7 +99,8 @@ type publishJob struct {
 func (s *Server) newJob(page *store.Page, frozen *snapshot.Result, expiry time.Duration) *publishJob {
 	out := s.publishedAs(page.ID, frozen.Checksum)
 	return &publishJob{
-		page: *page, html: frozen.HTML, checksum: frozen.Checksum, number: s.numberFor(page.ID, out), expiry: expiry, out: out,
+		page: *page, html: frozen.HTML, checksum: frozen.Checksum, leftOut: frozen.LeftOut, number: s.numberFor(page.ID, out),
+		expiry: expiry, out: out,
 	}
 }
 
@@ -356,11 +358,11 @@ func (s *Server) versionOf(job *publishJob) (store.Version, error) {
 	if job.out != nil {
 		return *job.out, nil
 	}
-	return s.saveVersion(job.page.ID, job.html, job.checksum)
+	return s.saveVersion(store.NewVersion{PageID: job.page.ID, HTML: job.html, Checksum: job.checksum, LeftOut: job.leftOut})
 }
 
-func (s *Server) saveVersion(pageID string, html []byte, checksum string) (store.Version, error) {
-	version, leftover, err := s.store.AddVersion(store.NewVersion{PageID: pageID, HTML: html, Checksum: checksum})
+func (s *Server) saveVersion(next store.NewVersion) (store.Version, error) {
+	version, leftover, err := s.store.AddVersion(next)
 	if err != nil {
 		return store.Version{}, err
 	}

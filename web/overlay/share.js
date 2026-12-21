@@ -201,6 +201,10 @@ function LinkBody({ target, sharing, flash }) {
   `;
 }
 
+// A shared copy leaves frames of local pages empty, and says so before and after it goes out.
+const LeftOut = ({ frames }) =>
+  frames.map((frame) => html`<p class="note warn">${frame} won’t be on the shared page</p>`);
+
 function SecretsCheck({ secrets, isChecked, onCheck }) {
   return html`
     <div class="alert">
@@ -232,6 +236,7 @@ function TurnOnStrip({ target, targets, current, sharing }) {
   return html`
     <div class="confirm">
       <span>${onText({ targets, name: target.name, version: preview.version, current })}</span>
+      <${LeftOut} frames=${preview.leftOut} />
       ${
         target.expires &&
         html`<label class="expiry">Link works for <select value=${expires} onChange=${(event) => setExpires(event.target.value)}>
@@ -271,7 +276,7 @@ function placeNote(target) {
   return { text: target.where ? `${place.where} · ${target.where}` : place.where, isWarning: false };
 }
 
-function PlaceBody({ target, targets, current, sharing, flash }) {
+function PlaceBody({ target, targets, current, leftOut, sharing, flash }) {
   const asked = sharing.confirm?.name === target.name ? sharing.confirm.kind : null;
   if (asked === 'on') {
     return html`<${TurnOnStrip} key=${sharing.confirm.preview?.checksum} target=${target} targets=${targets} current=${current} sharing=${sharing} />`;
@@ -284,11 +289,12 @@ function PlaceBody({ target, targets, current, sharing, flash }) {
   }
   return html`
     <${LinkBody} target=${target} sharing=${sharing} flash=${flash} />
+    <${LeftOut} frames=${leftOut} />
     ${target.warnings.map((warning) => html`<p class="note warn">${warning}</p>`)}
   `;
 }
 
-function PlaceRow({ target, targets, current, sharing, flash }) {
+function PlaceRow({ target, targets, current, leftOut, sharing, flash }) {
   const note = placeNote(target);
   const isTurnedOn = isOn(target);
   const canTurnOn = target.ready && !target.notSetUp;
@@ -301,7 +307,7 @@ function PlaceRow({ target, targets, current, sharing, flash }) {
         <span class="pt"><b>${placeTitle(target.name)}</b><small class=${note.isWarning ? 'warn' : ''}><${Text} text=${note.text} /></small></span>
         <${Toggle} isOn=${isTurnedOn} label=${placeTitle(target.name)} isDisabled=${sharing.busy !== null || (!isTurnedOn && !canTurnOn)} onToggle=${toggle} />
       </div>
-      ${hasBody && html`<div class="pb"><${PlaceBody} target=${target} targets=${targets} current=${current} sharing=${sharing} flash=${flash} /></div>`}
+      ${hasBody && html`<div class="pb"><${PlaceBody} target=${target} targets=${targets} current=${current} leftOut=${leftOut} sharing=${sharing} flash=${flash} /></div>`}
     </div>
   `;
 }
@@ -387,7 +393,7 @@ export function SharePanel({ sharing, unpublished, flash, onClose }) {
         state &&
         html`<div class="sbody">
           <div class="grp">People</div>
-          <div class="places">${state.targets.map((target) => html`<${PlaceRow} key=${target.name} target=${target} targets=${state.targets} current=${current} sharing=${sharing} flash=${flash} />`)}</div>
+          <div class="places">${state.targets.map((target) => html`<${PlaceRow} key=${target.name} target=${target} targets=${state.targets} current=${current} leftOut=${state.version?.leftOut ?? []} sharing=${sharing} flash=${flash} />`)}</div>
           ${cloudflare && html`<div class="grp">You</div><div class="places"><${PhoneRow} cloudflare=${cloudflare} sharing=${sharing} /></div>`}
         </div>
         <${ShareFoot} state=${state} unpublished=${unpublished} sharing=${sharing} />`

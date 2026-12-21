@@ -663,6 +663,32 @@ func TestLinksPauseOnOtherNetworks(t *testing.T) {
 	}
 }
 
+func TestASharedCopyLeavesLocalFramesEmptyAndSaysSo(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	h.write("inner.html", "<p>Inner notes</p>")
+	id := h.open("framed.html", `<h1>Framed</h1><iframe src="inner.html"></iframe>`)
+
+	var preview struct{ LeftOut []string }
+	h.browser("POST", "/api/pages/"+id+"/publish/preview", nil, &preview)
+	if !slices.Equal(preview.LeftOut, []string{"inner.html (iframe)"}) {
+		t.Errorf("the preview says %v is left out, want the frame", preview.LeftOut)
+	}
+	status, out := h.publish(id, targetWifi)
+	if status != http.StatusOK || !slices.Equal(out.Version.LeftOut, []string{"inner.html (iframe)"}) {
+		t.Fatalf("publish: %d, version %+v", status, out.Version)
+	}
+	var state struct{ Version store.Version }
+	h.browser("GET", "/api/pages/"+id+"/sharing", nil, &state)
+	if !slices.Equal(state.Version.LeftOut, out.Version.LeftOut) {
+		t.Errorf("the Share panel's version leaves out %v, want %v", state.Version.LeftOut, out.Version.LeftOut)
+	}
+	_, page := newGuest(t, out.link()).request("GET", "content", nil)
+	if !strings.Contains(string(page), `<iframe src="about:blank">`) || strings.Contains(string(page), "inner.html") {
+		t.Errorf("the guest's copy should have an empty frame:\n%s", page)
+	}
+}
+
 func TestRevokedLinksStopWorkingAndThePortCloses(t *testing.T) {
 	t.Parallel()
 	h := newSharingHarness(t)

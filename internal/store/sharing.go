@@ -14,15 +14,17 @@ var (
 )
 
 // Version is the frozen copy of a page made at its latest publish. File is the name of the copy in
-// the page's versions folder.
+// the page's versions folder. LeftOut lists the frames of local pages the copy leaves empty, like
+// "inner.html (iframe)".
 type Version struct {
-	ID        string `json:"id"`
-	PageID    string `json:"pageId"`
-	Number    int    `json:"number"`
-	File      string `json:"file"`
-	Bytes     int64  `json:"bytes"`
-	Checksum  string `json:"checksum,omitempty"`
-	CreatedAt Time   `json:"createdAt"`
+	ID        string   `json:"id"`
+	PageID    string   `json:"pageId"`
+	Number    int      `json:"number"`
+	File      string   `json:"file"`
+	Bytes     int64    `json:"bytes"`
+	Checksum  string   `json:"checksum,omitempty"`
+	LeftOut   []string `json:"leftOut,omitempty"`
+	CreatedAt Time     `json:"createdAt"`
 }
 
 // Share is a wifi link to a page's latest version.
@@ -55,6 +57,7 @@ type NewVersion struct {
 	PageID   string
 	HTML     []byte
 	Checksum string
+	LeftOut  []string
 }
 
 // AddVersion saves a published copy in the page's versions folder and records it. The file is written
@@ -88,6 +91,7 @@ func (s *Store) AddVersion(v NewVersion) (added Version, leftover, err error) {
 			File:      name,
 			Bytes:     int64(len(v.HTML)),
 			Checksum:  v.Checksum,
+			LeftOut:   v.LeftOut,
 			CreatedAt: d.now(),
 		}
 		d.Versions[added.ID] = &added
