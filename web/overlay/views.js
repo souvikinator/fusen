@@ -1,6 +1,6 @@
 import { cssPath, queryOrNull } from './anchors.js';
 
-const PAGE = { doc: document, frame: '', offset: () => ({ x: 0, y: 0 }) };
+const PAGE = { doc: document, frame: '', element: null, offset: () => ({ x: 0, y: 0 }) };
 
 function frameView(frame) {
   const doc = frame.contentDocument;
@@ -11,7 +11,7 @@ function frameView(frame) {
     const rect = frame.getBoundingClientRect();
     return { x: rect.left + frame.clientLeft, y: rect.top + frame.clientTop };
   };
-  return { doc, frame: cssPath(frame), offset };
+  return { doc, frame: cssPath(frame), element: frame, offset };
 }
 
 const pageFrames = () => [...document.querySelectorAll('iframe')];

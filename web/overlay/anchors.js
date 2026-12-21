@@ -146,14 +146,10 @@ export function targetOf(anchor, viewFor) {
   return hit ? elementOfHit(hit) : null;
 }
 
-function pinPoint(anchor, view, index) {
-  const hit = locate(anchor, view, index);
-  if (!hit || !isShown(hit)) {
-    return null;
-  }
+function pinPoint({ hit, anchor, view }) {
   const offset = view.offset();
   if (hit.range) {
-    return { ...besideText(lastLineRect(hit.range), offset), range: hit.range };
+    return besideText(lastLineRect(hit.range), offset);
   }
   const rect = hit.element.getBoundingClientRect();
   return {
@@ -162,16 +158,34 @@ function pinPoint(anchor, view, index) {
   };
 }
 
+const STUCK = new Set(['fixed', 'sticky']);
+const isStuck = (element) =>
+  element !== null && (STUCK.has(getComputedStyle(element).position) || isStuck(element.parentElement));
+
+// A pin moves against the page as it scrolls when its element, or the frame it is in, sits in a fixed or sticky part.
+// Only those pins are measured again on scroll: a sticky part only moves while it is stuck, and measuring finds that.
+function placeThread(thread, view, index) {
+  const hit = locate(thread.anchor, view, index);
+  if (!hit || !isShown(hit)) {
+    return null;
+  }
+  const placed = { thread, hit, anchor: thread.anchor, view, isMoving: isStuck(view.element ?? elementOfHit(hit)) };
+  return { ...placed, point: pinPoint(placed) };
+}
+
 export function placeThreads(threads, viewFor) {
   const indexes = new Map();
   const indexOf = (doc) => indexes.get(doc) ?? indexes.set(doc, textIndex(doc)).get(doc);
   return threads
     .map((thread) => {
       const view = viewFor(thread.anchor?.frame);
-      return { thread, point: view ? pinPoint(thread.anchor, view, indexOf(view.doc)) : null };
+      return view ? placeThread(thread, view, indexOf(view.doc)) : null;
     })
-    .filter(({ point }) => point !== null);
+    .filter((placed) => placed !== null);
 }
+
+// followScroll measures again the pins that move as the page scrolls, and keeps the others.
+export const followScroll = (placed) => placed.map((pin) => (pin.isMoving ? { ...pin, point: pinPoint(pin) } : pin));
 
 const pieceOf = (node, range) =>
   node.data.slice(

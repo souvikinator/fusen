@@ -1,4 +1,12 @@
-import { anchorFromPoint, anchorFromSelection, besideText, lastLineRect, placeThreads, targetOf } from './anchors.js';
+import {
+  anchorFromPoint,
+  anchorFromSelection,
+  besideText,
+  followScroll,
+  lastLineRect,
+  placeThreads,
+  targetOf,
+} from './anchors.js';
 import { blockKeys, changed, cleanKeys, drift, readBlocks, rememberPage, takeChanges } from './changes.js';
 import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
 import { revealElement } from './reveal.js';
@@ -48,10 +56,14 @@ function send(type, data = {}) {
   }
 }
 
-function place() {
-  state.placed = placeThreads(state.threads, viewFor);
+function sendPoints() {
   const points = state.placed.map(({ thread, point }) => ({ id: thread.id, x: point.x, y: point.y }));
   send('points', { points, scroll: { x: scrollX, y: scrollY } });
+}
+
+function place() {
+  state.placed = placeThreads(state.threads, viewFor);
+  sendPoints();
   highlight();
 }
 
@@ -63,10 +75,10 @@ function highlight() {
       marks.set(doc, { win, others: new win.Highlight(), focused: new win.Highlight() });
     }
   }
-  for (const { thread, point } of state.placed) {
-    const mark = point.range ? marks.get(point.range.startContainer.ownerDocument) : null;
+  for (const { thread, hit } of state.placed) {
+    const mark = hit.range ? marks.get(hit.range.startContainer.ownerDocument) : null;
     if (mark && thread.status !== 'resolved') {
-      (thread.id === state.openId ? mark.focused : mark.others).add(point.range);
+      (thread.id === state.openId ? mark.focused : mark.others).add(hit.range);
     }
   }
   for (const { win, others, focused } of marks.values()) {
@@ -82,6 +94,12 @@ function onScroll() {
   state.isScrollQueued = true;
   requestAnimationFrame(() => {
     state.isScrollQueued = false;
+    const isFollowing = state.placed.some(({ isMoving }) => isMoving);
+    if (isFollowing) {
+      state.placed = followScroll(state.placed);
+      sendPoints();
+      return;
+    }
     send('scroll', { x: scrollX, y: scrollY });
   });
 }
