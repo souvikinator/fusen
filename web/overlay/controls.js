@@ -15,7 +15,7 @@ import { IS_REPLACED_PHONE, SITE } from './api.js';
 import { useDismissOnPressOutside, useFileChanged, useOverview, usePublishedPrint } from './hooks.js';
 import { PagesPalette } from './palette.js';
 import { SharePanel, stuckPlace, useSharing } from './share.js';
-import { agentStatus, barTools, commentHint, menuRows } from './state.js';
+import { agentStatus, barTools, commentHint, isSpotGone, menuRows } from './state.js';
 import { Sheet } from './thread.js';
 import { RELOAD_TOAST, UpdateCard, UpdateDetails, useUpdate } from './update.js';
 import { ERROR_TOAST_MS, NOBODY } from './util.js';
@@ -67,7 +67,7 @@ function menuControls({ app, owner }) {
 }
 
 function sheetPop(app) {
-  const { ui, dispatch, numbered, look, guest, actions, isPhone } = app;
+  const { ui, dispatch, numbered, look, guest, actions, isPhone, frame } = app;
   const open = numbered.find(({ thread }) => thread.id === ui.openId);
   if (!isPhone || (open === undefined && ui.composer === null)) {
     return null;
@@ -77,7 +77,7 @@ function sheetPop(app) {
     key: 'sheet',
     wide: true,
     content: html`<${Sheet} open=${open} composer=${ui.composer} look=${look} guest=${guest} actions=${actions} sheet=${sheet}
-      onClose=${() => dispatch({ type: 'closePopovers' })} />`,
+      isSpotGone=${open !== undefined && isSpotGone(open.thread, frame.points)} onClose=${() => dispatch({ type: 'closePopovers' })} />`,
   };
 }
 

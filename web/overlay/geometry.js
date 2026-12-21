@@ -111,8 +111,25 @@ export function fanOut(points) {
   return placed;
 }
 
+// centredCard places the card of a thread with no pin on the page: at the top of the room, in the middle.
+export function centredCard(size, room) {
+  const top = room.top;
+  return {
+    left: Math.max(room.left, (room.left + room.right - size.width) / 2),
+    top,
+    width: size.width,
+    height: size.height,
+    natural: top,
+    side: 'right',
+    edge: 'bottom',
+  };
+}
+
+// fitCard keeps a card's saved size within the room: beside its pin, or anywhere in the room when it has none.
 export function fitCard(size, room, pin) {
-  const widest = Math.max(room.right - (pin.x + PIN_SIZE + CARD_GAP), pin.x - CARD_GAP - room.left);
+  const widest = pin
+    ? Math.max(room.right - (pin.x + PIN_SIZE + CARD_GAP), pin.x - CARD_GAP - room.left)
+    : room.right - room.left;
   return {
     width: Math.max(MIN_CARD.width, Math.min(size.width, widest)),
     height: Math.max(MIN_CARD.height, Math.min(size.height, room.bottom - room.top)),

@@ -146,6 +146,27 @@ type Thread struct {
 // Messages is the thread's first comment followed by its replies.
 func (t *Thread) Messages() []Comment { return append([]Comment{t.Comment}, t.Replies...) }
 
+// Unanswered reports whether the open thread's newest ask got a turn that ended with no answer, and none of its asks
+// waits to go out: the page shows it as No answer, for the owner to ask again. Must match agentOnThread in
+// web/overlay/state.js.
+func (t *Thread) Unanswered() bool {
+	if t.Status == CommentResolved {
+		return false
+	}
+	messages := t.Messages()
+	newest := -1
+	for i := range messages {
+		if !messages[i].IsAsk() {
+			continue
+		}
+		if messages[i].Status == CommentSent {
+			return false
+		}
+		newest = i
+	}
+	return newest >= 0 && messages[newest].UnansweredAt != nil
+}
+
 // Answered reports whether the agent has replied to the thread's newest ask.
 func (t *Thread) Answered() bool {
 	newest := ""

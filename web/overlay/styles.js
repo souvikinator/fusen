@@ -78,6 +78,7 @@ const BASE = `
   .tool .ndot { position: absolute; top: 6px; right: 7px; box-shadow: 0 0 0 2px var(--card); }
   .tool .pdot { position: absolute; top: 5px; right: 5px; box-shadow: 0 0 0 2px var(--card); }
   .tool .pdot.stuck { background: var(--red-strong); }
+  .note.spot-gone { margin: -2px 0 6px; }
   .pdot { display: inline-block; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--amber); }
   .gdot { display: inline-block; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--green); }
   .sep { width: 1px; height: 18px; margin: 0 5px; background: var(--line); flex: none; }

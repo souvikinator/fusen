@@ -118,17 +118,19 @@ func (s *Server) getPage(r *http.Request) (any, error) {
 }
 
 type summary struct {
-	ID          string         `json:"id"`
-	Title       string         `json:"title"`
-	File        string         `json:"file"`
-	Folder      string         `json:"folder"`
-	Session     store.Optional `json:"session"`
-	URL         string         `json:"url"`
-	ActiveAt    store.Time     `json:"activeAt"`
-	Live        []string       `json:"live"`
-	Open        int            `json:"open"`
-	OpenThreads []threadLine   `json:"openThreads"`
-	Heard       []heard        `json:"heard"`
+	ID       string         `json:"id"`
+	Title    string         `json:"title"`
+	File     string         `json:"file"`
+	Folder   string         `json:"folder"`
+	Session  store.Optional `json:"session"`
+	URL      string         `json:"url"`
+	ActiveAt store.Time     `json:"activeAt"`
+	Live     []string       `json:"live"`
+	Open     int            `json:"open"`
+	// Unanswered counts the threads that say No answer, which the owner may ask again.
+	Unanswered  int          `json:"unanswered"`
+	OpenThreads []threadLine `json:"openThreads"`
+	Heard       []heard      `json:"heard"`
 	Agent       struct {
 		Label store.Optional `json:"label"`
 		State presence.State `json:"state"`
@@ -152,38 +154,50 @@ func (s *Server) summaries() []summary {
 	pages := s.store.Pages()
 	out := make([]summary, 0, len(pages))
 	for i := range pages {
-		page := &pages[i]
-		item := summary{
-			ID: page.ID, Title: page.Title, File: page.File, Folder: homeShortened(page.Cwd),
-			Session: page.Session, URL: pagePath(page.ID), ActiveAt: page.UpdatedAt,
-			Live: s.publishing.live(page.ID), OpenThreads: []threadLine{}, Heard: []heard{},
-		}
-		for _, thread := range s.store.Threads(page.ID) {
-			if thread.Status != store.CommentResolved {
-				item.Open++
-				line := threadLine{
-					ID: thread.ID, Status: thread.Status, Body: thread.Body, Withdrawn: thread.Withdrawn,
-					Answered: thread.Answered(),
-				}
-				item.OpenThreads = append(item.OpenThreads, line)
-			}
-			latest, others := threadTimes(&thread)
-			if latest.After(item.ActiveAt.Time) {
-				item.ActiveAt = latest
-			}
-			if !others.IsZero() {
-				item.Heard = append(item.Heard, heard{ID: thread.ID, At: others})
-			}
-		}
-		agent := s.agentOf(page)
-		item.Agent.Label = agent.Label
-		if item.Agent.Label == "" {
-			item.Agent.Label = agent.Name
-		}
-		item.Agent.State = agent.State
-		out = append(out, item)
+		out = append(out, s.summaryOf(&pages[i]))
 	}
 	return out
+}
+
+func (s *Server) summaryOf(page *store.Page) summary {
+	item := summary{
+		ID: page.ID, Title: page.Title, File: page.File, Folder: homeShortened(page.Cwd),
+		Session: page.Session, URL: pagePath(page.ID), ActiveAt: page.UpdatedAt,
+		Live: s.publishing.live(page.ID), OpenThreads: []threadLine{}, Heard: []heard{},
+	}
+	for _, thread := range s.store.Threads(page.ID) {
+		item.count(&thread)
+	}
+	agent := s.agentOf(page)
+	item.Agent.Label = agent.Label
+	if item.Agent.Label == "" {
+		item.Agent.Label = agent.Name
+	}
+	item.Agent.State = agent.State
+	return item
+}
+
+// count adds a thread to its page's summary: whether it is open or says No answer, when it was last written in, and
+// when someone other than the owner last wrote.
+func (item *summary) count(thread *store.Thread) {
+	if thread.Unanswered() {
+		item.Unanswered++
+	}
+	if thread.Status != store.CommentResolved {
+		item.Open++
+		line := threadLine{
+			ID: thread.ID, Status: thread.Status, Body: thread.Body, Withdrawn: thread.Withdrawn,
+			Answered: thread.Answered(),
+		}
+		item.OpenThreads = append(item.OpenThreads, line)
+	}
+	latest, others := threadTimes(thread)
+	if latest.After(item.ActiveAt.Time) {
+		item.ActiveAt = latest
+	}
+	if !others.IsZero() {
+		item.Heard = append(item.Heard, heard{ID: thread.ID, At: others})
+	}
 }
 
 func threadTimes(thread *store.Thread) (latest, others store.Time) {

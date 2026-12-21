@@ -66,6 +66,7 @@ function Facts({ item, hasAgent }) {
   return html`
     <span class="facts">
       ${item.fresh > 0 && html`<span class="new">${item.fresh} new</span>`}
+      ${item.unanswered > 0 && html`<span class="label">No answer</span>`}
       ${item.open > 0 && html`<${Fact} name="cm" text=${plural(item.open, 'open comment')}><${Icon.comment} />${item.open}<//>`}
       ${item.live.length > 0 && html`<${Fact} name="live" text=${`Shared: ${item.live.map((name) => placeTitle(name)).join(', ')}`}><${Icon.share} /><//>`}
       ${hasAgent && html`<${Fact} name="agent" text=${agentTip(item.agent)}><${Dot} state=${item.agent.state} /><//>`}

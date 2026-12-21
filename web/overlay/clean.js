@@ -17,8 +17,15 @@ export function cleanAnchor(anchor) {
   return Object.fromEntries(Object.entries(clean).filter(([, value]) => value !== undefined));
 }
 
-export function cleanPoints(points) {
+// cleanPoints maps each thread the page placed to its point, and each one it looked for and couldn't place to null.
+export function cleanPoints(points, missing) {
   const out = Object.create(null);
+  const unplaced = Array.isArray(missing) ? missing : [];
+  for (const id of unplaced) {
+    if (typeof id === 'string') {
+      out[id] = null;
+    }
+  }
   const entries = Array.isArray(points) ? points : [];
   for (const entry of entries) {
     const at = point(entry);

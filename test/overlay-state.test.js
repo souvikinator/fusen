@@ -5,6 +5,7 @@ import {
   barBox,
   cardBox,
   cardRoom,
+  centredCard,
   dockSide,
   dockStart,
   fanOut,
@@ -36,6 +37,7 @@ import {
   personName,
   placeOf,
   initialUi,
+  isSpotGone,
   isUnanswered,
   isUnread,
   laneGroups,
@@ -590,6 +592,26 @@ test('only people this tab has never seen are announced, together in one line', 
 const WINDOW = { width: 1280, height: 800 };
 const ROOM = cardRoom({ x: 0, y: 0 }, WINDOW, { top: 0, bottom: 0 });
 const CARD = { width: 320, height: 300 };
+
+test('a card with no pin sits at the top of the room, in the middle, and may be as wide as the room', () => {
+  const box = centredCard(CARD, ROOM);
+  assert.deepEqual(
+    [box.left + box.width / 2, box.top, box.side, box.edge],
+    [(ROOM.left + ROOM.right) / 2, ROOM.top, 'right', 'bottom'],
+  );
+  assert.equal(fitCard({ width: 5000, height: 300 }, ROOM, null).width, ROOM.right - ROOM.left);
+});
+
+test('a spot is gone only when the page looked for a thread with a spot and could not place it', () => {
+  const onText = { id: 'c_1', anchor: { quote: 'The new retry line' } };
+  const onElement = { id: 'c_1', anchor: { selector: '#chart' } };
+  const onPage = { id: 'c_1', anchor: null };
+  assert.equal(isSpotGone(onText, { c_1: null }), true);
+  assert.equal(isSpotGone(onElement, { c_1: null }), true);
+  assert.equal(isSpotGone(onText, {}), false, 'not looked for yet');
+  assert.equal(isSpotGone(onText, { c_1: { x: 1, y: 2 } }), false);
+  assert.equal(isSpotGone(onPage, { c_1: null }), false, 'a comment on the page as a whole has no spot');
+});
 
 test("a card sits on the pin's right, level with it, and grows away from it and down", () => {
   const box = cardBox({ x: 100, y: 200 }, CARD, ROOM);

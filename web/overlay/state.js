@@ -156,6 +156,11 @@ export function threadState(thread, { agentState, viewer }) {
   }
 }
 
+// A thread's spot is gone when the page looked for it and couldn't place it. A comment on the page as a whole has no
+// spot to lose.
+export const isSpotGone = (thread, points) =>
+  points[thread.id] === null && Boolean(thread.anchor?.quote || thread.anchor?.selector);
+
 // Whether the agent's turn ended without answering the thread's last ask, so the owner may ask again.
 export const isUnanswered = (thread, { agentState, viewer }) =>
   isAgentShownTo(viewer) && agentOnThread(thread, agentState) === 'noanswer';

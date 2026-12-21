@@ -25,6 +25,12 @@ test('points are kept only with an id and two real numbers', () => {
   assert.deepEqual(Object.keys(cleanPoints('nope')), []);
 });
 
+test('a thread the page looked for and could not place is null, unless it also has a point', () => {
+  const points = cleanPoints([{ id: 'c_1', x: 1, y: 2 }], ['c_1', 'c_2', 7, null]);
+  assert.deepEqual({ ...points }, { c_1: { x: 1, y: 2 }, c_2: null });
+  assert.deepEqual({ ...cleanPoints([], 'nope') }, {});
+});
+
 test('a selection bubble needs a place, a pin and an anchor', () => {
   const bubble = { x: 1, y: 2, pin: { x: 3, y: 4 }, anchor: { quote: 'text' } };
   assert.deepEqual(cleanBubble(bubble), { x: 1, y: 2, pin: { x: 3, y: 4 }, anchor: { quote: 'text' } });

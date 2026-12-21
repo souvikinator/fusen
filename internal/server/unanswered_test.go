@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,6 +24,42 @@ func handedOver(t *testing.T, h *harness, pageID string) store.Comment {
 		t.Fatalf("confirm: %d", status)
 	}
 	return posted.Comment
+}
+
+func TestThePagesListCountsTheThreadsThatSayNoAnswer(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	id := h.open("plan.html", "<p>x</p>")
+	turnEnds := func() {
+		h.do("POST", "/api/turn-started?session=s1&agent=pi", struct{}{}, nil)
+		h.do("POST", "/api/turn-ended?session=s1&agent=pi", struct{}{}, nil)
+	}
+	counts := func(when string, want int) {
+		t.Helper()
+		var overview struct {
+			Pages []summary `json:"pages"`
+		}
+		h.do("GET", "/api/overview", nil, &overview)
+		i := slices.IndexFunc(overview.Pages, func(item summary) bool { return item.ID == id })
+		if i < 0 {
+			t.Fatal("the page isn't listed")
+		}
+		got := overview.Pages[i].Unanswered
+		if got != want {
+			t.Errorf("%s: %d No answer, want %d", when, got, want)
+		}
+	}
+	ask := handedOver(t, h, id)
+	counts("an ask the agent is on", 0)
+	turnEnds()
+	counts("a turn that ended without an answer", 1)
+	h.do("POST", "/api/pages/"+id+"/comments/"+ask.ID+"/ask-again", struct{}{}, nil)
+	counts("an ask sent again", 0)
+	handedOver(t, h, id)
+	turnEnds()
+	counts("two asks left without an answer", 2)
+	h.do("POST", "/api/pages/"+id+"/comments/"+ask.ID+"/resolve", struct{}{}, nil)
+	counts("one of them resolved", 1)
 }
 
 func TestATurnThatEndsWithoutAnAnswerLeavesTheAskUnansweredAndAskingAgainSendsItOnce(t *testing.T) {

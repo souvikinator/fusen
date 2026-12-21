@@ -56,9 +56,12 @@ function send(type, data = {}) {
   }
 }
 
+// The points of the threads placed, and the ids of those looked for and not found, so the shell can open them anyway.
 function sendPoints() {
   const points = state.placed.map(({ thread, point }) => ({ id: thread.id, x: point.x, y: point.y }));
-  send('points', { points, scroll: { x: scrollX, y: scrollY } });
+  const placed = new Set(state.placed.map(({ thread }) => thread.id));
+  const missing = state.threads.filter((thread) => !placed.has(thread.id)).map((thread) => thread.id);
+  send('points', { points, missing, scroll: { x: scrollX, y: scrollY } });
 }
 
 function place() {

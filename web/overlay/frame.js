@@ -37,7 +37,7 @@ const heard = (shell) => ({
   },
   leave: () => shell.become('loading'),
   points: (message) => {
-    shell.setPoints(cleanPoints(message.points));
+    shell.setPoints(cleanPoints(message.points, message.missing));
     shell.moveTo(point(message.scroll));
   },
   scroll: (message) => shell.moveTo(point(message)),
