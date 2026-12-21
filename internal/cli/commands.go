@@ -198,7 +198,12 @@ func (a *app) printPage(page *listedPage) {
 		if thread.Withdrawn {
 			body = "(deleted)"
 		}
-		a.printf("    %s (%s) %s\n", thread.ID, thread.Status, body)
+		// An agent checking its work reads this list, so a thread it already answered must say so.
+		status := string(thread.Status)
+		if thread.Answered {
+			status = "answered"
+		}
+		a.printf("    %s (%s) %s\n", thread.ID, status, body)
 	}
 }
 
@@ -213,6 +218,7 @@ type listedPage struct {
 		Status    store.CommentStatus `json:"status"`
 		Body      string              `json:"body"`
 		Withdrawn bool                `json:"withdrawn"`
+		Answered  bool                `json:"answered"`
 	} `json:"openThreads"`
 }
 

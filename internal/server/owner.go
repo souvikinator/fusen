@@ -145,6 +145,7 @@ type threadLine struct {
 	Status    store.CommentStatus `json:"status"`
 	Body      string              `json:"body"`
 	Withdrawn bool                `json:"withdrawn,omitempty"`
+	Answered  bool                `json:"answered,omitempty"`
 }
 
 func (s *Server) summaries() []summary {
@@ -160,7 +161,10 @@ func (s *Server) summaries() []summary {
 		for _, thread := range s.store.Threads(page.ID) {
 			if thread.Status != store.CommentResolved {
 				item.Open++
-				line := threadLine{ID: thread.ID, Status: thread.Status, Body: thread.Body, Withdrawn: thread.Withdrawn}
+				line := threadLine{
+					ID: thread.ID, Status: thread.Status, Body: thread.Body, Withdrawn: thread.Withdrawn,
+					Answered: thread.Answered(),
+				}
 				item.OpenThreads = append(item.OpenThreads, line)
 			}
 			latest, others := threadTimes(&thread)

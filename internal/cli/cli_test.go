@@ -272,6 +272,10 @@ func TestTheFullReviewLoop(t *testing.T) {
 	if replied.code != 0 {
 		t.Fatalf("reply: %+v", replied)
 	}
+	listed := w.run("", "list", "--all")
+	if !strings.Contains(listed.out, first.ID+" (answered) ") {
+		t.Errorf("list doesn't say the agent answered %s:\n%s", first.ID, listed.out)
+	}
 	resolve := w.run("", "resolve", first.ID)
 	if resolve.code != 1 {
 		t.Error("resolve must not be a command: only the user resolves")

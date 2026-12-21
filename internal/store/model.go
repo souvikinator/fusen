@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -144,3 +145,16 @@ type Thread struct {
 
 // Messages is the thread's first comment followed by its replies.
 func (t *Thread) Messages() []Comment { return append([]Comment{t.Comment}, t.Replies...) }
+
+// Answered reports whether the agent has replied to the thread's newest ask.
+func (t *Thread) Answered() bool {
+	newest := ""
+	for _, message := range t.Messages() {
+		if message.IsAsk() {
+			newest = message.ID
+		}
+	}
+	return newest != "" && slices.ContainsFunc(t.Replies, func(reply Comment) bool {
+		return reply.Author == AuthorAgent && reply.AskID == newest
+	})
+}

@@ -136,3 +136,37 @@ func TestAnAskThatGoesUnansweredAgainAfterAskingAgainIsMarkedAgain(t *testing.T)
 		t.Errorf("the retry was not marked when it went unanswered too: %v", err)
 	}
 }
+
+func TestAThreadIsAnsweredOnceTheAgentRepliesToItsNewestAsk(t *testing.T) {
+	t.Parallel()
+	s, _, page, ask := deliveredAsk(t)
+	note := mustComment(t, s, page.ID, NewComment{Body: "no ask"})
+	answered := func(id string) bool {
+		t.Helper()
+		for _, thread := range s.Threads(page.ID) {
+			if thread.ID == id {
+				return thread.Answered()
+			}
+		}
+		t.Fatalf("no thread %s", id)
+		return false
+	}
+	if answered(note.ID) || answered(ask.ID) {
+		t.Fatal("a plain comment and an ask nobody answered count as answered")
+	}
+
+	mustComment(t, s, page.ID, NewComment{Body: "Yes.", ParentID: ask.ID, Author: AuthorAgent})
+	mustComment(t, s, page.ID, NewComment{Body: "thanks", ParentID: ask.ID})
+	if !answered(ask.ID) {
+		t.Error("the agent replied, and a plain note after it changes nothing")
+	}
+
+	followUp := mustComment(t, s, page.ID, NewComment{Body: "and the p99?", ParentID: ask.ID, Ask: true})
+	if answered(ask.ID) {
+		t.Error("a follow-up ask waits for its own answer")
+	}
+	mustComment(t, s, page.ID, NewComment{Body: "Also fine.", ParentID: followUp.ID, Author: AuthorAgent})
+	if !answered(ask.ID) {
+		t.Error("the agent answered the follow-up")
+	}
+}
