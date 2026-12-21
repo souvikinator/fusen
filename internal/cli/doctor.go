@@ -219,12 +219,20 @@ func doctorSharing(ctx context.Context, a *app) []check {
 	ctx, cancel := context.WithTimeout(ctx, doctorTimeout)
 	defer cancel()
 	account, err := gist.New(gist.API, a.logins.Tokens(login.GitHub)).Account(ctx)
-	if err != nil {
-		out = append(out, check{true, "gist publishing: " + err.Error(), ""})
-	} else {
-		out = append(out, check{true, "gist publishing: ready, as @" + account, ""})
+	return append(out, gistCheck(account, err))
+}
+
+// gistCheck is fine when gists work or were never set up, since they are optional, and a problem when a login that
+// was set up stopped working.
+func gistCheck(account string, err error) check {
+	switch {
+	case errors.Is(err, login.ErrNotConnected) || errors.Is(err, login.ErrNoClient):
+		return check{true, "gist publishing: " + err.Error(), ""}
+	case err != nil:
+		return check{false, "gist publishing: " + err.Error(), ""}
+	default:
+		return check{true, "gist publishing: ready, as @" + account, ""}
 	}
-	return out
 }
 
 func doctorCloudflare(ctx context.Context, a *app) check {

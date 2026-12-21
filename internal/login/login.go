@@ -67,14 +67,21 @@ var GitHub = Service{
 // Callback is the redirect address a Cloudflare OAuth client must register.
 const Callback = "http://localhost:8976/oauth/callback"
 
-const loginTimeout = 10 * time.Minute
+const (
+	loginTimeout = 10 * time.Minute
+	askTimeout   = 30 * time.Second
+)
 
 var (
 	// ErrNoClient means this build has no OAuth client for the service and none was chosen.
 	ErrNoClient = errors.New("no OAuth client")
-	errState    = errors.New("the login came back for another request: try again")
-	errDenied   = errors.New("the login was refused")
-	errPortBusy = errors.New("the port the login comes back to is busy: close whatever uses it " +
+	// ErrExpired means the service no longer takes the saved login: it refused to renew it, or refused its token.
+	ErrExpired       = errors.New("login expired")
+	errTokenRefused  = errors.New("refuses the token")
+	errUnknownClient = errors.New("unknown OAuth client")
+	errState         = errors.New("the login came back for another request: try again")
+	errDenied        = errors.New("the login was refused")
+	errPortBusy      = errors.New("the port the login comes back to is busy: close whatever uses it " +
 		"(another login, perhaps) and try again")
 )
 
@@ -93,6 +100,38 @@ func (s Service) config(clientID string) *oauth2.Config {
 	endpoint.AuthStyle = oauth2.AuthStyleInParams // Public client: no secret for Basic auth.
 	return &oauth2.Config{ClientID: clientID, Endpoint: endpoint, Scopes: s.Scopes, RedirectURL: s.Redirect}
 }
+
+func (s Service) unknownClient(clientID string) error {
+	return fmt.Errorf("%w %s: copy the Client ID from your client's page on %s and run `fusen connect %s --client-id <id>`",
+		errUnknownClient, clientID, s.Label, s.Name)
+}
+
+// expired is the saved login the service no longer takes.
+func (s Service) expired() error {
+	return fmt.Errorf("%s %w; run `fusen connect %s` to log in again", s.Label, ErrExpired, s.Name)
+}
+
+// notRenewed explains a refresh that failed. An OAuth error answer from the token endpoint (RFC 6749, 5.2; GitHub
+// sends it with status 200) means the saved login is no good any more; anything else (no answer, 429, 5xx) may pass.
+func (s Service) notRenewed(err error) error {
+	var answer *oauth2.RetrieveError
+	if errors.As(err, &answer) && answer.ErrorCode != "" {
+		return &refusedRenewalError{service: s, answer: answer}
+	}
+	return fmt.Errorf("renew the %s login: %w", s.Label, err)
+}
+
+type refusedRenewalError struct {
+	service Service
+	answer  *oauth2.RetrieveError
+}
+
+func (e *refusedRenewalError) Error() string {
+	return fmt.Sprintf("%s %s: it wasn't renewed (%s); run `fusen connect %s` to log in again",
+		e.service.Label, ErrExpired, e.answer.ErrorCode, e.service.Name)
+}
+
+func (e *refusedRenewalError) Unwrap() []error { return []error{ErrExpired, e.answer} }
 
 // Prompt is how a login talks to the owner.
 type Prompt struct {
@@ -121,6 +160,10 @@ func (s Service) Login(ctx context.Context, clientID string, prompt Prompt) (*oa
 func (s Service) device(ctx context.Context, clientID string, prompt Prompt) (*oauth2.Token, error) {
 	cfg := s.config(clientID)
 	code, err := cfg.DeviceAuth(ctx)
+	var refused *oauth2.RetrieveError
+	if errors.As(err, &refused) && refused.Response.StatusCode == http.StatusNotFound {
+		return nil, s.unknownClient(clientID)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("ask for a code: %w", err)
 	}
@@ -171,6 +214,10 @@ func (s Service) browser(ctx context.Context, clientID string, prompt Prompt) (*
 	go func() { served <- server.Serve(listener) }()
 	defer func() { _ = server.Close() }()
 	address := cfg.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier))
+	err = s.askFirst(ctx, address, clientID)
+	if err != nil {
+		return nil, err
+	}
 	prompt.Printf("Opening your browser to log in to %s. If it doesn't open, go to:\n  %s\n", s.Label, address)
 	prompt.Open(address)
 	select {
@@ -187,6 +234,44 @@ func (s Service) browser(ctx context.Context, clientID string, prompt Prompt) (*
 			return nil, fmt.Errorf("trade the code for a token: %w", err)
 		}
 		return tok, nil
+	}
+}
+
+// askFirst asks the consent address what a browser would get, without following the answer or logging in. A request
+// the service won't take (a client it doesn't know, a callback or scope the client doesn't allow) is refused at once
+// with an OAuth error, which a browser would show on the service's own page and never bring back (RFC 6749, 4.1.2.1).
+func (s Service) askFirst(ctx context.Context, address, clientID string) error {
+	ctx, cancel := context.WithTimeout(ctx, askTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, http.NoBody)
+	if err != nil {
+		return fmt.Errorf("ask %s: %w", s.Label, err)
+	}
+	stay := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := stay.Do(req)
+	if err != nil {
+		return fmt.Errorf("reach %s: %w", s.Label, err)
+	}
+	err = resp.Body.Close()
+	if err != nil {
+		return fmt.Errorf("read %s's answer: %w", s.Label, err)
+	}
+	next, err := resp.Location()
+	if errors.Is(err, http.ErrNoLocation) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read %s's answer: %w", s.Label, err)
+	}
+	query := next.Query()
+	refused := query.Get("error")
+	switch refused {
+	case "":
+		return nil
+	case "invalid_client":
+		return s.unknownClient(clientID)
+	default:
+		return fmt.Errorf("%w: %s %s", errDenied, refused, query.Get("error_description"))
 	}
 }
 

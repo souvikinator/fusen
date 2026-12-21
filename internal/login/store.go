@@ -13,11 +13,8 @@ import (
 	"github.com/souvikinator/fusen/internal/safefile"
 )
 
-var (
-	// ErrNotConnected means fusen has no token from the current client for the service.
-	ErrNotConnected = errors.New("not connected")
-	errExpired      = errors.New("the login expired")
-)
+// ErrNotConnected means fusen has no token from the current client for the service.
+var ErrNotConnected = errors.New("not connected")
 
 type saved struct {
 	ClientID string        `json:"clientId"`
@@ -132,6 +129,9 @@ func (s *Store) Renew(service Service, clientID string, renew func(*oauth2.Token
 // Tokens gives a service's access token whenever a call needs one.
 type Tokens interface {
 	Token(ctx context.Context) (string, error)
+	// Refused is what to tell the owner when the service refuses the token: log in again, or, for a token from the
+	// environment, which no login replaces, change the variable.
+	Refused() error
 }
 
 // Logins picks each service's token: from the environment, else from the store.
@@ -156,19 +156,32 @@ func (l *Logins) ClientID(service Service) (string, error) {
 	return service.ClientID(settings.Clients[service.Name], l.builtin[service.Name])
 }
 
-func (l *Logins) fromEnv(service Service) string {
+// BuiltinClientID is the client this build comes with for the service.
+func (l *Logins) BuiltinClientID(service Service) (string, error) {
+	return service.ClientID("", l.builtin[service.Name])
+}
+
+// TokenVariable is the environment variable the service's token comes from, which no login replaces, or "".
+func (l *Logins) TokenVariable(service Service) string {
 	for _, name := range service.TokenEnv {
-		value := l.getenv(name)
-		if value != "" {
-			return value
+		if l.getenv(name) != "" {
+			return name
 		}
 	}
 	return ""
 }
 
+func (l *Logins) fromEnv(service Service) string {
+	name := l.TokenVariable(service)
+	if name == "" {
+		return ""
+	}
+	return l.getenv(name)
+}
+
 // Connected reports whether the service has a token to use, without refreshing it.
 func (l *Logins) Connected(service Service) (bool, error) {
-	if l.fromEnv(service) != "" {
+	if l.TokenVariable(service) != "" {
 		return true, nil
 	}
 	clientID, err := l.ClientID(service)
@@ -199,9 +212,12 @@ func (t *source) Token(ctx context.Context) (string, error) {
 		return "", err
 	}
 	fresh, ok, err := t.logins.Store.Renew(t.service, clientID, func(tok *oauth2.Token) (*oauth2.Token, error) {
+		if !tok.Valid() && tok.RefreshToken == "" {
+			return nil, t.service.expired()
+		}
 		fresh, refreshErr := t.service.config(clientID).TokenSource(ctx, tok).Token()
 		if refreshErr != nil {
-			return nil, fmt.Errorf("%w: %w: run `fusen connect %s` to log in again", errExpired, refreshErr, t.service.Name)
+			return nil, t.service.notRenewed(refreshErr)
 		}
 		return fresh, nil
 	})
@@ -212,4 +228,12 @@ func (t *source) Token(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("%w to %s: run `fusen connect %s`", ErrNotConnected, t.service.Label, t.service.Name)
 	}
 	return fresh.AccessToken, nil
+}
+
+func (t *source) Refused() error {
+	name := t.logins.TokenVariable(t.service)
+	if name != "" {
+		return fmt.Errorf("%s %w in %s: replace it, or unset it and run `fusen connect %s`", t.service.Label, errTokenRefused, name, t.service.Name)
+	}
+	return t.service.expired()
 }

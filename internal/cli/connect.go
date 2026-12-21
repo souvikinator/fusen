@@ -81,11 +81,8 @@ func connectCmd(ctx context.Context, a *app) *cobra.Command {
 		Short: "Log in to Cloudflare and deploy fusen's Worker to your account",
 		Args:  exactly(0),
 		RunE: func(*cobra.Command, []string) error {
-			_, err := a.signIn(ctx, login.Cloudflare, flags.clientID)
-			if err != nil {
-				return err
-			}
-			return newConnector(a, pingWorker).connect(ctx, flags)
+			c := newConnector(a, pingWorker)
+			return a.signIn(ctx, login.Cloudflare, flags.clientID, func(ctx context.Context) error { return c.connect(ctx, flags) })
 		},
 	}
 	set := cloudflareCmd.Flags()

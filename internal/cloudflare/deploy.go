@@ -505,8 +505,5 @@ func apiRefusal(status int, messages []apiMessage) error {
 	if len(text) > 0 {
 		refused.messages = string(text)
 	}
-	if status == http.StatusUnauthorized {
-		refused.messages += ": run `fusen connect cloudflare` to log in again"
-	}
 	return refused
 }

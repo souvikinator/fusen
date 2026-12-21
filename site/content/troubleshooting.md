@@ -59,6 +59,9 @@ A link that expired turns off by itself. Turn it on again to bring back the same
 Most often, an earlier login is still open and holds port 8976. Close it and run `fusen connect`
 again.
 
+If a login expired, run `fusen connect cloudflare` or `fusen connect gist`. It logs you in again.
+If the token comes from `CLOUDFLARE_API_TOKEN` or `GITHUB_TOKEN`, replace the token instead.
+
 If you use your own OAuth client, see the table in [Check it](../oauth-client/#check-it).
 
 ## Logs

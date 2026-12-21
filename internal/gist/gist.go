@@ -153,6 +153,9 @@ func (p *Publisher) call(ctx context.Context, method, path string, payload, out 
 		return fmt.Errorf("%w didn't answer: %w", ErrGitHub, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return &statusError{status: resp.StatusCode, refused: p.tokens.Refused()}
+	}
 	if resp.StatusCode >= http.StatusBadRequest {
 		return refusal(resp)
 	}
@@ -167,9 +170,6 @@ func (p *Publisher) call(ctx context.Context, method, path string, payload, out 
 }
 
 func refusal(resp *http.Response) error {
-	if resp.StatusCode == http.StatusUnauthorized {
-		return &statusError{status: resp.StatusCode, message: "your login expired; run `fusen connect gist` to log in again"}
-	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes))
 	if err != nil {
 		return &statusError{status: resp.StatusCode, message: resp.Status}
@@ -187,11 +187,23 @@ func refusal(resp *http.Response) error {
 type statusError struct {
 	status  int
 	message string
+	// refused is what to tell the owner when GitHub no longer takes the token.
+	refused error
 }
 
-func (e *statusError) Error() string { return ErrGitHub.Error() + ": " + e.message }
+func (e *statusError) Error() string {
+	if e.refused != nil {
+		return e.refused.Error()
+	}
+	return ErrGitHub.Error() + ": " + e.message
+}
 
-func (*statusError) Unwrap() error { return ErrGitHub }
+func (e *statusError) Unwrap() []error {
+	if e.refused != nil {
+		return []error{ErrGitHub, e.refused}
+	}
+	return []error{ErrGitHub}
+}
 
 // Link is the viewer address at viewerBase that shows the gist.
 func Link(viewerBase, gistID string) string {

@@ -1,11 +1,44 @@
 package cli
 
 import (
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/souvikinator/fusen/internal/login"
 	"github.com/souvikinator/fusen/internal/presence"
 )
+
+func TestDoctorIsFineWithGistsThatWereNeverSetUp(t *testing.T) {
+	t.Parallel()
+	for _, err := range []error{
+		fmt.Errorf("%w to GitHub: run `fusen connect gist`", login.ErrNotConnected),
+		fmt.Errorf("%w for GitHub in this build", login.ErrNoClient),
+	} {
+		got := gistCheck("", err)
+		if !got.ok || !strings.Contains(got.what, err.Error()) {
+			t.Errorf("%v: %+v", err, got)
+		}
+	}
+	got := gistCheck("octocat", nil)
+	if !got.ok || got.what != "gist publishing: ready, as @octocat" {
+		t.Errorf("working: %+v", got)
+	}
+}
+
+func TestDoctorFlagsAGistLoginThatStoppedWorking(t *testing.T) {
+	t.Parallel()
+	for _, err := range []error{
+		fmt.Errorf("%w: GitHub didn't renew it (bad_refresh_token); run `fusen connect gist` to log in again", login.ErrExpired),
+		errors.New("GitHub didn't answer"),
+	} {
+		got := gistCheck("", err)
+		if got.ok || !strings.Contains(got.what, err.Error()) {
+			t.Errorf("%v: %+v", err, got)
+		}
+	}
+}
 
 func page(title, session string, state presence.State, waiting int) doctorPage {
 	p := doctorPage{Title: title, Session: session, Waiting: waiting}
