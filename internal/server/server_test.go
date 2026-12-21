@@ -193,7 +193,7 @@ func TestServesTheShellAndThePageFromItsOwnOrigin(t *testing.T) {
 		t.Errorf("framed page: %d\n%s", status, page)
 	}
 	policy := header.Get("Content-Security-Policy")
-	if policy != "frame-ancestors http://127.0.0.1:4747 http://localhost:4747 http://fusen.localhost:4747" {
+	if policy != "frame-ancestors 'self' http://127.0.0.1:4747 http://localhost:4747 http://fusen.localhost:4747" {
 		t.Errorf("framed page policy: %q", policy)
 	}
 	status, _, _ = h.getContent("/c/not-a-key/")
@@ -263,6 +263,24 @@ func TestSiblingFilesStayInsideThePageFolder(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("a write to the content port: %d", resp.StatusCode)
+	}
+}
+
+func TestAPageCanFrameAFileFromItsFolder(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	id := h.open("site/index.html", `<iframe src="inner.html"></iframe>`)
+	h.write("site/inner.html", "<p>inner</p>")
+	base := strings.TrimSuffix(h.contentPath(id), "/")
+
+	status, header, body := h.getContent(base + "/inner.html")
+
+	if status != http.StatusOK || body != "<p>inner</p>" {
+		t.Errorf("inner.html, served as it is with no probe: %d %q", status, body)
+	}
+	policy := header.Get("Content-Security-Policy")
+	if !strings.HasPrefix(policy, "frame-ancestors 'self' ") {
+		t.Errorf("the page, on the content address, must be allowed to frame it: %q", policy)
 	}
 }
 

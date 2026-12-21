@@ -28,8 +28,10 @@ func (s *Server) ownerOrigins() []string {
 	}
 }
 
+// contentOnly serves read-only content to this machine. Only the framers and the content address itself may frame it:
+// the second lets a page show its own folder's files in an iframe, which it could open anyway.
 func contentOnly(framers []string, next http.Handler) http.Handler {
-	ancestors := "frame-ancestors " + strings.Join(framers, " ")
+	ancestors := "frame-ancestors 'self' " + strings.Join(framers, " ")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		switch {
