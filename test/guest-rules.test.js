@@ -7,6 +7,7 @@ import {
   cleanName,
   countGuest,
   forViewer,
+  GUEST_FIELDS,
   HttpError,
   mayAdd,
   mayJoin,
@@ -17,6 +18,7 @@ import {
 import anchorCases from './rules/guest-anchor.json' with { type: 'json' };
 import askCases from './rules/guest-asks.json' with { type: 'json' };
 import countCases from './rules/guest-count.json' with { type: 'json' };
+import guestFields from './rules/guest-fields.json' with { type: 'json' };
 import limitCases from './rules/guest-limit.json' with { type: 'json' };
 import nameCases from './rules/guest-name.json' with { type: 'json' };
 import replyCases from './rules/guest-replies.json' with { type: 'json' };
@@ -89,20 +91,53 @@ test('an anchor is cleaned like on the wifi link', () => {
   }
 });
 
+const byName = (a, b) => a.localeCompare(b);
+
 const shown = (thread) => ({ id: thread.id, mine: thread.mine, status: thread.status });
 
 test('a guest sees what they see on the wifi link', () => {
-  const agentOnly = new Set(['guestId', 'askId', 'sentAt', 'deliveredAt', 'unansweredAt']);
+  const allowed = new Set([...guestFields, 'replies']);
   for (const { name, viewer, threads, expect } of visibilityCases) {
     const seen = forViewer(threads, viewer, false);
     const got = seen.map((thread) => ({ ...shown(thread), replies: thread.replies.map((reply) => shown(reply)) }));
     assert.deepEqual(got, expect, name);
     const comments = seen.flatMap((thread) => [thread, ...thread.replies]);
     for (const comment of comments) {
-      const leaked = Object.keys(comment).filter((field) => agentOnly.has(field));
-      assert.deepEqual(leaked, [], `${name}: ${comment.id} leaks agent details`);
+      const leaked = Object.keys(comment).filter((field) => !allowed.has(field));
+      assert.deepEqual(leaked, [], `${name}: ${comment.id} gives a guest fields outside the allowlist`);
     }
   }
+});
+
+test('a guest gets exactly the shared fields', () => {
+  assert.deepEqual(
+    [...GUEST_FIELDS].toSorted(byName),
+    [...guestFields].filter((field) => field !== 'mine').toSorted(byName),
+  );
+  const at = '2026-12-03T10:00:00.000Z';
+  const everything = {
+    id: 'c_1',
+    pageId: 'p_1',
+    parentId: null,
+    author: 'guest',
+    body: 'x',
+    anchor: null,
+    status: 'resolved',
+    private: false,
+    ask: true,
+    askId: 'c_0',
+    guestName: 'Ana',
+    guestId: 'g1',
+    withdrawn: true,
+    createdAt: at,
+    sentAt: at,
+    deliveredAt: at,
+    unansweredAt: at,
+    resolvedAt: at,
+    replies: [{ id: 'c_2', author: 'user', createdAt: at }],
+  };
+  const [seen] = forViewer([everything], 'g1', false);
+  assert.deepEqual(Object.keys(seen).toSorted(byName), [...guestFields, 'replies'].toSorted(byName));
 });
 
 test('a guest may reply only to what they see, like on the wifi link', () => {

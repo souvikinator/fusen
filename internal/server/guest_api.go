@@ -180,10 +180,22 @@ func (s *Server) guestErrorPage(w http.ResponseWriter, err error) {
 	writeHTML(w, statusOf(err), web.Notice(s.site, heading, line))
 }
 
+// guestComment is the only shape of a comment a guest receives. It lists the allowed fields
+// instead of removing the owner-only ones, so a field added to store.Comment stays hidden until
+// it is added here. Keep it equal to GUEST_FIELDS in web/worker/rules.js (test/rules/guest-fields.json).
 type guestComment struct {
-	store.Comment
-
-	Mine bool `json:"mine"`
+	ID         string              `json:"id"`
+	PageID     string              `json:"pageId"`
+	ParentID   store.Optional      `json:"parentId"`
+	Author     store.Author        `json:"author"`
+	Body       string              `json:"body"`
+	Anchor     store.Anchor        `json:"anchor"`
+	Status     store.CommentStatus `json:"status"`
+	GuestName  string              `json:"guestName,omitempty"`
+	Withdrawn  bool                `json:"withdrawn,omitempty"`
+	CreatedAt  store.Time          `json:"createdAt"`
+	ResolvedAt *store.Time         `json:"resolvedAt,omitempty"`
+	Mine       bool                `json:"mine"`
 }
 
 type guestThread struct {
@@ -193,13 +205,24 @@ type guestThread struct {
 }
 
 func asGuest(comment store.Comment, viewer string) guestComment {
-	mine := viewer != "" && comment.GuestID == viewer
-	comment.GuestID, comment.AskID = "", ""
-	comment.SentAt, comment.DeliveredAt, comment.UnansweredAt = nil, nil, nil
-	if comment.Status != store.CommentResolved {
-		comment.Status = store.CommentPosted
+	status := store.CommentPosted
+	if comment.Status == store.CommentResolved {
+		status = store.CommentResolved
 	}
-	return guestComment{Comment: comment, Mine: mine}
+	return guestComment{
+		ID:         comment.ID,
+		PageID:     comment.PageID,
+		ParentID:   comment.ParentID,
+		Author:     comment.Author,
+		Body:       comment.Body,
+		Anchor:     comment.Anchor,
+		Status:     status,
+		GuestName:  comment.GuestName,
+		Withdrawn:  comment.Withdrawn,
+		CreatedAt:  comment.CreatedAt,
+		ResolvedAt: comment.ResolvedAt,
+		Mine:       viewer != "" && comment.GuestID == viewer,
+	}
 }
 
 func sharedThread(thread *store.Thread, withPrivate bool) (store.Thread, bool) {

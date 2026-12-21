@@ -204,5 +204,25 @@
         "replies": [{ "id": "c_2", "mine": false, "status": "posted" }]
       }
     ]
+  },
+  {
+    "name": "a field the guest rules do not list never reaches a guest",
+    "viewer": "g1",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "user",
+        "futureOwnerOnly": "x",
+        "replies": [{ "id": "c_2", "author": "guest", "guestId": "g1", "futureOwnerOnly": "x" }]
+      }
+    ],
+    "expect": [
+      {
+        "id": "c_1",
+        "mine": false,
+        "status": "posted",
+        "replies": [{ "id": "c_2", "mine": true, "status": "posted" }]
+      }
+    ]
   }
 ]

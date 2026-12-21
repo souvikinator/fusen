@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -185,6 +186,43 @@ func seen(comment store.Comment, viewer string) seenComment {
 	return seenComment{ID: view.ID, Mine: view.Mine, Status: string(view.Status)}
 }
 
+func loadFields(t *testing.T) []string {
+	t.Helper()
+	return loadCases[string](t, "guest-fields.json")
+}
+
+// guestKeys is the names of the fields a guest gets for comment, as sent.
+func guestKeys(t *testing.T, comment *store.Comment, viewer string) []string {
+	t.Helper()
+	data, err := json.Marshal(asGuest(*comment, viewer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent map[string]any
+	err = json.Unmarshal(data, &sent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return slices.Collect(maps.Keys(sent))
+}
+
+func TestAGuestGetsExactlyTheSharedFields(t *testing.T) {
+	t.Parallel()
+	at := store.Now()
+	everything := store.Comment{
+		ID: "c_1", PageID: "p_1", ParentID: "c_0", Author: store.AuthorGuest, Body: "x", Anchor: json.RawMessage(`{}`),
+		Status: store.CommentResolved, Private: true, AskID: "c_0", GuestName: "Ana", GuestID: "g1", Withdrawn: true,
+		HandoffID: "h_1", HandedAt: &at, CreatedAt: at, SentAt: &at, DeliveredAt: &at, UnansweredAt: &at, ResolvedAt: &at,
+	}
+	got := guestKeys(t, &everything, "g1")
+	want := loadFields(t)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("a guest gets fields %v, want %v", got, want)
+	}
+}
+
 func TestWhatAGuestSeesMatchesTheSharedCases(t *testing.T) {
 	t.Parallel()
 	type visibilityCase struct {
@@ -193,6 +231,7 @@ func TestWhatAGuestSeesMatchesTheSharedCases(t *testing.T) {
 		Threads []store.Thread `json:"threads"`
 		Expect  []seenThread   `json:"expect"`
 	}
+	fields := loadFields(t)
 	for _, c := range loadCases[visibilityCase](t, "guest-visibility.json") {
 		got := []seenThread{}
 		for i := range c.Threads {
@@ -206,9 +245,9 @@ func TestWhatAGuestSeesMatchesTheSharedCases(t *testing.T) {
 			}
 			got = append(got, view)
 			for _, comment := range append([]store.Comment{public.Comment}, public.Replies...) {
-				shown := asGuest(comment, c.Viewer)
-				if shown.GuestID != "" || shown.AskID != "" || shown.SentAt != nil || shown.DeliveredAt != nil || shown.UnansweredAt != nil {
-					t.Errorf("%s: %s leaks agent details: %+v", c.Name, comment.ID, shown)
+				leaked := slices.DeleteFunc(guestKeys(t, &comment, c.Viewer), func(key string) bool { return slices.Contains(fields, key) })
+				if len(leaked) > 0 {
+					t.Errorf("%s: %s gives a guest fields outside the allowlist: %v", c.Name, comment.ID, leaked)
 				}
 			}
 		}
