@@ -110,6 +110,9 @@ func replyCmd(ctx context.Context, a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "reply <comment-id> <text>",
 		Short: "Answer a thread (the user resolves threads on the page)",
+		Long: "Answer a thread (the user resolves threads on the page).\n\n" +
+			"Everything after the comment id is the answer, words that start with a dash included.",
+		DisableFlagsInUseLine: true,
 		Args: func(_ *cobra.Command, args []string) error {
 			if len(args) < 2 || !commentID.MatchString(args[0]) {
 				return errUsage
@@ -119,6 +122,9 @@ func replyCmd(ctx context.Context, a *app) *cobra.Command {
 		RunE: func(_ *cobra.Command, args []string) error { return runReply(ctx, a, session, args[0], args[1:]) },
 	}
 	cmd.Flags().StringVar(&session, "session", "", "agent session id")
+	// Agents get their session from the environment or their hooks. Hidden, so an agent reading the help
+	// doesn't add it after the answer, where it would become part of the answer.
+	cmd.Flags().Lookup("session").Hidden = true
 	cmd.Flags().SetInterspersed(false)
 	return a.configured(cmd)
 }

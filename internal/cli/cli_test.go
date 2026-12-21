@@ -598,6 +598,23 @@ func TestReplyTextMayLookLikeFlags(t *testing.T) {
 	}
 }
 
+func TestReplyHelpSaysTheAnswerIsEverythingAfterTheID(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	got := w.run("", "reply", "--help")
+	if got.code != 0 || !strings.Contains(got.out, "fusen reply <comment-id> <text>\n") ||
+		!strings.Contains(got.out, "Everything after the comment id is the answer") {
+		t.Errorf("reply --help: %+v", got)
+	}
+	if strings.Contains(got.out, "--session") || strings.Contains(got.out, "[flags]") {
+		t.Errorf("reply --help offers a flag an agent would add after the answer: %q", got.out)
+	}
+	got = w.run("", "reply", "c_abc")
+	if got.code != 1 || got.errOut != "fusen: wrong arguments\nusage: fusen reply <comment-id> <text>\n" {
+		t.Errorf("reply with no text: %+v", got)
+	}
+}
+
 func TestListGivesFusenLocalhostLinks(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
