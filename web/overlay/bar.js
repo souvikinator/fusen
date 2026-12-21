@@ -205,7 +205,11 @@ export function PeopleList({ people, you }) {
 function AgentStatus({ status }) {
   return html`
     <span class="status" data-tip=${status.tip} role="status" aria-label=${status.tip}>
-      ${status.isWorking ? html`<span class="spin" /><span class="state">Working</span>` : html`<span class="dot ${status.state}" />`}
+      ${
+        status.isWorking
+          ? html`<span class="spin" /><span class="state">Working</span>`
+          : html`<span class="dot ${status.state}" />${status.state === 'stopped' && html`<span class="state stopped">${status.tip}</span>`}`
+      }
     </span>
   `;
 }

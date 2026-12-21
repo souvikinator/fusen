@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { serverDown } from './e2e-down.mjs';
 import { agents } from './e2e-agents.mjs';
 import { threadCard } from './e2e-card.mjs';
 import { commentsAndAgent } from './e2e-comments.mjs';
@@ -169,6 +170,7 @@ await pinsOnHiddenText(world);
 await noAnswer({ check, tab, fusen, api, project, env, bin: BIN, port: PORT, chrome, shots, shellURL });
 await narrowAndPhone(world);
 await agents({ check, fusen, api, project, env, bin: BIN, port: PORT });
+await serverDown({ check, fusen, chrome, shots, shellURL });
 idle.child.kill();
 
 console.log('LOGS', JSON.stringify(logs.filter((l) => !l.includes('favicon')).slice(0, 30)));

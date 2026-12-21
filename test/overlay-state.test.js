@@ -442,6 +442,16 @@ test('agent status: what the dot says', () => {
   assert.equal(agentStatus({ ...claude, state: 'working' }, [NO_ANSWER]).tip, 'Agent is working (Claude Code)');
 });
 
+test('agent status: a page that lost fusen says so, whatever the agent was doing', () => {
+  const lost = { state: 'working', label: 'Claude Code' };
+  assert.deepEqual(agentStatus(lost, [ASKED], true), {
+    state: 'stopped',
+    isWorking: false,
+    tip: 'fusen isn’t running',
+  });
+  assert.equal(agentStatus({ state: 'listening' }, [], false).state, 'listening', 'and it goes back once fusen is');
+});
+
 test('the bar and the menu per viewer', () => {
   assert.deepEqual(barTools('owner', false), ['share', 'more']);
   assert.deepEqual(barTools('guest', false), ['more']);

@@ -131,7 +131,7 @@ export function Controls({ app, owner }) {
   const drag = useBarDrag(app.spot, app.keepSpot, app.onBox);
   const closePanel = useCallback(() => dispatch({ type: 'closePanel' }), [dispatch]);
   useDismissOnPressOutside(drag.dock, ui.panel !== null, closePanel);
-  const status = viewer === 'guest' ? undefined : agentStatus(data.agent, data.threads);
+  const status = viewer === 'guest' ? undefined : agentStatus(data.agent, data.threads, data.isServerDown);
   const bar = html`<${Toolbar} tools=${barTools(viewer, ui.isFolded)} controls=${toolControls({ app, owner, setMenuByKey })}
     status=${status} isFolded=${ui.isFolded} drag=${drag} onUnfold=${() => dispatch({ type: 'toggleToolbar' })} />`;
   const pops = [panelPop({ app, owner, isMenuByKey }), ...notices(app, owner)];

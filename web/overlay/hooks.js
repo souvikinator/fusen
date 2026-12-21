@@ -17,6 +17,7 @@ export function usePageData({ onNewVersion, onServerVersion, flash, name }) {
   const [data, setData] = useState(
     () => SHIPPED_VIEW ?? { page: null, threads: [], people: [], agent: { state: 'offline' } },
   );
+  const [isServerDown, setServerDown] = useState(false);
   const latest = useRef(0);
   const reload = useCallback(async () => {
     latest.current += 1;
@@ -44,18 +45,33 @@ export function usePageData({ onNewVersion, onServerVersion, flash, name }) {
     const onReload = () => void refresh();
     const onBusy = (reason) => flash(reason, ERROR_TOAST_MS);
     const onFailed = (error) => flash(`Couldn't load the latest comments: ${error.message}`, ERROR_TOAST_MS);
+    const onDown = () => setServerDown(true);
+    const onUp = async () => {
+      setServerDown(false);
+      try {
+        await reload();
+      } catch (error) {
+        if (isGone(error)) {
+          onReload();
+          return;
+        }
+        onFailed(error);
+      }
+    };
     return listen(
       withName(`${PAGE_API}/socket`, name),
       (event, reason) => hasHandledLive(event, reason, { reload, onReload, onBusy, onFailed }),
       {
         since: SHIPPED_VIEW?.stamp,
         onVersion: onServerVersion,
+        onDown: IS_ON_LINK ? undefined : onDown,
+        onUp: IS_ON_LINK ? undefined : onUp,
         dropWhenHidden: SHIPPED_VIEW !== null,
       },
     );
   }, [reload, flash, onNewVersion, onServerVersion, name]);
 
-  return { ...data, reload };
+  return { ...data, isServerDown, reload };
 }
 
 // Resolves to false when the change could not be loaded, so Live tells it again.

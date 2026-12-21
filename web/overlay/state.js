@@ -382,7 +382,11 @@ export const markedBy = (plan) => (plan.withdraw === null ? plan.remove : [plan.
 
 const AGENT_TEXT = { listening: 'Agent is listening', working: 'Agent is working', offline: 'Agent isn’t connected' };
 
-export function agentStatus(agent, threads) {
+// The agent state is the server's word, so while the page has lost the server it says so instead.
+export function agentStatus(agent, threads, isServerDown) {
+  if (isServerDown) {
+    return { state: 'stopped', isWorking: false, tip: 'fusen isn’t running' };
+  }
   const busy = workingOn(threads, agent.state).length;
   const isWorking = agent.state === 'working';
   const name = agent.label ? ` (${agent.label})` : '';

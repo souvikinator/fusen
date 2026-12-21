@@ -110,6 +110,8 @@ const BASE = `
   .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex: none; }
   .dot.listening, .dot.working { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 22%, transparent); }
   .dot.offline { box-shadow: inset 0 0 0 1.5px var(--faint); }
+  .dot.stopped { width: 9px; height: 9px; box-shadow: inset 0 0 0 1.5px var(--red-strong); }
+  .status .state.stopped { color: var(--red-strong); }
   .dot.working { animation: pulse 1.3s ease-in-out infinite; }
   @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 55%, transparent); } 50% { box-shadow: 0 0 0 4px transparent; } }
   .spin { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--red) 25%, transparent); border-top-color: var(--red); animation: rot .8s linear infinite; }
