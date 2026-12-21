@@ -14,8 +14,9 @@ fusen doctor
 
 ## The agent isn't connected
 
-**What you see:** the dot at the end of the toolbar is grey, or a thread stays on
-`Waits for the agent`.
+**What you see:** the dot at the end of the toolbar is an empty grey ring, or a thread stays on
+`Waits for the agent`. A red ring means fusen itself isn't running: ask your agent to open a page
+again, and see [Logs](#logs).
 
 **Why:** no agent is listening for your comments.
 
@@ -45,11 +46,11 @@ Run this first. It checks that your Worker is up, runs this fusen and still know
 fusen doctor
 ```
 
-| What Share says                       | Why                                                  | What to do                                                                                                                                                                  |
-| ------------------------------------- | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "Your Worker no longer has this page" | The Worker was deleted or deployed afresh            | Turn Cloudflare off and on in Share. The page goes up again, with a new link                                                                                                |
-| "Guests' comments can't reach you"    | The Worker's secret changed, so fusen can't read it  | Run `fusen connect cloudflare` again                                                                                                                                        |
-| "This link is on another Worker"      | You connected a different Worker since you shared it | Connect that Worker again to keep the link and its comments. Otherwise the next update you publish goes to this Worker, with a new link; the old one works until it expires |
+| What Share says                                                          | Why                                                  | What to do                                                                                                                                                                  |
+| ------------------------------------------------------------------------ | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Your Worker no longer has this page"                                    | The Worker was deleted or deployed afresh            | Turn Cloudflare off and on in Share. The page goes up again, with a new link                                                                                                |
+| "Guests' comments can't reach you"                                       | The Worker's secret changed, so fusen can't read it  | Run `fusen connect cloudflare` again                                                                                                                                        |
+| "This link is on another Worker, so updates and comments can't reach it" | You connected a different Worker since you shared it | Connect that Worker again to keep the link and its comments. Otherwise the next update you publish goes to this Worker, with a new link; the old one works until it expires |
 
 A link that expired turns off by itself. Turn it on again to bring back the same link.
 

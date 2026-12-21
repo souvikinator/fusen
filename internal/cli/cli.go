@@ -77,6 +77,7 @@ Environment variables:
   FUSEN_NO_UPDATE_CHECK=1  never look for a new release by itself
   CLOUDFLARE_API_TOKEN     a Cloudflare token to use instead of logging in (for CI)
   GITHUB_TOKEN, GH_TOKEN   a GitHub token to use instead of logging in (for CI)
+  NO_COLOR, ACCESSIBLE=1   plain text output, no spinner or picker
 `
 
 type exitError struct{ code int }

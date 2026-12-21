@@ -33,7 +33,7 @@ const VIEW_OPTIONS = [
 
 const EMPTY = {
   all: ['No pages yet', 'Pages your agents open with fusen show up here.'],
-  needs: ['Nothing needs you right now', 'New replies and open comments show up here.'],
+  needs: ['Nothing needs you right now', 'New replies and comments, and questions with no answer, show up here.'],
   shared: ['Nothing shared', 'Pages you share from the bar show up here.'],
 };
 

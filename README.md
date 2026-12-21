@@ -26,7 +26,7 @@ curl -fsSL https://raw.githubusercontent.com/souvikinator/fusen/main/install.sh 
 fusen install claude             # or codex, opencode, pi, omp, all
 ```
 
-Works with Claude Code, Codex, OpenCode and Pi, on macOS and Linux.
+Works with Claude Code, Codex, OpenCode, Pi and oh-my-pi, on macOS and Linux.
 
 ## How it works
 

@@ -128,10 +128,9 @@ var codex = Driver{
 }
 
 var opencode = Driver{
-	Name:             "opencode",
-	Label:            "OpenCode",
-	Delivery:         DeliverByPlugin,
-	SessionVariables: nil,
+	Name:     "opencode",
+	Label:    "OpenCode",
+	Delivery: DeliverByPlugin,
 	configDir: func(in *InstallContext) string {
 		return filepath.Join(in.dir("XDG_CONFIG_HOME", ".config"), "opencode")
 	},
@@ -173,11 +172,10 @@ func installPlugin(in *InstallContext, dir, kind, file string, template []byte, 
 }
 
 var pi = Driver{
-	Name:             "pi",
-	Label:            "Pi",
-	Delivery:         DeliverByPlugin,
-	SessionVariables: nil,
-	configDir:        func(in *InstallContext) string { return in.dir("PI_CODING_AGENT_DIR", ".pi", "agent") },
+	Name:      "pi",
+	Label:     "Pi",
+	Delivery:  DeliverByPlugin,
+	configDir: func(in *InstallContext) string { return in.dir("PI_CODING_AGENT_DIR", ".pi", "agent") },
 	install: func(in *InstallContext, dir string) (string, error) {
 		err := installPlugin(in, dir, "extensions", "fusen.ts", piExtension, "pi")
 		if err != nil {
@@ -188,11 +186,10 @@ var pi = Driver{
 }
 
 var omp = Driver{
-	Name:             "omp",
-	Label:            "oh-my-pi",
-	Delivery:         DeliverByPlugin,
-	SessionVariables: nil,
-	configDir:        func(in *InstallContext) string { return filepath.Join(in.Home, ".omp", "agent") },
+	Name:      "omp",
+	Label:     "oh-my-pi",
+	Delivery:  DeliverByPlugin,
+	configDir: func(in *InstallContext) string { return filepath.Join(in.Home, ".omp", "agent") },
 	install: func(in *InstallContext, dir string) (string, error) {
 		err := installPlugin(in, dir, "extensions", "fusen.ts", piExtension, "omp")
 		if err != nil {

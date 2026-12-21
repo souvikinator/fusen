@@ -60,7 +60,8 @@ see the page change, with the new parts marked.
 
 ## Good to know
 
-- The agent reads other people's comments too. They are marked as coming from a collaborator.
+- The agent sees other people's comments only when you ask it in their thread. They are marked as
+  coming from a collaborator.
 - A link works for 7 days, unless you change that in Share. You can turn it off there at any time.
 - If someone deletes a message that already has replies, the thread shows "Message deleted".
 - Everyone sees who has the page open. You show as **Owner**, and only once, even if you have

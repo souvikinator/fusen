@@ -13,7 +13,7 @@ Press <kbd>P</kbd>, or click the page name on the toolbar.
 ## Find a page
 
 - **Type** to search by title, file name or folder.
-- **Needs you** shows pages with new replies or open comments.
+- **Needs you** shows pages with something you haven't seen, or a question the agent gave `No answer` to.
 - **Shared** shows pages that have a working link.
 - **Projects** groups pages by folder. fusen remembers which view you chose.
 
