@@ -126,7 +126,7 @@ export function useBarDrag(spot, keep, setBox) {
     }
     event.preventDefault();
   };
-  return { dock, onPointerDown, onGripKey, reset: () => keep(null) };
+  return { dock, onPointerDown, onGripKey };
 }
 
 const shareTip = ({ isLive, unpublished }) => {
@@ -284,7 +284,7 @@ export function Toolbar({ tools, controls, status, isFolded, drag, onUnfold }) {
   return html`
     <div class="toolbar ${isBusy ? 'busy' : ''} ${isFolded ? 'folded' : ''}" onPointerDown=${drag.onPointerDown}>
       <button class="grip" data-tip="Drag to move" aria-label="Move the bar (arrow keys, Home to reset)"
-        onKeyDown=${drag.onGripKey} onDblClick=${drag.reset}><${Icon.grip} /></button>
+        onKeyDown=${drag.onGripKey}><${Icon.grip} /></button>
       ${
         !isFolded &&
         html`<${PageName} page=${controls.pages} buttonRef=${keep('pages')} /><span class="sep" />
