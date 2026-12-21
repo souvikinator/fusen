@@ -12,7 +12,7 @@ import { IS_GUEST, IS_ON_LINK, IS_PHONE } from './api.js';
 import { SelectionBubble } from './components.js';
 import { Controls, OwnerControls } from './controls.js';
 import { useFrame } from './frame.js';
-import { fanOut, keepClear, roomForBar } from './geometry.js';
+import { fanOut, keepClear, roomForBar, roomUnder } from './geometry.js';
 import { attachShell, mountPoint } from './host.js';
 import { useIsPhone, usePageActions, usePageData, useShortcuts, useTheme, useVisibleLayer } from './hooks.js';
 import { initialUi, numberThreads, uiReducer } from './state.js';
@@ -215,6 +215,8 @@ function App() {
   useStartHint({ isLoaded, hasThreads: threads.length > 0 }, toaster.flash);
   useEffect(() => frame.post('mode', { mode: ui.mode }), [ui.mode, frame.post]);
   useEffect(() => frame.post('open', { id: ui.openId }), [ui.openId, frame.post]);
+  const pageRoom = roomUnder(box);
+  useEffect(() => frame.post('room', { height: pageRoom }), [pageRoom, frame.post]);
   const pins = usePins(numbered, ui, frame);
   const reveal = useReveal(frame, clear);
   useGotoFlash({ ui, dispatch, pins, reveal, post: frame.post });

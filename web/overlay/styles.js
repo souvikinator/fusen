@@ -21,6 +21,7 @@ export const PAGE = `
   @keyframes fusen-flash { from { box-shadow: 0 0 0 8px ${GREEN(40)}; } to { box-shadow: 0 0 0 0 transparent; } }
   @keyframes fusen-updated { 0%, 30% { box-shadow: inset 0 0 0 100vmax ${GREEN(18)}; } 100% { box-shadow: inset 0 0 0 100vmax transparent; } }
   @media (prefers-reduced-motion: reduce) { [data-fusen-flash], [data-fusen-updated] { animation: none; } }
+  html::after { content: ""; display: block; height: var(--fusen-room, 0px); }
 `;
 
 const BASE = `

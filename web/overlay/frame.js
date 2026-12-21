@@ -12,7 +12,7 @@ const target = FRAME_ORIGIN === 'null' ? '*' : FRAME_ORIGIN;
 const PROBE_PATIENCE_MS = 1500;
 const REMEMBER_PATIENCE_MS = 400;
 
-const STATE_MESSAGES = new Set(['threads', 'open', 'mode', 'theme', 'compare']);
+const STATE_MESSAGES = new Set(['threads', 'open', 'mode', 'theme', 'compare', 'room']);
 
 const NO_CHANGES = { count: 0, position: -1, isUpdate: false, unpublished: null };
 

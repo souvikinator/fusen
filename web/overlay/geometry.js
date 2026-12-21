@@ -2,6 +2,10 @@ const BAR_MARGIN = 12;
 const BAR_BOTTOM = 16;
 const POP_GAP = 8;
 
+// roomUnder is the empty room the page gets after its end, so its last line can scroll above the bar. It follows the
+// bar's size, not where it sits, so moving the bar never changes the page's length.
+export const roomUnder = (box) => (box ? Math.ceil(box.height) + BAR_BOTTOM + POP_GAP : 0);
+
 export const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low, high));
 
 export function barBox(spot, bar, view) {

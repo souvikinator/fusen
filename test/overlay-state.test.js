@@ -15,6 +15,7 @@ import {
   resizedCard,
   roomAt,
   roomForBar,
+  roomUnder,
   spotOf,
   unionOf,
 } from '../web/overlay/geometry.js';
@@ -686,4 +687,12 @@ test('pins on one spot fan out to the right, and pins apart stay where they are'
     [spot, { x: 100 + step, y: 200 }, { x: 130 + step, y: 200 }],
     'a pin that lands on a moved pin moves on',
   );
+});
+
+test('the page gets room for the bar under its end, the same wherever the bar sits', () => {
+  assert.equal(roomUnder(null), 0, 'no room before the bar is laid out');
+  const atBottom = { x: 400, y: 840, width: 360, height: 43.5 };
+  const atTop = { ...atBottom, y: 12 };
+  assert.equal(roomUnder(atBottom), 44 + 16 + 8);
+  assert.equal(roomUnder(atTop), roomUnder(atBottom), 'moving the bar never changes the length of the page');
 });

@@ -12,6 +12,8 @@ const SHELLS = new Set((script.dataset.fusenShell ?? '').split(' ').filter(Boole
 const SCROLL_KEY = `fusen:scroll:${PAGE_ID}`;
 const FLASH_MS = 1200;
 const UPDATE_GLOW_MS = 4500;
+// The most room the shell may ask for under the page: more than any bar needs.
+const MAX_ROOM = 400;
 
 const storage = (() => {
   try {
@@ -250,6 +252,11 @@ const handlers = {
   },
   theme({ isDark }) {
     applyTheme(isDark === true);
+  },
+  room({ height }) {
+    if (Number.isFinite(height) && height >= 0 && height <= MAX_ROOM) {
+      document.documentElement.style.setProperty('--fusen-room', `${height}px`);
+    }
   },
   clearSelection() {
     for (const { doc } of allViews()) {
