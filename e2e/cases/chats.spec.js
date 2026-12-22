@@ -61,6 +61,8 @@ test('a headless run that opens a page answers and exits', async ({ world }) => 
 });
 
 test('a headless run of a chat with a page answers and exits', async ({ world }) => {
+  const { turnsSurviveClose, openChatRefusal } = world.agent;
+  test.skip(turnsSurviveClose && Boolean(openChatRefusal), 'it keeps a quit chat open, and refuses to run an open one');
   const chat = await world.startChat();
   const review = await world.openPage(chat);
   await chat.quit();

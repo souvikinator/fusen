@@ -30,14 +30,22 @@ test('a stopped ask says No answer, and Ask again gets one', async ({ world }) =
   await expect.poll(() => review.answers(ask)).toEqual(['finally']);
 });
 
-test('a killed agent leaves the page not connected', async ({ world }) => {
+const killed = {
+  annotation: {
+    type: 'bug',
+    description:
+      'When Codex’s background service is killed, the ask it was working on never says No answer: fusen takes it for a turn that goes on.',
+  },
+};
+
+test('a killed agent leaves the page not connected', killed, async ({ world }) => {
   const chat = await world.startChat();
   const review = await world.openPage(chat);
   const ask = `Never answered. [[run ${world.hold().command}]]`;
   await review.leave(ask);
   await chat.working();
 
-  process.kill(chat.pid(), 'SIGKILL');
+  process.kill(world.agent.turnsProcess?.(world.sandbox) ?? chat.pid(), 'SIGKILL');
 
   await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
   await review.showThread(1);
@@ -49,7 +57,7 @@ test('an agent opened again on the same chat answers asks again', async ({ world
   const review = await world.openPage(first);
   const ask = 'Back? [[say back]]';
   first.close();
-  await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
+  await expect(review.status).toHaveAccessibleName(world.statusOnceClosed);
 
   const again = await world.startChat(review.session);
 

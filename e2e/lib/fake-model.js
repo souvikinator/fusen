@@ -30,14 +30,25 @@ function plan(text) {
   return { commands: [...directives(text, 'run'), ...replies], said };
 }
 
+// Codex gives what a hook adds to a prompt as a message of its own, with the system's role.
+const isInstruction = (message) => ['user', 'system'].includes(message.role) && textOf(message).includes('[[');
+
+// The newest instruction starts at `at`. A prompt and what a hook added to it are one: they differ in role, unlike two
+// prompts of which the first got no answer.
+function instruction(messages, at) {
+  const both = messages.slice(Math.max(at - 1, 0), at + 1);
+  const isOne = both.every((message) => isInstruction(message)) && new Set(both.map(({ role }) => role)).size === 2;
+  return (isOne ? both : [messages[at]]).map((message) => textOf(message)).join('\n');
+}
+
 function answer(messages) {
-  const at = messages.findLastIndex((message) => message.role === 'user' && textOf(message).includes('[['));
+  const at = messages.findLastIndex((message) => isInstruction(message));
   const since = messages.slice(at + 1);
   const isOver = at === -1 || since.some((message) => message.role === 'assistant' && !message.tool_calls?.length);
   if (isOver) {
     return { content: 'ok' };
   }
-  const { commands, said } = plan(textOf(messages[at]));
+  const { commands, said } = plan(instruction(messages, at));
   // Counted by the calls made since the instruction: the result of a command stopped earlier can arrive after it.
   const command = commands[since.flatMap((message) => message.tool_calls ?? []).length];
   return command === undefined ? { content: said } : { command };

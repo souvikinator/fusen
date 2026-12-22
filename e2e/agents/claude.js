@@ -1,10 +1,7 @@
 // Claude Code in a terminal.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-
-const run = promisify(execFile);
+import { runHeadless } from './shared.js';
 
 export const claude = {
   label: 'Claude Code',
@@ -43,11 +40,6 @@ export const claude = {
   compactCommand: '/compact',
   hasCompacted: (screen) => screen.includes('Compacted'),
 
-  async headless(prompt, { session, env, cwd }) {
-    const args = ['-p', prompt, ...(session ? ['--resume', session] : [])];
-    const running = run('claude', args, { env, cwd, timeout: 40_000 });
-    running.child.stdin.end();
-    const { stdout } = await running;
-    return stdout;
-  },
+  headless: (prompt, { session, env, cwd }) =>
+    runHeadless('claude', ['-p', prompt, ...(session ? ['--resume', session] : [])], { env, cwd }),
 };

@@ -79,6 +79,11 @@ export async function createSandbox() {
     await expect(() => fetch(`http://127.0.0.1:${port}/`)).toPass();
   };
   const hooksRunning = () => spawnSync('pgrep', ['-f', `${program} hook`], { encoding: 'utf8' }).stdout.trim();
+  // For what an agent leaves outside the sandbox. It runs once the agent's processes are gone.
+  const leftovers = [];
+  const onRemove = (clean) => {
+    leftovers.push(clean);
+  };
   const remove = async () => {
     try {
       await fusen(['stop']);
@@ -88,8 +93,11 @@ export async function createSandbox() {
       if (left.length > 0) {
         spawnSync('kill', ['-9', ...left]);
       }
+      for (const clean of leftovers) {
+        clean();
+      }
       fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
     }
   };
-  return { root, project, env, folder, fusen, start, api, serve, hooksRunning, remove };
+  return { root, project, env, folder, fusen, start, api, serve, hooksRunning, onRemove, remove };
 }

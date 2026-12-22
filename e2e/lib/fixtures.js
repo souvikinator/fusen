@@ -81,6 +81,7 @@ function createWorld({ sandbox, agent, env, model, page, terminals }) {
   return {
     sandbox,
     agent,
+    statusOnceClosed: agent.turnsSurviveClose ? /^Agent is listening/ : /^Agent isn’t connected/,
     startChat,
     openPage,
     reviewOf,

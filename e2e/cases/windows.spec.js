@@ -52,11 +52,29 @@ test('closing the window during an answer leaves No answer and a page not connec
   await expect(review.card).toContainText('No answer');
 });
 
-test('after quitting an idle chat, the page says it is not connected', async ({ world }) => {
+test('an answer goes on after the window closes, and so does the next ask', async ({ world }) => {
+  test.skip(!world.agent.turnsSurviveClose, 'its turns end with the window');
+  const chat = await world.startChat();
+  const review = await world.openPage(chat);
+  const hold = world.hold();
+  const ask = `Closing. [[run ${hold.command}]] [[say still done]]`;
+  const next = 'Anyone left? [[say the service]]';
+  await review.leave(ask);
+  await chat.working();
+
+  chat.close();
+  hold.release();
+
+  await expect.poll(() => review.answers(ask)).toEqual(['still done']);
+  await review.leave(next, { on: '#second' });
+  await expect.poll(() => review.answers(next)).toEqual(['the service']);
+});
+
+test('after quitting an idle chat, the page says whether the agent still listens', async ({ world }) => {
   const chat = await world.startChat();
   const review = await world.openPage(chat);
 
   await chat.quit();
 
-  await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
+  await expect(review.status).toHaveAccessibleName(world.statusOnceClosed);
 });

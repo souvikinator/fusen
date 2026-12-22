@@ -1,7 +1,7 @@
 // oh-my-pi in a terminal.
 import fs from 'node:fs';
 import path from 'node:path';
-import { OFFLINE, runHeadless } from './plugin-agents.js';
+import { OFFLINE, runHeadless } from './shared.js';
 
 const WORKING = /^\s*⎋ /m;
 

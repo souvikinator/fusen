@@ -1,7 +1,7 @@
 // OpenCode in a terminal.
 import fs from 'node:fs';
 import path from 'node:path';
-import { OFFLINE, runHeadless } from './plugin-agents.js';
+import { OFFLINE, runHeadless } from './shared.js';
 
 // `esc interrupt`, and after the first press `esc again to interrupt`.
 const WORKING = /esc (?:again to )?interrupt/;

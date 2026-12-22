@@ -58,5 +58,6 @@ it, in the comment's thread or in the chat. So a test writes the agent's part in
 | `headless`            | Runs one prompt without a window, optionally in an earlier chat, and gives what it said          |
 | `compactCommand`      | What you type to compact the chat                                                                |
 | `hasCompacted`        | Whether this screen shows that the chat was compacted                                            |
+| `turnsProcess`        | Only if another process than the agent's window runs the turns: its pid                          |
 | `openChatRefusal`     | What `headless` fails with on a chat that a window has open, only for an agent that refuses that |
-| `turnsSurviveClose`   | Set if a turn goes on and answers after its window is closed                                     |
+| `turnsSurviveClose`   | Set if turns go on after the window is closed, so the page stays connected and asks are answered |
