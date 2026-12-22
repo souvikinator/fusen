@@ -1,6 +1,12 @@
 // Every agent and mode the cases run on, by the name of its Playwright project. README.md says what each field is for.
 import { claude } from './claude.js';
+import { omp } from './omp.js';
+import { opencode } from './opencode.js';
+import { pi } from './pi.js';
 
 export const AGENTS = {
   'claude-terminal': claude,
+  'opencode-terminal': opencode,
+  'pi-terminal': pi,
+  'omp-terminal': omp,
 };

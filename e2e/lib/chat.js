@@ -18,12 +18,17 @@ export function chatIn(terminal, agent) {
     await shows(text.slice(-12));
     terminal.press('Enter');
   };
-  // The number makes each message end like no other, so an earlier one on the screen is never taken for it.
-  const type = (text) => enter(`${text} #${++typed}`);
+  // The number makes each message end like no other, so an earlier one on the screen is never taken for it. No `#`,
+  // which oh-my-pi completes as a reference.
+  const type = (text) => enter(`${text} (${++typed})`);
   const command = (name) => enter(name);
 
   const stop = async () => {
     terminal.press(agent.stopKey);
+    if (agent.asksToStopAgain) {
+      await onScreen(agent.asksToStopAgain, 'the agent asks for the stop key again');
+      terminal.press(agent.stopKey);
+    }
     await onScreen((screen) => !agent.isWorking(screen), 'the agent stopped');
   };
   // What the agent said, not the `[[say ...]]` you typed: there the text runs into the brackets.

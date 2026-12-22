@@ -37,6 +37,7 @@ export const claude = {
   isReady: (screen) => screen.includes('? for shortcuts'),
   isWorking: (screen) => screen.includes('esc to interrupt'),
   stopKey: 'Escape',
+  listensWhenReopened: true,
   quitCommand: '/exit',
   newChatCommand: '/clear',
   compactCommand: '/compact',

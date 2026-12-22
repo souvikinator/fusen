@@ -69,8 +69,9 @@ function createWorld({ sandbox, agent, env, model, page, terminals }) {
   const hold = () => {
     const gate = inProject(`gate${gates++}`);
     return {
-      // It also ends with the sandbox: the shell of a killed agent lives on.
-      command: `while [ -d ${sandbox.project} ] && [ ! -f ${gate} ]; do sleep 0.2; done`,
+      // It also ends with the sandbox: the shell of a killed agent lives on. No `!`, which OpenCode can take for its
+      // shell mode when it is typed.
+      command: `while [ -d ${sandbox.project} ]; do test -f ${gate} && break; sleep 0.2; done`,
       release: () => fs.writeFileSync(gate, ''),
     };
   };

@@ -21,10 +21,11 @@ test(
     annotation: {
       type: 'bug',
       description:
-        'After /clear the ask reaches the agent, but fusen refuses its reply, so no answer arrives. The released build answers.',
+        'After /clear or /new in the same window the ask reaches the agent, but fusen refuses its reply, so no answer arrives. The released build answers.',
     },
   },
   async ({ world }) => {
+    test.skip(world.agent.newChatClosesTheOld, 'a new chat closes the old one, so its page isn’t connected');
     const chat = await world.startChat();
     const review = await world.openPage(chat);
     const ask = 'Old page? [[say still yes]]';
@@ -36,13 +37,24 @@ test(
   },
 );
 
+test('when a new chat closes the old one, the old page says it is not connected', async ({ world }) => {
+  test.skip(!world.agent.newChatClosesTheOld, 'the old chat stays connected');
+  const chat = await world.startChat();
+  const review = await world.openPage(chat);
+
+  await chat.startNew();
+
+  await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
+});
+
 test('a headless run that opens a page answers and exits', async ({ world }) => {
   world.writePage('headless');
 
   const said = await world.headless('[[run fusen open headless.html > headless.opened]] [[say headless-done]]');
 
   expect(said).toContain('headless-done');
-  expect(world.sandbox.hooksRunning()).toBe('');
+  // A listener ends once it sees that its agent is gone, which can be a moment after it.
+  await expect.poll(() => world.sandbox.hooksRunning()).toBe('');
   const review = world.reviewOf(world.read('headless.opened'));
   await review.open();
   await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
@@ -56,7 +68,7 @@ test('a headless run of a chat with a page answers and exits', async ({ world })
   const said = await world.headless('[[say resumed-done]]', review.session);
 
   expect(said).toContain('resumed-done');
-  expect(world.sandbox.hooksRunning()).toBe('');
+  await expect.poll(() => world.sandbox.hooksRunning()).toBe('');
   await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
 });
 

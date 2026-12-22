@@ -44,15 +44,20 @@ test('a killed agent leaves the page not connected', async ({ world }) => {
   await expect(review.card).toContainText('No answer');
 });
 
-test('an agent restarted on the same chat listens before anything is typed', async ({ world }) => {
+test('an agent opened again on the same chat answers asks again', async ({ world }) => {
   const first = await world.startChat();
   const review = await world.openPage(first);
   const ask = 'Back? [[say back]]';
   first.close();
   await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
 
-  await world.startChat(review.session);
+  const again = await world.startChat(review.session);
 
+  // Most agents tell fusen nothing until you send a message: site/content/agents.md says so.
+  if (!world.agent.listensWhenReopened) {
+    await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
+    await again.type('[[say hello again]]');
+  }
   await expect(review.status).toHaveAccessibleName(/^Agent is listening/);
   await review.leave(ask);
   await expect.poll(() => review.answers(ask)).toEqual(['back']);
