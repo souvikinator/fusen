@@ -23,6 +23,9 @@ again, and see [Logs](#logs).
 **Fix:** run `fusen install <agent>` and restart the agent. If the agent is in the middle of a
 task, wait for it to finish. Your questions are saved and reach the agent later.
 
+In a desktop app, send the session any message: fusen listens again. In the Codex app, also check
+that fusen's hooks are trusted under **Settings > Hooks**.
+
 ## The page doesn't reload
 
 The agent may have written its changes to a different file. Ask it to run `fusen open` on that
