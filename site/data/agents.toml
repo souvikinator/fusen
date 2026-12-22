@@ -27,3 +27,9 @@ name = 'omp'
 runs_on = 'Any provider you have set up'
 install = 'omp'
 min_version = '18.19'
+
+[[agents]]
+name = 'Hermes'
+runs_on = 'Any provider you have set up'
+install = 'hermes'
+min_version = '0.21.6'

@@ -230,6 +230,11 @@ func TestSessionFromEnvironment(t *testing.T) {
 	if session != "019a" || agent != "codex" {
 		t.Fatalf("codex: got %q %q", session, agent)
 	}
+	hermes := map[string]string{"HERMES_SESSION_ID": "20261222_1", "HERMES_SESSION_KEY": "agent:main:desk"}
+	session, agent = FromEnvironment(func(name string) string { return hermes[name] })
+	if session != "20261222_1" || agent != "hermes" {
+		t.Fatalf("hermes: got %q %q", session, agent)
+	}
 }
 
 func TestPiSessionVariableNamesTheSessionButNoAgent(t *testing.T) {

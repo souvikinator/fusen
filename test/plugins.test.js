@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -32,13 +33,15 @@ function installPlugins() {
     HOME: agentHome,
     XDG_CONFIG_HOME: path.join(tmp, 'config'),
     PI_CODING_AGENT_DIR: path.join(tmp, 'pi'),
+    HERMES_HOME: path.join(tmp, 'hermes'),
   };
-  for (const agent of ['opencode', 'pi', 'omp']) {
+  for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
     execFileSync(BIN, ['install', agent], { env, stdio: 'ignore' });
   }
   installed.opencode = path.join(tmp, 'config', 'opencode', 'plugins', 'fusen.js');
   installed.pi = path.join(tmp, 'pi', 'extensions', 'fusen.ts');
   installed.omp = path.join(agentHome, '.omp', 'agent', 'extensions', 'fusen.ts');
+  installed.hermes = path.join(tmp, 'hermes', 'plugins', 'fusen', '__init__.py');
 }
 
 const WAIT_MS = 5000;
@@ -145,10 +148,50 @@ const SOURCES = {
   opencode: path.join(ROOT, 'internal', 'agents', 'opencode', 'plugin.js'),
   pi: path.join(ROOT, 'internal', 'agents', 'pi', 'extension.ts'),
   omp: path.join(ROOT, 'internal', 'agents', 'pi', 'extension.ts'),
+  hermes: path.join(ROOT, 'internal', 'agents', 'hermes', 'plugin.py'),
 };
+
+// Hermes' plugin is Python, so its host is a process: hermes-host.py loads the plugin and says what it does.
+async function hermesHost(file, key = 'chat-key') {
+  const child = spawn('python3', [path.join(ROOT, 'test', 'hermes-host.py'), file, key], {
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  const said = createInterface({ input: child.stdout });
+  const fake = { delivered: [], keys: [], notices: [], currentIds: [] };
+  const { promise: ready, resolve } = Promise.withResolvers();
+  said.on('line', (line) => {
+    const { delivered, key: usedKey, notice, current } = JSON.parse(line);
+    if (delivered !== undefined) {
+      fake.delivered.push(delivered);
+      fake.keys.push(usedKey);
+    } else if (notice !== undefined) {
+      fake.notices.push(notice);
+    } else if (current === undefined) {
+      resolve();
+    } else {
+      fake.currentIds.push(current);
+    }
+  });
+  await ready;
+  const tell = (call) => {
+    child.stdin.write(`${JSON.stringify(call)}\n`);
+  };
+  return Object.assign(fake, {
+    failDelivery: (failing) => tell({ failing }),
+    startTurn: (session) => tell({ hook: 'pre_llm_call', session }),
+    endTurn: (session) => tell({ hook: 'on_session_end', session }),
+    remove: (session) => {
+      tell({ hook: 'on_session_finalize', session });
+      child.stdin.end();
+    },
+  });
+}
 
 // A fake agent host around an installed plugin: the same calls whichever agent it is.
 async function host(agent, file) {
+  if (agent === 'hermes') {
+    return hermesHost(file);
+  }
   const delivered = [];
   const notices = [];
   let isFailing = false;
@@ -265,7 +308,7 @@ after(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-for (const agent of ['opencode', 'pi', 'omp']) {
+for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
   test(`the ${agent} plugin signals a turn, listens through it and hands comments over after it ends`, async () => {
     const fake = await host(agent, installedFiles()[agent]);
     const session = `${agent}-turn`;
@@ -385,6 +428,36 @@ test('the OpenCode plugin gives shell commands the session id, and leaves plain 
   assert.deepEqual(plainTerminal.env, { PATH: '/bin' });
 });
 
+test('the Hermes plugin starts a turn in the chat the comments are for', async () => {
+  const { file, lines, pids } = stubbed('hermes');
+  const fake = await hermesHost(file, 'agent:main:desk');
+  fake.startTurn('s1');
+  assert.ok(await waitUntil(() => pids('listen').length === 1));
+  fake.endTurn('s1');
+  process.kill(pids('listen')[0], 'SIGUSR1');
+  process.kill(pids('listen')[0], 'SIGUSR2');
+  assert.ok(await waitUntil(() => lines().includes('answered ok')));
+  assert.deepEqual(fake.keys, ['agent:main:desk']);
+  assert.deepEqual(fake.currentIds, [], 'Hermes keeps the session id of a chat with a key right');
+  fake.remove('s1');
+});
+
+test("the Hermes plugin gives a terminal chat's commands its own session id at every turn", async () => {
+  const { file, lines, pids } = stubbed('hermes');
+  const fake = await hermesHost(file, '');
+  fake.startTurn('s1');
+  assert.ok(await waitUntil(() => pids('listen').length === 1));
+  fake.endTurn('s1');
+  process.kill(pids('listen')[0], 'SIGUSR1');
+  process.kill(pids('listen')[0], 'SIGUSR2');
+  assert.ok(await waitUntil(() => lines().includes('answered ok')));
+  assert.deepEqual(fake.keys, [null], 'the message goes to the one chat of that process');
+  fake.startTurn('s1');
+  assert.ok(await waitUntil(() => fake.currentIds.length === 2));
+  assert.deepEqual(fake.currentIds, ['s1', 's1']);
+  fake.remove('s1');
+});
+
 test('the Pi extension tells the user when fusen refuses it', async () => {
   const fake = await host('pi', installed.pi);
   const keyFile = path.join(home, 'key');
@@ -454,7 +527,7 @@ const isAlive = (pid) => {
   }
 };
 
-for (const agent of ['opencode', 'pi', 'omp']) {
+for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
   test(`the ${agent} plugin runs turn-ended only after its listener said it is listening`, async () => {
     const { file, lines, pids } = stubbed(agent);
     const fake = await host(agent, file);

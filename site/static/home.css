@@ -372,7 +372,7 @@
 
 .agents {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   margin: 56px -44px 0;
   padding: 0;
   border-top: 1px solid var(--line);
@@ -382,11 +382,15 @@
 .agents > li {
   display: flex;
   flex-direction: column;
-  padding: 32px 28px 72px 44px;
+  padding: 32px 28px 40px 44px;
 }
 
-.agents > li + li {
+.agents > li:not(:nth-child(3n + 1)) {
   border-left: 1px solid var(--line);
+}
+
+.agents > li:nth-child(n + 4) {
+  border-top: 1px solid var(--line);
 }
 
 .agent-logo {
@@ -403,6 +407,12 @@
 .agent-logo svg {
   width: 28px;
   height: 28px;
+}
+
+/* A portrait, so it needs more of the tile than the line marks do. */
+.agent-logo img {
+  width: 44px;
+  height: 44px;
 }
 
 .agent-head {
@@ -748,7 +758,7 @@
     padding: 18px 0;
   }
 
-  .agents > li + li {
+  .agents > li:not(:first-child) {
     border-top: 1px solid var(--line);
     border-left: 0;
   }
@@ -764,6 +774,11 @@
   .agent-logo svg {
     width: 24px;
     height: 24px;
+  }
+
+  .agent-logo img {
+    width: 38px;
+    height: 38px;
   }
 
   .agent-head {

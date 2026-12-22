@@ -301,7 +301,7 @@ func installCmd(a *app) *cobra.Command {
 	var dryRun bool
 	cmd := a.configured(&cobra.Command{
 		Use:   "install <agent|all>",
-		Short: "Wire up claude | codex | opencode | pi | omp",
+		Short: "Wire up claude | codex | opencode | pi | omp | hermes",
 		Args:  exactly(1),
 		RunE:  func(_ *cobra.Command, args []string) error { return runInstall(a, args[0], dryRun) },
 	})

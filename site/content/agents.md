@@ -3,7 +3,7 @@ title: Agents
 group: Agents
 weight: 10
 lead: "The agents fusen works with, and how your comments reach them."
-description: "fusen works with Claude Code, Codex, OpenCode, Pi and oh-my-pi. How your comments reach the agent session, and which session gets them."
+description: "fusen works with Claude Code, Codex, OpenCode, Pi, oh-my-pi and Hermes. How your comments reach the agent session, and which session gets them."
 ---
 
 | Agent                          | Version                                 | What `fusen install` adds           | How your comments arrive                       |
@@ -13,6 +13,7 @@ description: "fusen works with Claude Code, Codex, OpenCode, Pi and oh-my-pi. Ho
 | [OpenCode](../opencode/)       | {{< min-version "opencode" >}} or newer | A plugin, a note in `AGENTS.md`     | A new prompt, when the session is idle         |
 | [Pi](../pi/)                   | {{< min-version "pi" >}} or newer       | An extension, a note in `AGENTS.md` | A new turn                                     |
 | [oh-my-pi](../pi/)             | {{< min-version "omp" >}} or newer      | An extension, a note in `AGENTS.md` | A new turn                                     |
+| [Hermes](../hermes/)           | {{< min-version "hermes" >}} or newer   | A plugin and a skill                | A new turn                                     |
 
 It works the same way in all of them. You comment on the page. The comment arrives as a new
 message in the agent session that opened the page, even if the agent was idle. The agent edits the

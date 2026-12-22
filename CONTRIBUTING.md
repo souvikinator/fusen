@@ -5,12 +5,12 @@ open an issue first so we can agree on the shape before you write it.
 
 ## Setup
 
-You need Go (the version in `go.mod`), Node 22.18 or newer, and Chrome or Chromium for the browser tests, on
-macOS or Linux (set `CHROME` to its path if it isn't found).
+You need Go (the version in `go.mod`), Node 22.18 or newer, Python 3.10 or newer (for the Hermes
+plugin's lint and tests), and Chrome or Chromium for the browser tests, on macOS or Linux (set `CHROME` to its path if it isn't found).
 
 ```bash
 npm ci        # the JavaScript checks
-make tools    # golangci-lint and deadcode, into .tools/
+make tools    # golangci-lint, deadcode, govulncheck and ruff, into .tools/
 make build    # dist/fusen
 ```
 
@@ -39,9 +39,9 @@ docs/updates.md). In GitHub Actions the first is a repository variable and the s
 ## Checks
 
 ```bash
-make check    # Go lint, race tests, and the JavaScript lint, format, types and tests
+make check    # Go and Python lint, race tests, and the JavaScript lint, format, types and tests
 make e2e      # the whole review loop in a headless browser, against dist/fusen
-make fmt      # format the Go code
+make fmt      # format the Go and Python code
 ```
 
 CI runs `make check` and `make e2e`. `make e2e` uses ports 4797 to 4799; set `E2E_PORT` to move them. `make e2e-worker` runs the Worker in `wrangler dev`, and

@@ -7,16 +7,19 @@ contract in [`agents.go`](./agents.go).
 ```
 internal/agents/
   agents.go         the contract (Driver), the registry, and reading the session from the env
-  drivers.go        the five drivers: Claude Code, Codex, OpenCode, Pi, oh-my-pi
+  drivers.go        the six drivers: Claude Code, Codex, OpenCode, Pi, oh-my-pi, Hermes
   hooks.go          shared by agents with hooks.json-style command hooks (Claude Code, Codex)
   wake.go           Waker: the contract for reaching a session from outside (wake it, watch it)
   codex.go          Codex's Waker, through its app-server daemon
   codexapp/         a client for Codex's app-server daemon socket, and a fake one for tests
+  hermes.go         switches fusen's plugin on in Hermes' config.yaml
   changes.go        ChangeSet: the only way a driver writes files (dry runs, backups, idempotent),
                     and how `fusen doctor` knows whether an agent is installed
   jsonobject.go     a JSON object that keeps its key order, so settings files keep their layout
+  yamllines.go      adds lines to a YAML file and leaves the rest of it byte for byte alone
   opencode/plugin.js  runs inside OpenCode (copied in by install, with the binary and agent filled in)
   pi/extension.ts     runs inside Pi and oh-my-pi (copied in the same way)
+  hermes/plugin.py    runs inside Hermes (copied in the same way, next to its plugin.yaml)
   skill/SKILL.md      what an agent should know; the skill, or the AGENTS.md block
 ```
 
@@ -37,7 +40,7 @@ The plugin, extension and skill are compiled into the binary, so installing need
 
 ## How comments reach a session
 
-One listener per turn, one signal. It is the same on all five agents.
+One listener per turn, one signal. It is the same on all six agents.
 
 ```
 turn starts ──────────────► fusen hook listen      marks the turn started, then waits
@@ -63,15 +66,15 @@ The commands under `fusen hook`:
 
 The driver's `Delivery` says how `listen` hands comments over:
 
-| Delivery            | Agents                    | What `hook listen` does                                                                                                                                                                                                         |
-| ------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DeliverByExitCode` | Claude Code               | Marks the turn started, waits in the background, prints the comments to stderr and exits 2, which wakes the agent. Prints nothing on stdout.                                                                                    |
-| `DeliverByPlugin`   | OpenCode, Pi, oh-my-pi    | Marks the turn started, prints `{"listening":true}`, waits, then prints `{"text":"..."}`. The plugin posts the text and answers on stdin: `ok` confirms, anything else (or closing stdin) releases the comments. Then it exits. |
-| `DeliverByWaker`    | Codex (and unknown names) | Marks nothing. Starts `fusen hook background-listen` detached and returns. An agent with no waker, or an empty session, gets a usage error.                                                                                     |
+| Delivery            | Agents                         | What `hook listen` does                                                                                                                                                                                                         |
+| ------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DeliverByExitCode` | Claude Code                    | Marks the turn started, waits in the background, prints the comments to stderr and exits 2, which wakes the agent. Prints nothing on stdout.                                                                                    |
+| `DeliverByPlugin`   | OpenCode, Pi, oh-my-pi, Hermes | Marks the turn started, prints `{"listening":true}`, waits, then prints `{"text":"..."}`. The plugin posts the text and answers on stdin: `ok` confirms, anything else (or closing stdin) releases the comments. Then it exits. |
+| `DeliverByWaker`    | Codex (and unknown names)      | Marks nothing. Starts `fusen hook background-listen` detached and returns. An agent with no waker, or an empty session, gets a usage error.                                                                                     |
 
 A run nobody attends does not listen, and marks no turn: its agent may wait for the hook to exit
 (`claude -p` does). A driver says how to tell from the hook's environment (`UnattendedWhen`); only
-Claude Code can (`CLAUDE_CODE_SESSION_ATTENDED=0`). OpenCode, Pi and oh-my-pi need none: their
+Claude Code can (`CLAUDE_CODE_SESSION_ATTENDED=0`). OpenCode, Pi, oh-my-pi and Hermes need none: their
 plugin's listener ends with the agent process.
 
 ### The server's rules
@@ -111,12 +114,13 @@ with no session is handed to nobody, and `fusen open` says so.
 
 `fusen open` reads the session from its environment (`FromEnvironment`):
 
-| Agent             | Where the session id comes from                                                         |
-| ----------------- | --------------------------------------------------------------------------------------- |
-| Claude Code       | `CLAUDE_CODE_SESSION_ID`, set on every shell command                                    |
-| Codex             | `CODEX_SESSION_ID`, set on every shell command                                          |
-| Pi, oh-my-pi      | `PI_SESSION_ID`, set by the agent itself (Pi 0.82, oh-my-pi 18.19 or newer)             |
-| OpenCode (1.2.7+) | The plugin's `shell.env` hook sets `FUSEN_SESSION` for every shell command in a session |
+| Agent             | Where the session id comes from                                                          |
+| ----------------- | ---------------------------------------------------------------------------------------- |
+| Claude Code       | `CLAUDE_CODE_SESSION_ID`, set on every shell command                                     |
+| Codex             | `CODEX_SESSION_ID`, set on every shell command                                           |
+| Pi, oh-my-pi      | `PI_SESSION_ID`, set by the agent itself (Pi 0.82, oh-my-pi 18.19 or newer)              |
+| OpenCode (1.2.7+) | The plugin's `shell.env` hook sets `FUSEN_SESSION` for every shell command in a session  |
+| Hermes            | `HERMES_SESSION_ID`, set on every shell command (0.21.6 or newer; see [Hermes](#hermes)) |
 
 `FUSEN_SESSION` also works by hand and wins over the others. `PI_SESSION_ID` and `FUSEN_SESSION` name
 a session but not the agent, so they are not in a driver's `SessionVariables`; the listener reports
@@ -127,7 +131,7 @@ the agent name.
 Every agent sends the same two signals; only who sends them differs. fusen keeps them per agent
 process (`--owner`), so two windows on one session don't mix up their turns.
 
-| Signal                     | Claude Code                                      | Codex                                             | OpenCode, Pi, oh-my-pi               |
+| Signal                     | Claude Code                                      | Codex                                             | OpenCode, Pi, oh-my-pi, Hermes       |
 | -------------------------- | ------------------------------------------------ | ------------------------------------------------- | ------------------------------------ |
 | A turn started             | `hook listen` (also for turns a hook woke)       | `background-listen`, from the daemon's state      | `hook listen`, spawned by the plugin |
 | It ended                   | `hook turn-ended` (Stop, StopFailure, Interrupt) | `hook turn-ended` (Stop), and `background-listen` | `hook turn-ended`, run by the plugin |
@@ -139,8 +143,9 @@ keeps waiting in the background; a background hook survives Esc. Its Interrupt h
 background work, which is fine: it only signals `turn-ended`.
 
 The plugins start `listen` when a turn starts (OpenCode: the first `busy` status since the last
-idle; Pi and oh-my-pi: `agent_start`). They run `turn-ended` when it ends (OpenCode `session.idle`;
-Pi and oh-my-pi `agent_end` and `agent_settled`). A plugin tells fusen about a session's turns
+idle; Pi and oh-my-pi: `agent_start`; Hermes: `pre_llm_call`). They run `turn-ended` when it ends
+(OpenCode `session.idle`; Pi and oh-my-pi `agent_end` and `agent_settled`; Hermes `on_session_end`,
+which despite its name follows every turn). A plugin tells fusen about a session's turns
 strictly in the order they happened: `turn-ended` runs only after that turn's listener printed
 `{"listening":true}` or closed, and the next turn's listener starts only after that `turn-ended`
 finished. So an end never reaches fusen before its start, nor after the next start. A plugin never
@@ -167,6 +172,28 @@ It also ends when the server says idle, superseded or taken, when the session cl
 agent process is gone, or on an error: a failed report or a lost watch ends it with that error. The
 woken turn runs `listen` again, which starts the next listener.
 
+### Hermes
+
+A Hermes plugin runs only if `config.yaml` names it under `plugins.enabled`, and may only start turns
+with `plugins.entries.fusen.allow_gateway_injection`. `install` adds both, unless somebody switched
+the plugin off (`hermes plugins disable fusen`, or the permission set to `false`): then it says so
+and changes nothing.
+
+Where a chat runs decides what the plugin has to do:
+
+| Chat                                         | Runs in                                | Session key                                |
+| -------------------------------------------- | -------------------------------------- | ------------------------------------------ |
+| Terminal chat, before Hermes 0.22.3          | its own process                        | none: a message goes to the process's chat |
+| TUI and desktop app; every chat since 0.22.3 | a process that several chats can share | one per chat: a message names its chat     |
+
+- A message put into a terminal chat with no key **cuts the running turn short**, so the plugin always
+  waits for the turn's end.
+- In a process with no key, every agent that starts, such as the self-review Hermes runs after some
+  turns, replaces the `HERMES_SESSION_ID` its commands see. The plugin sets the chat's own id again at
+  each turn's start, so `fusen open` names the right session.
+- Before Hermes 1.0.5 a turn that ends because the model's API failed runs no hook at all. The page
+  says the agent is working until the next turn starts.
+
 ## When an ask counts as unanswered
 
 An ask the agent got and then stopped on (Esc, a model error, a kill) is marked `unansweredAt`, and
@@ -185,11 +212,11 @@ since the ask was sent. `internal/handoff/lost.go` follows each hand-over in mem
 
 The order of events per agent:
 
-| Agent                  | Order                                                                                                             |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Claude Code            | turn ends, hand-over, confirm (before the hook exits 2), woken turn starts, reply, turn ends                      |
-| Codex                  | turn ends, hand-over, wake, confirm and the daemon's `turn-started` in either order, reply, turn ends             |
-| OpenCode, Pi, oh-my-pi | turn ends, hand-over, the plugin posts, the turn starts and the confirm follows in either order, reply, turn ends |
+| Agent                          | Order                                                                                                             |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Claude Code                    | turn ends, hand-over, confirm (before the hook exits 2), woken turn starts, reply, turn ends                      |
+| Codex                          | turn ends, hand-over, wake, confirm and the daemon's `turn-started` in either order, reply, turn ends             |
+| OpenCode, Pi, oh-my-pi, Hermes | turn ends, hand-over, the plugin posts, the turn starts and the confirm follows in either order, reply, turn ends |
 
 A restart of fusen forgets the turns and the hand-overs, so an ask delivered before it stays
 delivered and is never marked. The agent process exiting marks its confirmed asks too, except for
@@ -208,5 +235,6 @@ Codex, whose daemon finishes the turn and answers after its window is gone.
    `installPlugin`, which fills in the binary and agent name.
 4. Add it to `Drivers` in [`agents.go`](./agents.go).
 5. Test it: check `install` writes the right config in `agents_test.go`, and drive its plugin
-   with a fake host against the real binary in `test/plugins.test.js`.
+   with a fake host against the real binary in `test/plugins.test.js` (`test/hermes-host.py` is
+   the fake host of the one that isn't JavaScript).
 6. Run `make check`.

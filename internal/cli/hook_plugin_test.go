@@ -67,7 +67,7 @@ func (p *pluginListener) exit(t *testing.T) ran {
 
 func TestAPluginListenerSaysItIsListeningThenHandsCommentsOverOnlyAfterTheTurnEnded(t *testing.T) {
 	t.Parallel()
-	for _, agent := range []string{"opencode", "pi", "omp"} {
+	for _, agent := range []string{"opencode", "pi", "omp", "hermes"} {
 		t.Run(agent, func(t *testing.T) {
 			t.Parallel()
 			w := newWorld(t)

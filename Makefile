@@ -5,6 +5,7 @@ TOOLS := $(CURDIR)/.tools/bin
 LINT := $(TOOLS)/golangci-lint
 DEADCODE := $(TOOLS)/deadcode
 VULNCHECK := $(TOOLS)/govulncheck
+RUFF := $(CURDIR)/.tools/python/bin/ruff
 PKGS := ./cmd/... ./internal/... ./web/...
 # deadcode and govulncheck read the standard library GOROOT and PATH point at, which must be the repo's Go.
 REPO_GO = GOROOT="$$(go env GOROOT)" PATH="$$(go env GOROOT)/bin:$$PATH"
@@ -18,18 +19,21 @@ test:
 	go test -race -count=1 $(PKGS)
 
 # deadcode exits 0 on findings, so fail on any output.
-lint: $(LINT) $(DEADCODE)
+lint: $(LINT) $(DEADCODE) $(RUFF)
 	go vet $(PKGS)
 	$(LINT) run $(PKGS)
 	@dead="$$($(REPO_GO) $(DEADCODE) -test $(PKGS))" || exit 1; test -z "$$dead" || { echo "$$dead"; echo "unreachable code found: delete it"; exit 1; }
+	$(RUFF) check .
+	$(RUFF) format --check .
 
 # Needs the network: it reads the Go and npm vulnerability databases.
 vuln: $(VULNCHECK)
 	$(REPO_GO) $(VULNCHECK) $(PKGS)
 	npm audit
 
-fmt: $(LINT)
+fmt: $(LINT) $(RUFF)
 	$(LINT) fmt $(PKGS)
+	$(RUFF) format .
 
 check-js: build
 	npm run check
@@ -76,7 +80,7 @@ brand:
 tools:
 	./scripts/install-tools.sh
 
-$(LINT) $(DEADCODE) $(VULNCHECK):
+$(LINT) $(DEADCODE) $(VULNCHECK) $(RUFF):
 	./scripts/install-tools.sh
 
 clean:

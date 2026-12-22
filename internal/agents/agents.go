@@ -35,7 +35,7 @@ type Driver struct {
 }
 
 // Drivers are the agents fusen supports.
-var Drivers = []Driver{claude, codex, opencode, pi, omp}
+var Drivers = []Driver{claude, codex, opencode, pi, omp, hermes}
 
 // Named returns the driver called name.
 func Named(name string) (Driver, bool) {

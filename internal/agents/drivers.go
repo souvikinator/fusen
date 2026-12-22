@@ -19,6 +19,10 @@ var (
 	opencodePlugin []byte
 	//go:embed pi/extension.ts
 	piExtension []byte
+	//go:embed hermes/plugin.py
+	hermesPlugin []byte
+	//go:embed hermes/plugin.yaml
+	hermesManifest []byte
 )
 
 // InstallContext is what a driver's install gets.
@@ -196,6 +200,41 @@ var omp = Driver{
 			return "", err
 		}
 		return "Restart omp to load the extension.", nil
+	},
+}
+
+var hermes = Driver{
+	Name:             "hermes",
+	Label:            "Hermes",
+	SessionVariables: []string{"HERMES_SESSION_ID"},
+	Delivery:         DeliverByPlugin,
+	configDir:        func(in *InstallContext) string { return in.dir("HERMES_HOME", ".hermes") },
+	install: func(in *InstallContext, dir string) (string, error) {
+		plugin, err := fillPlaceholders(hermesPlugin, in.Executable, "hermes")
+		if err != nil {
+			return "", fmt.Errorf("write the hermes plugin: %w", err)
+		}
+		err = in.Changes.Write(filepath.Join(dir, "plugins", "fusen", "__init__.py"), plugin)
+		if err != nil {
+			return "", err
+		}
+		err = in.Changes.Write(filepath.Join(dir, "plugins", "fusen", "plugin.yaml"), hermesManifest)
+		if err != nil {
+			return "", err
+		}
+		err = in.Changes.Write(filepath.Join(dir, "skills", "fusen", "SKILL.md"), skillFile)
+		if err != nil {
+			return "", err
+		}
+		configFile := filepath.Join(dir, "config.yaml")
+		off, err := in.Changes.HermesPlugin(configFile)
+		if err != nil {
+			return "", err
+		}
+		if off {
+			return "fusen's plugin is switched off in " + configFile + ": switch it on, or Hermes won't hear your comments. Then restart Hermes.", nil
+		}
+		return "Restart Hermes to load the plugin.", nil
 	},
 }
 
