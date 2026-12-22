@@ -31,8 +31,12 @@ folder first on it to test that one.
 
 ## How the agent knows what to do
 
-The fake model does what the newest message says: `[[run COMMAND]]` runs it in the shell, `[[say TEXT]]` answers with
-it, in the comment's thread or in the chat. So a test writes the agent's part into what it types or asks.
+The fake model does what the newest message says, so a test writes the agent's part into what it types or asks:
+
+- `[[run COMMAND]]` runs it in the shell.
+- `[[say TEXT]]` answers with it, in the comment's thread or in the chat.
+- `[[chat TEXT]]` answers in the chat only, so the thread gets no reply.
+- `[[fail REASON]]` fails the model call until the test ends that outage. Get one from `world.outage()`.
 
 ## Adding an agent
 
@@ -61,3 +65,5 @@ it, in the comment's thread or in the chat. So a test writes the agent's part in
 | `turnsProcess`        | Only if another process than the agent's window runs the turns: its pid                          |
 | `openChatRefusal`     | What `headless` fails with on a chat that a window has open, only for an agent that refuses that |
 | `turnsSurviveClose`   | Set if turns go on after the window is closed, so the page stays connected and asks are answered |
+| `stopsBeforeQuit`     | Set if the quit command can't be typed during a turn                                             |
+| `failedTurnsSince`    | The oldest version that runs a hook when a model call fails, if older ones are supported         |

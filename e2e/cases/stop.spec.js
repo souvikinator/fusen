@@ -56,7 +56,7 @@ test('an agent opened again on the same chat answers asks again', async ({ world
   const first = await world.startChat();
   const review = await world.openPage(first);
   const ask = 'Back? [[say back]]';
-  first.close();
+  await first.close();
   await expect(review.status).toHaveAccessibleName(world.statusOnceClosed);
 
   const again = await world.startChat(review.session);

@@ -1,5 +1,8 @@
 // One chat with an agent in a terminal: what you type and what you see, the same for every agent.
 import { expect } from '@playwright/test';
+import { spawnSync } from 'node:child_process';
+
+const isRunning = (pid) => spawnSync('ps', ['-p', String(pid)]).status === 0;
 
 // Agents draw boxes and wrap lines, so text is looked for with both taken out.
 const squash = (text) => text.replaceAll(/[\s│┃▌▐▏▕|]+/g, '');
@@ -40,6 +43,13 @@ export function chatIn(terminal, agent) {
     await command(agent.quitCommand);
     await expect.poll(() => terminal.hasExited(), { message: 'the agent quit' }).toBe(true);
   };
+  // An agent takes a moment to end after its window is gone. Until then oh-my-pi still holds the chat, and opening it
+  // again would start another one.
+  const close = async () => {
+    const pid = terminal.pid();
+    terminal.close();
+    await expect.poll(() => isRunning(pid), { message: 'the agent ended' }).toBe(false);
+  };
   const startNew = async () => {
     await command(agent.newChatCommand);
     await ready();
@@ -51,5 +61,5 @@ export function chatIn(terminal, agent) {
     await ready();
   };
 
-  return { ...terminal, ready, working, type, command, stop, says, quit, startNew, compact };
+  return { ...terminal, ready, working, type, command, stop, says, quit, close, startNew, compact };
 }

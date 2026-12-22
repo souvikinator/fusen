@@ -108,19 +108,35 @@ test('a second chat that opens a page takes it over', async ({ world }) => {
   expect(await review.answers(ask)).toEqual(['mine now']);
 });
 
-test('fusen list in a chat shows its page and the open thread', async ({ world }) => {
+test('after a second chat took a page over, the first chat types again and the page stays', async ({ world }) => {
+  const first = await world.startChat();
+  await world.openPage(first);
+  const review = await world.openPage(await world.startChat());
+  const ask = `Still yours? [[run printenv ${world.agent.sessionVariable} > answered.by]] [[say still mine]]`;
+
+  await first.type('[[say first-typed]]');
+  await first.says('first-typed');
+  await review.leave(ask);
+
+  await expect.poll(() => review.answers(ask)).toEqual(['still mine']);
+  expect(world.read('answered.by')).toBe(review.session);
+});
+
+test('fusen list in a chat shows its page and open thread, and no other chat’s page', async ({ world }) => {
   const chat = await world.startChat();
   const review = await world.openPage(chat);
   const ask = 'Listed? [[say listed]]';
   await review.leave(ask);
   await expect.poll(() => review.answers(ask)).toEqual(['listed']);
   const { id } = await review.thread(ask);
+  const other = await world.openPage(await world.startChat(), 'other');
 
   const listed = await world.runIn(chat, 'fusen list');
 
   expect(listed).toContain(`${review.pageId}  pricing.html`);
   expect(listed).toContain(`${id} (answered) Listed?`);
   expect(listed).toContain("Showing this session's pages.");
+  expect(listed).not.toContain(other.pageId);
 });
 
 test('after compacting the chat, an ask is answered', async ({ world }) => {

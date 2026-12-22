@@ -2,10 +2,12 @@
 // writes the agent's part into what it types or asks:
 //   [[run COMMAND]]  run it in the shell first
 //   [[say TEXT]]     answer with TEXT: with `fusen reply` in a comment thread, otherwise in the chat
+//   [[chat TEXT]]    answer with TEXT in the chat only, so a comment thread gets no reply
+//   [[fail REASON]]  after any command, fail the model call with REASON, until the test says the outage is over
 import { LLMock } from '@copilotkit/aimock';
 
 const THREAD = /^\[(?<id>c_[0-9a-f]+)\]/gm;
-const DIRECTIVE = /\[\[(?<name>run|say) (?<value>[\s\S]*?)\]\](?!\])/g;
+const DIRECTIVE = /\[\[(?<name>run|say|chat|fail) (?<value>[\s\S]*?)\]\](?!\])/g;
 
 const textOf = ({ content }) =>
   typeof content === 'string' ? content : (content ?? []).map((part) => part.text ?? '').join('\n');
@@ -19,39 +21,69 @@ const directives = (text, name) =>
 
 const quote = (text) => `'${text.replaceAll("'", String.raw`'\''`)}'`;
 
-// Each comment thread is answered with what its own newest `say` holds; a follow-up quotes the earlier ones first.
+// Each comment thread is answered with what its own newest `say` holds; a follow-up quotes the earlier ones first. A
+// thread whose newest is a `chat` gets no reply.
+function replyTo(id, block) {
+  const newest = block
+    .matchAll(DIRECTIVE)
+    .filter((match) => match.groups.name === 'say' || match.groups.name === 'chat')
+    .toArray()
+    .at(-1);
+  return newest?.groups.name === 'chat' ? [] : [`fusen reply ${id} ${quote(newest?.groups.value ?? 'noted')}`];
+}
+
+// An agent may join the message of a failed turn to the next one. So a thread handed over twice there is answered
+// once, and only what follows the last hand-over can fail the call.
 function plan(text) {
   const threads = text.matchAll(THREAD).toArray();
-  const replies = threads.map((thread, index) => {
-    const block = text.slice(thread.index, threads[index + 1]?.index);
-    return `fusen reply ${thread.groups.id} ${quote(directives(block, 'say').at(-1) ?? 'noted')}`;
-  });
-  const said = threads.length > 0 ? 'done' : (directives(text, 'say').at(-1) ?? 'ok');
-  return { commands: [...directives(text, 'run'), ...replies], said };
+  const blocks = new Map(
+    threads.map((thread, index) => [thread.groups.id, text.slice(thread.index, threads[index + 1]?.index)]),
+  );
+  const replies = [...blocks].flatMap(([id, block]) => replyTo(id, block));
+  const said =
+    directives(text, 'chat').at(-1) ?? (threads.length > 0 ? 'done' : (directives(text, 'say').at(-1) ?? 'ok'));
+  const failures = directives(text.slice(threads.at(-1)?.index ?? 0), 'fail');
+  return { runs: directives(text, 'run'), replies, said, failures };
+}
+
+// What you type can reach the model joined to a hand-over before it, such as that of a turn you stopped. Then only what
+// you typed counts. fusen ends a hand-over with its instructions.
+function newestPart(text) {
+  const end = text.lastIndexOf('For each thread:');
+  const typed = text.slice(end);
+  return end !== -1 && typed.includes('[[') ? typed : text;
 }
 
 // Codex gives what a hook adds to a prompt as a message of its own, with the system's role.
 const isInstruction = (message) => ['user', 'system'].includes(message.role) && textOf(message).includes('[[');
 
-// The newest instruction starts at `at`. A prompt and what a hook added to it are one: they differ in role, unlike two
+// The newest instruction ends at `at`. A prompt and what a hook added to it are one: they differ in role, unlike two
 // prompts of which the first got no answer.
 function instruction(messages, at) {
   const both = messages.slice(Math.max(at - 1, 0), at + 1);
   const isOne = both.every((message) => isInstruction(message)) && new Set(both.map(({ role }) => role)).size === 2;
-  return (isOne ? both : [messages[at]]).map((message) => textOf(message)).join('\n');
+  return (isOne ? both : [messages[at]]).map((message) => newestPart(textOf(message))).join('\n');
 }
 
-function answer(messages) {
+// A refusal agents don't wait out and try again, so the turn ends at once.
+const refusal = (reason) => ({ error: { message: reason, type: 'invalid_request_error' }, status: 400 });
+
+function answer(messages, restored) {
   const at = messages.findLastIndex((message) => isInstruction(message));
   const since = messages.slice(at + 1);
   const isOver = at === -1 || since.some((message) => message.role === 'assistant' && !message.tool_calls?.length);
   if (isOver) {
     return { content: 'ok' };
   }
-  const { commands, said } = plan(instruction(messages, at));
+  const { runs, replies, said, failures } = plan(instruction(messages, at));
+  const failure = failures.find((reason) => !restored.has(reason));
+  const commands = failure === undefined ? [...runs, ...replies] : runs;
   // Counted by the calls made since the instruction: the result of a command stopped earlier can arrive after it.
   const command = commands[since.flatMap((message) => message.tool_calls ?? []).length];
-  return command === undefined ? { content: said } : { command };
+  if (command !== undefined) {
+    return { command };
+  }
+  return failure === undefined ? { content: said } : refusal(failure);
 }
 
 const conversation = (model) =>
@@ -65,18 +97,19 @@ export const handOvers = (model, body) =>
 // What the agent asked the model and got from its own commands, for reading after a failure.
 export const transcript = (model) =>
   conversation(model)
-    .filter((message) => message.role !== 'system')
+    .filter((message) => message.role !== 'system' || isInstruction(message))
     .map((message) => `--- ${message.role}\n${textOf(message)}${JSON.stringify(message.tool_calls ?? '')}`)
     .join('\n');
 
 export async function startModel({ shell, shellCall }) {
   const model = new LLMock({ port: 0, logLevel: 'silent' });
+  const restored = new Set();
   model.on({ predicate: () => true }, (request) => {
     // Agents also ask the model side questions, such as a title for the chat, and give it no shell for those.
     const canRun = request.tools?.some((tool) => tool.function.name === shell);
-    const next = canRun ? answer(request.messages) : { content: 'ok' };
+    const next = canRun ? answer(request.messages, restored) : { content: 'ok' };
     return next.command === undefined ? next : { toolCalls: [shellCall(next.command)] };
   });
   await model.start();
-  return model;
+  return Object.assign(model, { restored });
 }

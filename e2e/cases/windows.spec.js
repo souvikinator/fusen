@@ -18,6 +18,14 @@ test('a headless run of an open chat exits, and the window still gets the next a
   await expect.poll(() => review.answers(ask)).toEqual(['still the window']);
 });
 
+// Opens a closed chat again. An agent that only listens from its first message gets one.
+async function reopen(world, session) {
+  const chat = await world.startChat(session);
+  if (!world.agent.listensWhenReopened) {
+    await chat.type('[[say hello again]]');
+  }
+}
+
 test('with two windows on one chat, an ask is answered once', async ({ world }) => {
   const first = await world.startChat();
   const review = await world.openPage(first);
@@ -45,7 +53,7 @@ test('closing the window during an answer leaves No answer and a page not connec
   await review.leave(ask);
   await chat.working();
 
-  chat.close();
+  await chat.close();
 
   await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
   await review.showThread(1);
@@ -62,7 +70,7 @@ test('an answer goes on after the window closes, and so does the next ask', asyn
   await review.leave(ask);
   await chat.working();
 
-  chat.close();
+  await chat.close();
   hold.release();
 
   await expect.poll(() => review.answers(ask)).toEqual(['still done']);
@@ -77,4 +85,61 @@ test('after quitting an idle chat, the page says whether the agent still listens
   await chat.quit();
 
   await expect(review.status).toHaveAccessibleName(world.statusOnceClosed);
+});
+
+test('Ask again while the window is closed is answered when the chat opens again', async ({ world }) => {
+  test.skip(world.agent.turnsSurviveClose, 'it answers without its window, so nothing waits for that');
+  const chat = await world.startChat();
+  const review = await world.openPage(chat);
+  const hold = world.hold();
+  const ask = `Closed? [[run ${hold.command}]] [[say after all]]`;
+  await review.leave(ask);
+  await chat.working();
+  await chat.stop();
+  await review.showThread(1);
+  await expect(review.card).toContainText('No answer');
+  hold.release();
+  await chat.close();
+  await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
+  await review.showThread(1);
+  await review.card.getByRole('button', { name: 'Ask again' }).click();
+  await expect(review.card).toContainText('Waits for the agent');
+
+  await reopen(world, review.session);
+
+  await expect.poll(() => review.answers(ask)).toEqual(['after all']);
+});
+
+test('an ask left while the window is closed is answered when the chat opens again', async ({ world }) => {
+  test.skip(world.agent.turnsSurviveClose, 'it answers without its window, so nothing waits for that');
+  const chat = await world.startChat();
+  const review = await world.openPage(chat);
+  const ask = 'Anyone home? [[say home again]]';
+  await chat.close();
+  await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
+  await review.leave(ask);
+  await review.showThread(1);
+  await expect(review.card).toContainText('Waits for the agent');
+
+  await reopen(world, review.session);
+
+  await expect.poll(() => review.answers(ask)).toEqual(['home again']);
+});
+
+test('quitting the agent while it works on an ask leaves No answer and a page not connected', async ({ world }) => {
+  test.skip(world.agent.turnsSurviveClose, 'its turns go on after the window closes, and the answer still arrives');
+  const chat = await world.startChat();
+  const review = await world.openPage(chat);
+  const ask = `Quitting. [[run ${world.hold().command}]] [[say never]]`;
+  await review.leave(ask);
+  await chat.working();
+  if (world.agent.stopsBeforeQuit) {
+    await chat.stop();
+  }
+
+  await chat.quit();
+
+  await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
+  await review.showThread(1);
+  await expect(review.card).toContainText('No answer');
 });

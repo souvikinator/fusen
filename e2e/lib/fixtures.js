@@ -12,6 +12,7 @@ import { reviewPage } from './review-page.js';
 import { createTerminals } from './terminal.js';
 
 const run = promisify(execFile);
+const isOlder = (version, than) => version.localeCompare(than, 'en', { numeric: true }) < 0;
 
 const PAGE = `<!doctype html><title>Pricing</title>
 <h1 id="title">Pricing</h1>
@@ -20,9 +21,10 @@ const PAGE = `<!doctype html><title>Pricing</title>
 <p id="third">The third plan costs fifty.</p>
 `;
 
-function createWorld({ sandbox, agent, env, model, page, terminals }) {
+function createWorld({ sandbox, agent, version, env, model, page, terminals }) {
   let gates = 0;
   let outputs = 0;
+  let outages = 0;
   const inProject = (file) => path.join(sandbox.project, file);
   const writePage = (name) => fs.writeFileSync(inProject(`${name}.html`), PAGE);
   const read = (file) => fs.readFileSync(inProject(file), 'utf8').trim();
@@ -76,6 +78,12 @@ function createWorld({ sandbox, agent, env, model, page, terminals }) {
     };
   };
 
+  // The model fails every call for a message with `directive`, however often the agent tries, until `end`.
+  const outage = () => {
+    const reason = `outage-${outages++}`;
+    return { reason, directive: `[[fail ${reason}]]`, end: () => model.restored.add(reason) };
+  };
+
   const headless = (prompt, session) => agent.headless(prompt, { session, env, cwd: sandbox.project });
 
   return {
@@ -90,8 +98,11 @@ function createWorld({ sandbox, agent, env, model, page, terminals }) {
     written,
     runIn,
     hold,
+    outage,
     headless,
     handOvers: (body) => handOvers(model, body),
+    // Without a hook on a failed model call, fusen never learns that the turn ended.
+    reportsFailedTurns: !isOlder(version, agent.failedTurnsSince ?? version),
   };
 }
 
@@ -124,14 +135,14 @@ export const test = base.extend({
     const { stdout, stderr } = await run(agent.program, ['--version'], { env: sandbox.env });
     const [version] = `${stdout}${stderr}`.match(/\d+\.\d+\.\d+/);
     testInfo.annotations.push({ type: 'version', description: version });
-    const isTooOld = version.localeCompare(agent.oldest ?? version, 'en', { numeric: true }) < 0;
+    const isTooOld = isOlder(version, agent.oldest ?? version);
     testInfo.skip(isTooOld, `fusen needs ${agent.label} ${agent.oldest} or newer, and this is ${version}`);
     const env = { ...sandbox.env, ...(await agent.setUp(sandbox, model.url)) };
     if (serverRunning) {
       await sandbox.serve();
     }
 
-    await use(createWorld({ sandbox, agent, env, model, page, terminals }));
+    await use(createWorld({ sandbox, agent, version, env, model, page, terminals }));
 
     if (testInfo.status === testInfo.expectedStatus) {
       return;

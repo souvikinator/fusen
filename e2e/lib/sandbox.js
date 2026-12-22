@@ -79,6 +79,12 @@ export async function createSandbox() {
     await expect(() => fetch(`http://127.0.0.1:${port}/`)).toPass();
   };
   const hooksRunning = () => spawnSync('pgrep', ['-f', `${program} hook`], { encoding: 'utf8' }).stdout.trim();
+  // Whether a hook holds a connection to this fusen, as a listener does while it waits.
+  const isListening = () => {
+    const hooks = hooksRunning().replaceAll('\n', ',');
+    const held = ['-a', '-p', hooks, `-iTCP:${port}`, '-sTCP:ESTABLISHED', '-t'];
+    return hooks !== '' && spawnSync('lsof', held, { encoding: 'utf8' }).stdout !== '';
+  };
   // For what an agent leaves outside the sandbox. It runs once the agent's processes are gone.
   const leftovers = [];
   const onRemove = (clean) => {
@@ -99,5 +105,5 @@ export async function createSandbox() {
       fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
     }
   };
-  return { root, project, env, folder, fusen, start, api, serve, hooksRunning, onRemove, remove };
+  return { root, project, env, folder, fusen, start, api, serve, hooksRunning, isListening, onRemove, remove };
 }
