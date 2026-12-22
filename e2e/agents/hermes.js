@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { expect } from '@playwright/test';
+import { isRunning } from '../lib/sandbox.js';
 import { runHeadless } from './shared.js';
 
 const run = promisify(execFile);
@@ -49,10 +50,12 @@ function servicePid(env) {
   return fs.existsSync(state) ? JSON.parse(fs.readFileSync(state, 'utf8')).pid : undefined;
 }
 
-// Hermes lets one window at a time have a chat, and keeps the list in a file that is not there before the first.
+// Hermes lets one window at a time have a chat, and keeps the list in a file that is not there before the first. A window
+// that is closed can be gone before it took itself off the list: Hermes passes over those, and so does this.
 function isHeld(env, session) {
   const list = path.join(env.HERMES_HOME, 'runtime', 'active_sessions.json');
-  return fs.existsSync(list) && fs.readFileSync(list, 'utf8').includes(session);
+  const { entries } = fs.existsSync(list) ? JSON.parse(fs.readFileSync(list, 'utf8')) : { entries: [] };
+  return entries.some((entry) => entry.session_id === session && isRunning(entry.pid));
 }
 
 const resumed = (session) => (session ? ['--resume', session] : []);
