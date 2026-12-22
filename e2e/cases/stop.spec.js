@@ -57,3 +57,73 @@ test('an agent restarted on the same chat listens before anything is typed', asy
   await review.leave(ask);
   await expect.poll(() => review.answers(ask)).toEqual(['back']);
 });
+
+test('after a stopped ask, the next ask is answered and the first says No answer', async ({ world }) => {
+  const chat = await world.startChat();
+  const review = await world.openPage(chat);
+  const first = `Slow one? [[run ${world.hold().command}]] [[say too late]]`;
+  const second = 'Quick one? [[say quick]]';
+  await review.leave(first);
+  await chat.working();
+  await chat.stop();
+
+  await review.leave(second, { on: '#second' });
+
+  await expect.poll(() => review.answers(second)).toEqual(['quick']);
+  expect(await review.answers(first)).toEqual([]);
+  await review.showThread(1);
+  await expect(review.card).toContainText('No answer');
+});
+
+test('after stopping the very turn that opened the page, an ask is answered', async ({ world }) => {
+  const chat = await world.startChat();
+  world.writePage('pricing');
+  const ask = 'Opened it? [[say opened it]]';
+  await chat.type(`[[run fusen open pricing.html > pricing.opened && ${world.hold().command}]]`);
+  const review = world.reviewOf(await world.written('pricing.opened'));
+  await chat.working();
+  await chat.stop();
+  await review.open();
+
+  await review.leave(ask);
+
+  await expect.poll(() => review.answers(ask)).toEqual(['opened it']);
+});
+
+test('an ask left during a typed turn that is then stopped is still answered', async ({ world }) => {
+  const chat = await world.startChat();
+  const review = await world.openPage(chat);
+  const ask = 'Queued? [[say got it]]';
+  await chat.type(`[[run ${world.hold().command}]]`);
+  await chat.working();
+  await review.leave(ask);
+  await review.showThread(1);
+  await expect(review.card).toContainText('Goes to the agent next');
+
+  await chat.stop();
+
+  await expect.poll(() => review.answers(ask)).toEqual(['got it']);
+});
+
+test('Ask again during a typed turn is answered after it', async ({ world }) => {
+  const chat = await world.startChat();
+  const review = await world.openPage(chat);
+  const asked = world.hold();
+  const typed = world.hold();
+  const ask = `Again? [[run ${asked.command}]] [[say at last]]`;
+  await review.leave(ask);
+  await chat.working();
+  await chat.stop();
+  asked.release();
+  await chat.type(`[[run ${typed.command}]] [[say typed-done]]`);
+  await chat.working();
+  await review.showThread(1);
+
+  await review.card.getByRole('button', { name: 'Ask again' }).click();
+
+  await expect(review.card).toContainText('Goes to the agent next');
+  expect(await review.answers(ask)).toEqual([]);
+  typed.release();
+  await expect.poll(() => review.answers(ask)).toEqual(['at last']);
+  await chat.says('typed-done');
+});

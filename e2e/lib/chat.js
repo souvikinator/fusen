@@ -40,5 +40,11 @@ export function chatIn(terminal, agent) {
     await ready();
   };
 
-  return { ...terminal, ready, working, type, command, stop, says, quit, startNew };
+  const compact = async () => {
+    await command(agent.compactCommand);
+    await onScreen(agent.hasCompacted, 'the chat is compacted');
+    await ready();
+  };
+
+  return { ...terminal, ready, working, type, command, stop, says, quit, startNew, compact };
 }

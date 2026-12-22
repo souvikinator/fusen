@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { AGENTS } from '../agents/index.js';
 import { base } from './base.js';
 import { chatIn } from './chat.js';
-import { startModel, transcript } from './fake-model.js';
+import { handOvers, startModel, transcript } from './fake-model.js';
 import { reviewPage } from './review-page.js';
 import { createTerminals } from './terminal.js';
 
@@ -20,8 +20,9 @@ const PAGE = `<!doctype html><title>Pricing</title>
 <p id="third">The third plan costs fifty.</p>
 `;
 
-function createWorld({ sandbox, agent, env, page, terminals }) {
+function createWorld({ sandbox, agent, env, model, page, terminals }) {
   let gates = 0;
+  let outputs = 0;
   const inProject = (file) => path.join(sandbox.project, file);
   const writePage = (name) => fs.writeFileSync(inProject(`${name}.html`), PAGE);
   const read = (file) => fs.readFileSync(inProject(file), 'utf8').trim();
@@ -40,11 +41,22 @@ function createWorld({ sandbox, agent, env, page, terminals }) {
     return chat;
   };
 
+  // What a command the agent runs in its shell prints. Moved into place, so it is never read half written.
+  const runIn = async (chat, command) => {
+    const output = `output${outputs++}`;
+    await chat.type(`[[run ${command} > ${output}.part 2>&1; mv ${output}.part ${output}]] [[say ran]]`);
+    return written(output);
+  };
+
   const reviewOf = (opened) => reviewPage({ page, sandbox, pageId: opened.match(/\/p\/(p_[0-9a-f]+)\//)[1] });
 
   // The agent opens the page itself, which is what ties the page to its chat.
   const openPage = async (chat, name = 'pricing') => {
     writePage(name);
+    // Another chat may have opened this page before: what it wrote must not be read as this one's.
+    for (const file of [`${name}.opened`, `${name}.session`]) {
+      fs.rmSync(inProject(file), { force: true });
+    }
     const session = `printenv ${agent.sessionVariable} > ${name}.session`;
     await chat.type(`[[run fusen open ${name}.html > ${name}.opened && ${session}]] [[say ${name}-open]]`);
     const review = { session: await written(`${name}.session`), ...reviewOf(read(`${name}.opened`)) };
@@ -65,7 +77,20 @@ function createWorld({ sandbox, agent, env, page, terminals }) {
 
   const headless = (prompt, session) => agent.headless(prompt, { session, env, cwd: sandbox.project });
 
-  return { sandbox, agent, startChat, openPage, reviewOf, writePage, read, written, hold, headless };
+  return {
+    sandbox,
+    agent,
+    startChat,
+    openPage,
+    reviewOf,
+    writePage,
+    read,
+    written,
+    runIn,
+    hold,
+    headless,
+    handOvers: (body) => handOvers(model, body),
+  };
 }
 
 async function keep(testInfo, name, text) {
@@ -104,7 +129,7 @@ export const test = base.extend({
       await sandbox.serve();
     }
 
-    await use(createWorld({ sandbox, agent, env, page, terminals }));
+    await use(createWorld({ sandbox, agent, env, model, page, terminals }));
 
     if (testInfo.status === testInfo.expectedStatus) {
       return;

@@ -46,6 +46,14 @@ export function reviewPage({ page, sandbox, pageId }) {
     await expect.poll(async () => Boolean(await thread(body))).toBe(true);
   };
 
+  // Selects the whole of an element's text with the mouse and comments on that selection.
+  const leaveOnText = async (body, on) => {
+    await page.frameLocator('iframe').locator(on).click({ clickCount: 3 });
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    await send(body, 'Ask agent');
+    await expect.poll(async () => Boolean(await thread(body))).toBe(true);
+  };
+
   const showThread = async (number) => {
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: `Comment ${number}`, exact: true }).click();
@@ -62,5 +70,5 @@ export function reviewPage({ page, sandbox, pageId }) {
     return (found?.replies ?? []).map((reply) => reply.body);
   };
 
-  return { pageId, open, leave, showThread, followUp, answers, thread, threads, card, status };
+  return { pageId, open, leave, leaveOnText, showThread, followUp, answers, thread, threads, card, status };
 }

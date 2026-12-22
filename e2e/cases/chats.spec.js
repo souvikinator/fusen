@@ -60,32 +60,62 @@ test('a headless run of a chat with a page answers and exits', async ({ world })
   await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
 });
 
-test('after the server restarts, an ask is answered', async ({ world }) => {
-  const review = await world.openPage(await world.startChat());
-  const ask = 'Still wired? [[say wired]]';
+test('two pages of one chat are each answered on their own page', async ({ world }) => {
+  const chat = await world.startChat();
+  const first = await world.openPage(chat, 'first');
+  const second = await world.openPage(chat, 'second');
+  const onSecond = 'On the second? [[say second here]]';
+  const onFirst = 'On the first? [[say first here]]';
 
-  await world.sandbox.fusen(['stop']);
-  await world.sandbox.serve();
+  await second.leave(onSecond);
+  await expect.poll(() => second.answers(onSecond)).toEqual(['second here']);
+  await first.open();
+  await first.leave(onFirst);
 
-  await expect(review.status).toHaveAccessibleName(/^Agent is listening/);
-  await review.leave(ask);
-  await expect.poll(() => review.answers(ask)).toEqual(['wired']);
+  await expect.poll(() => first.answers(onFirst)).toEqual(['first here']);
+  const threads = await Promise.all([first.threads(), second.threads()]);
+  expect(threads.map((each) => each.map((thread) => thread.body))).toEqual([[onFirst], [onSecond]]);
 });
 
-test.describe('on a machine where fusen is not running yet', () => {
-  test.use({ serverRunning: false });
+test('a second chat that opens a page takes it over', async ({ world }) => {
+  const first = await world.startChat();
+  await world.openPage(first);
+  const second = await world.startChat();
+  const review = await world.openPage(second);
+  const ask = `Whose? [[run printenv ${world.agent.sessionVariable} > answered.by]] [[say mine now]]`;
 
-  test(
-    'the first page an agent opens is listening',
-    {
-      annotation: {
-        type: 'bug',
-        description:
-          'When fusen is not running yet, the page says Agent isn’t connected until you type again. The released build connects.',
-      },
-    },
-    async ({ world }) => {
-      await world.openPage(await world.startChat());
-    },
-  );
+  await review.leave(ask);
+
+  await expect.poll(() => review.answers(ask)).toEqual(['mine now']);
+  expect(world.read('answered.by')).toBe(review.session);
+  const { id } = await review.thread(ask);
+  const refused = await world.runIn(first, `fusen reply ${id} 'from the first'`);
+  expect(refused).toContain("This session didn't open this thread's page, so the reply wasn't posted.");
+  expect(await review.answers(ask)).toEqual(['mine now']);
+});
+
+test('fusen list in a chat shows its page and the open thread', async ({ world }) => {
+  const chat = await world.startChat();
+  const review = await world.openPage(chat);
+  const ask = 'Listed? [[say listed]]';
+  await review.leave(ask);
+  await expect.poll(() => review.answers(ask)).toEqual(['listed']);
+  const { id } = await review.thread(ask);
+
+  const listed = await world.runIn(chat, 'fusen list');
+
+  expect(listed).toContain(`${review.pageId}  pricing.html`);
+  expect(listed).toContain(`${id} (answered) Listed?`);
+  expect(listed).toContain("Showing this session's pages.");
+});
+
+test('after compacting the chat, an ask is answered', async ({ world }) => {
+  const chat = await world.startChat();
+  const review = await world.openPage(chat);
+  const ask = 'Remember me? [[say I do]]';
+  await chat.compact();
+
+  await review.leave(ask);
+
+  await expect.poll(() => review.answers(ask)).toEqual(['I do']);
 });

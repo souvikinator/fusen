@@ -43,9 +43,17 @@ function answer(messages) {
   return command === undefined ? { content: said } : { command };
 }
 
+const conversation = (model) =>
+  model.getRequests().findLast((request) => request.body?.tools?.length)?.body.messages ?? [];
+
+// How many messages of the conversation handed the agent a comment with this text, as new or as an earlier one of its
+// thread. fusen quotes each comment of a hand-over after a bar, which nothing you type has.
+export const handOvers = (model, body) =>
+  conversation(model).filter((message) => message.role === 'user' && textOf(message).includes(`| ${body}`)).length;
+
 // What the agent asked the model and got from its own commands, for reading after a failure.
 export const transcript = (model) =>
-  (model.getRequests().findLast((request) => request.body?.tools?.length)?.body.messages ?? [])
+  conversation(model)
     .filter((message) => message.role !== 'system')
     .map((message) => `--- ${message.role}\n${textOf(message)}${JSON.stringify(message.tool_calls ?? '')}`)
     .join('\n');

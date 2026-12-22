@@ -83,3 +83,75 @@ test('a follow-up in a thread is answered too', async ({ world }) => {
 
   await expect.poll(() => review.answers(ask)).toContain('the third');
 });
+
+test('a resolved thread gets no further turn and shows as resolved', async ({ world, page }) => {
+  const review = await world.openPage(await world.startChat());
+  const ask = 'Keep it? [[say yes, keep it]]';
+  const next = 'Anything else? [[say nothing]]';
+  await review.leave(ask);
+  await expect.poll(() => review.answers(ask)).toEqual(['yes, keep it']);
+  await review.followUp(1, 'Sure? [[say sure]]');
+  await expect.poll(() => review.answers(ask)).toContain('sure');
+  const answered = await review.answers(ask);
+
+  await review.card.getByRole('button', { name: 'Resolve' }).click();
+
+  await expect(page.getByRole('button', { name: 'Comment 1', exact: true })).toBeHidden();
+  await page.getByRole('button', { name: /^Comments/ }).click();
+  await page.getByRole('tab', { name: 'Resolved 1' }).click();
+  await page.getByRole('dialog', { name: 'Comments' }).getByRole('button').filter({ hasText: 'sure' }).click();
+  await expect(review.card).toContainText('Resolved');
+  await expect(review.card.getByRole('button', { name: 'Reopen' })).toBeVisible();
+  // A later ask is answered after anything resolving would have sent, so by then a turn for it would show.
+  await review.leave(next, { on: '#second' });
+  await expect.poll(() => review.answers(next)).toEqual(['nothing']);
+  await expect(review.status).toHaveAccessibleName(/^Agent is listening/);
+  // Twice is the ask and its follow-up, which quotes it.
+  expect(world.handOvers(ask)).toBe(2);
+  expect(await review.answers(ask)).toEqual(answered);
+});
+
+test('a question back from the agent puts the page under Needs you until it is read', async ({ world, page }) => {
+  const review = await world.openPage(await world.startChat());
+  const ask = 'Raise the price. [[say To how much?]]';
+  const pages = page.getByRole('dialog', { name: 'Pages' });
+  const needsYou = async () => {
+    await page.getByRole('button', { name: 'Pages (P)' }).click();
+    await pages.getByRole('button', { name: /^Needs you/ }).click();
+  };
+  await review.leave(ask);
+  await expect.poll(() => review.answers(ask)).toEqual(['To how much?']);
+
+  await needsYou();
+
+  await expect(pages.getByRole('option')).toContainText(['pricing.html']);
+  await page.keyboard.press('Escape');
+  await review.followUp(1, 'Twelve. [[say twelve it is]]');
+  await expect.poll(() => review.answers(ask)).toContain('twelve it is');
+  await needsYou();
+  await expect(pages).toContainText('Nothing needs you right now');
+});
+
+async function middle(found) {
+  const box = await found.boundingBox();
+  return box.y + box.height / 2;
+}
+
+test('a comment stays on its text when the agent edits the page', async ({ world, page }) => {
+  const review = await world.openPage(await world.startChat());
+  const moved =
+    '<!doctype html><title>Pricing</title><h1>Pricing</h1><div style="height:300px">New.</div>' +
+    '<section><p id="moved">The second plan costs ten.</p></section><p>The third plan costs fifty.</p>';
+  const text = page.frameLocator('iframe').locator('#moved');
+  const pin = page.getByRole('button', { name: 'Comment 1', exact: true });
+  const before = await middle(page.frameLocator('iframe').locator('#second'));
+
+  await review.leaveOnText(`Move it down. [[run printf '${moved}' > pricing.html]] [[say moved]]`, '#second');
+
+  await expect(text).toBeVisible();
+  expect((await middle(text)) - before).toBeGreaterThan(200);
+  await expect.poll(async () => Math.abs((await middle(pin)) - (await middle(text)))).toBeLessThan(40);
+  await review.showThread(1);
+  await expect(review.card).toContainText('The second plan costs ten.');
+  await expect(review.card).not.toContainText('Its spot isn’t on the page now');
+});

@@ -39,6 +39,8 @@ export const claude = {
   stopKey: 'Escape',
   quitCommand: '/exit',
   newChatCommand: '/clear',
+  compactCommand: '/compact',
+  hasCompacted: (screen) => screen.includes('Compacted'),
 
   async headless(prompt, { session, env, cwd }) {
     const args = ['-p', prompt, ...(session ? ['--resume', session] : [])];

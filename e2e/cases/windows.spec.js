@@ -1,0 +1,62 @@
+import { expect, test } from '../lib/fixtures.js';
+
+test('a headless run of an open chat exits, and the window still gets the next ask', async ({ world }) => {
+  const chat = await world.startChat();
+  const review = await world.openPage(chat);
+  const ask = 'Still the window? [[say still the window]]';
+  const { openChatRefusal } = world.agent;
+
+  const run = world.headless('[[say beside-done]]', review.session);
+
+  if (openChatRefusal) {
+    await expect(run).rejects.toThrow(openChatRefusal);
+  } else {
+    await expect(run).resolves.toContain('beside-done');
+  }
+  await expect(review.status).toHaveAccessibleName(/^Agent is listening/);
+  await review.leave(ask);
+  await expect.poll(() => review.answers(ask)).toEqual(['still the window']);
+});
+
+test('with two windows on one chat, an ask is answered once', async ({ world }) => {
+  const first = await world.startChat();
+  const review = await world.openPage(first);
+  const second = await world.startChat(review.session);
+  const ask = 'How many? [[run echo ran >> runs.log]] [[say once]]';
+  const next = 'And after? [[say after]]';
+
+  await review.leave(ask);
+  await expect.poll(() => review.answers(ask)).toContain('once');
+  // By the time a later ask is answered and nobody works, a second delivery of the first would show.
+  await review.leave(next, { on: '#second' });
+  await expect.poll(() => review.answers(next)).toContain('after');
+
+  await expect.poll(() => [first, second].some((chat) => world.agent.isWorking(chat.screen()))).toBe(false);
+  await expect(review.status).toHaveAccessibleName(/^Agent is listening/);
+  expect([await review.answers(ask), await review.answers(next)]).toEqual([['once'], ['after']]);
+  expect(world.read('runs.log')).toBe('ran');
+});
+
+test('closing the window during an answer leaves No answer and a page not connected', async ({ world }) => {
+  test.skip(world.agent.turnsSurviveClose, 'its turns go on after the window closes, and the answer still arrives');
+  const chat = await world.startChat();
+  const review = await world.openPage(chat);
+  const ask = `Closing. [[run ${world.hold().command}]] [[say never]]`;
+  await review.leave(ask);
+  await chat.working();
+
+  chat.close();
+
+  await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
+  await review.showThread(1);
+  await expect(review.card).toContainText('No answer');
+});
+
+test('after quitting an idle chat, the page says it is not connected', async ({ world }) => {
+  const chat = await world.startChat();
+  const review = await world.openPage(chat);
+
+  await chat.quit();
+
+  await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
+});
