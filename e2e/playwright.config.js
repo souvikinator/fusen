@@ -23,9 +23,10 @@ const tables = [
 export default defineConfig({
   globalSetup: './guard.js',
   outputDir: '../dist/e2e-results',
-  // Every test has its own folder, ports and agent, so they can run side by side.
+  // Every test has its own folder, ports and agent, so they can run side by side. Each takes up to 1 GB of memory, and
+  // on a busy computer good tests fail.
   fullyParallel: true,
-  workers: 4,
+  workers: Number(process.env.E2E_WORKERS ?? 2),
   timeout: 90_000,
   expect: { timeout: 20_000 },
   // dist/e2e-status.html is the grid of last results; dist/e2e-report is Playwright's own report of one run.

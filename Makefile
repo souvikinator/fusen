@@ -52,6 +52,7 @@ e2e: build
 	node scripts/e2e-browser.mjs dist/fusen
 
 # Real agents against a fake model, clicked through in a browser. Needs the agents, tmux and Chrome.
+e2e-agents: FUSEN_SITE_URL = https://fusen.example/
 e2e-agents: build
 	npx playwright test -c e2e/playwright.config.js
 

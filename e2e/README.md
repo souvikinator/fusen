@@ -8,6 +8,9 @@ npx playwright test -c e2e/playwright.config.js --project=web    # the page alon
 npx playwright test -c e2e/playwright.config.js --project=claude-terminal -g "Ask again" --headed
 ```
 
+Two tests run at a time. Each takes up to 1 GB of memory, so set `E2E_WORKERS` to what your computer can take:
+`E2E_WORKERS=4 make e2e-agents`.
+
 Each run updates `dist/e2e-status.html`: the grid of last results, with the error, screenshot, video and terminal of
 every failure. `FUSEN_BIN=path` tests another build, such as the released one, and writes
 `dist/e2e-status-other-build.html` instead. Agents are found on your `PATH`, so put another version's folder first on it

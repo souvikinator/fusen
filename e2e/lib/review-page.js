@@ -11,9 +11,23 @@ export function reviewPage({ page, sandbox, pageId }) {
     return all.find((found) => found.body === body);
   };
   const card = page.locator('.pop');
+  // The page under review, inside fusen's own page around it.
   const frame = page.frameLocator('#fusen-page');
+  const tool = (name) => page.getByRole('button', { name, exact: true });
+  const pin = (number) => tool(`Comment ${number}`);
+  const pins = page.getByRole('button', { name: /^Comment \d+$/ });
   // The toolbar's agent status; toasts are status messages too.
   const status = page.getByRole('status', { name: /^(Agent|fusen)/ });
+
+  // For what a test needs to be there already: no clicks, the same request the page makes.
+  const post = async (fields) => {
+    const url = `http://127.0.0.1:${sandbox.env.FUSEN_PORT}/api/pages/${pageId}/comments`;
+    const headers = { 'content-type': 'application/json', 'x-fusen': '1' };
+    const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(fields) });
+    expect(response.ok, `posting ${fields.body}`).toBe(true);
+    const { comment } = await response.json();
+    return comment;
+  };
 
   // An agent that ended its turn and now waits for comments. The turn ends only once the page shows working, which
   // proves fusen has the turn the listener started.
@@ -50,7 +64,9 @@ export function reviewPage({ page, sandbox, pageId }) {
     if (await close.isVisible()) {
       await close.click();
     }
-    await page.getByRole('button', { name: 'Comment (C)' }).click();
+    await tool('Comment (C)').click();
+    // The page learns of comment mode by message: a click before that is an ordinary click.
+    await expect(frame.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
     await frame.locator(on).click();
     await send(body, mode);
     await expect.poll(async () => Boolean(await thread(body))).toBe(true);
@@ -66,7 +82,7 @@ export function reviewPage({ page, sandbox, pageId }) {
 
   const showThread = async (number) => {
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: `Comment ${number}`, exact: true }).click();
+    await pin(number).click();
     await expect(card.locator('.tnum')).toHaveText(`#${number}`);
   };
 
@@ -80,19 +96,28 @@ export function reviewPage({ page, sandbox, pageId }) {
     return (found?.replies ?? []).map((reply) => reply.body);
   };
 
+  // Where the page under review is scrolled to: nothing on screen says it.
+  const scrolledTo = () => frame.locator('body').evaluate(() => globalThis.scrollY);
+
   return {
     pageId,
     open,
     leave,
     leaveOnText,
+    send,
     showThread,
     followUp,
+    post,
+    listenTo,
+    scrolledTo,
     answers,
     thread,
     threads,
     card,
     status,
     frame,
-    listenTo,
+    tool,
+    pin,
+    pins,
   };
 }

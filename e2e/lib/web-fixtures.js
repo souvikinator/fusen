@@ -14,10 +14,10 @@ export const test = base.extend({
     const write = (file, text) => fs.writeFileSync(path.join(sandbox.project, file), text);
     const open = async (file, { title = 'Test page' } = {}) => {
       const { stdout } = await sandbox.fusen(['open', file, '--session', SESSION, '--title', title]);
-      const [, pageId] = stdout.match(/\/p\/(p_[0-9a-f]+)\//);
+      const [link, pageId] = stdout.match(/http:\S+\/p\/(p_[0-9a-f]+)\//);
       const review = reviewPage({ page, sandbox, pageId });
       await review.open();
-      return review;
+      return { ...review, link };
     };
     await use({ write, open });
   },
