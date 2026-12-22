@@ -11,7 +11,7 @@ const run = promisify(execFile);
 // FUSEN_BIN runs the cases against another build, such as the released one.
 export const binary = process.env.FUSEN_BIN ?? fileURLToPath(new URL('../../dist/fusen', import.meta.url));
 
-const freePort = () =>
+export const freePort = () =>
   new Promise((resolve, reject) => {
     const server = net.createServer();
     server.on('error', reject);
@@ -20,6 +20,8 @@ const freePort = () =>
       server.close(() => resolve(port));
     });
   });
+
+export const isRunning = (pid) => spawnSync('ps', ['-p', String(pid)]).status === 0;
 
 // Every process that was started inside this sandbox, however it detached itself: they all inherit FUSEN_HOME.
 function processesIn(fusenHome) {

@@ -11,8 +11,18 @@ export function reviewPage({ page, sandbox, pageId }) {
     return all.find((found) => found.body === body);
   };
   const card = page.locator('.pop');
+  const frame = page.frameLocator('#fusen-page');
   // The toolbar's agent status; toasts are status messages too.
   const status = page.getByRole('status', { name: /^(Agent|fusen)/ });
+
+  // An agent that ended its turn and now waits for comments. The turn ends only once the page shows working, which
+  // proves fusen has the turn the listener started.
+  const listenTo = async (agent) => {
+    const turn = agent.startTurn();
+    await expect(status).toHaveAccessibleName(/^Agent is working/);
+    await agent.endTurn();
+    return turn;
+  };
 
   const open = async () => {
     const url = `http://fusen.localhost:${sandbox.env.FUSEN_PORT}/p/${pageId}/`;
@@ -41,7 +51,7 @@ export function reviewPage({ page, sandbox, pageId }) {
       await close.click();
     }
     await page.getByRole('button', { name: 'Comment (C)' }).click();
-    await page.frameLocator('iframe').locator(on).click();
+    await frame.locator(on).click();
     await send(body, mode);
     await expect.poll(async () => Boolean(await thread(body))).toBe(true);
   };
@@ -60,9 +70,9 @@ export function reviewPage({ page, sandbox, pageId }) {
     await expect(card.locator('.tnum')).toHaveText(`#${number}`);
   };
 
-  const followUp = async (number, body) => {
+  const followUp = async (number, body, mode = 'Ask agent') => {
     await showThread(number);
-    await send(body, 'Ask agent');
+    await send(body, mode);
   };
 
   const answers = async (body) => {
@@ -70,5 +80,19 @@ export function reviewPage({ page, sandbox, pageId }) {
     return (found?.replies ?? []).map((reply) => reply.body);
   };
 
-  return { pageId, open, leave, leaveOnText, showThread, followUp, answers, thread, threads, card, status };
+  return {
+    pageId,
+    open,
+    leave,
+    leaveOnText,
+    showThread,
+    followUp,
+    answers,
+    thread,
+    threads,
+    card,
+    status,
+    frame,
+    listenTo,
+  };
 }

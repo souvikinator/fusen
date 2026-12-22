@@ -1,8 +1,6 @@
 // One chat with an agent in a terminal: what you type and what you see, the same for every agent.
 import { expect } from '@playwright/test';
-import { spawnSync } from 'node:child_process';
-
-const isRunning = (pid) => spawnSync('ps', ['-p', String(pid)]).status === 0;
+import { isRunning } from './sandbox.js';
 
 // Agents draw boxes and wrap lines, so text is looked for with both taken out.
 const squash = (text) => text.replaceAll(/[\s│┃▌▐▏▕|]+/g, '');

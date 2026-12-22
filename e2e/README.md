@@ -9,11 +9,13 @@ npx playwright test -c e2e/playwright.config.js --project=claude-terminal -g "As
 ```
 
 Each run updates `dist/e2e-status.html`: the grid of last results, with the error, screenshot, video and terminal of
-every failure. `FUSEN_BIN=path` tests another build, such as the released one, and writes `dist/e2e-status-other-build.html` instead. Agents are found on your `PATH`, so put another version's
-folder first on it to test that one.
+every failure. `FUSEN_BIN=path` tests another build, such as the released one, and writes
+`dist/e2e-status-other-build.html` instead. Agents are found on your `PATH`, so put another version's folder first on it
+to test that one.
 
 - `cases/`: written once, run on every agent and mode. The agent program is real; the model is a fake one.
-- `web/`: the page without an agent. A stand-in runs the hooks when the test says so.
+- `web/`: the page without an agent, and sharing it. A stand-in runs the hooks when the test says so. The Cloudflare tests
+  run fusen's Worker on your machine with `wrangler dev`, which `npx` downloads the first time: no account is needed.
 - `agents/`: what differs between agents. One file each, listed in `agents/index.js`.
 - `lib/`: the sandbox, terminals, fake model and what you do on a page.
 
