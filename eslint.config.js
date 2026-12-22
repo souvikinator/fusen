@@ -125,13 +125,13 @@ export default defineConfig([
   },
 
   {
-    files: ['internal/agents/**', 'test/**', 'scripts/**', 'eslint.config.js'],
+    files: ['internal/agents/**', 'test/**', 'e2e/**', 'scripts/**', 'eslint.config.js'],
     extends: [n.configs['flat/recommended-module']],
     languageOptions: { globals: globals.node },
   },
 
   {
-    files: ['test/**', 'scripts/**'],
+    files: ['test/**', 'e2e/**', 'scripts/**'],
     rules: { 'max-lines-per-function': 'off' },
   },
 
@@ -183,12 +183,16 @@ export default defineConfig([
   },
 
   {
-    // web/worker is left out: Cloudflare imports its entry point.
-    files: ['web/overlay/**', 'web/viewer/**', 'site/static/**', 'test/**', 'scripts/**'],
+    // web/worker and Playwright's config, guard and reporter are left out: Cloudflare and Playwright import them.
+    files: ['web/overlay/**', 'web/viewer/**', 'site/static/**', 'test/**', 'e2e/**', 'scripts/**'],
+    ignores: ['e2e/playwright.config.js', 'e2e/guard.js', 'e2e/report/status.js'],
     plugins: { 'import-x': importX },
     settings: { 'import-x/resolver-next': [servedAs, importX.createNodeResolver()] },
     rules: {
-      'import-x/no-unused-modules': ['error', { unusedExports: true, src: ['web', 'site/static', 'test', 'scripts'] }],
+      'import-x/no-unused-modules': [
+        'error',
+        { unusedExports: true, src: ['web', 'site/static', 'test', 'e2e', 'scripts'] },
+      ],
     },
   },
 

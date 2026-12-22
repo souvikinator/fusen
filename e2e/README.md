@@ -1,0 +1,55 @@
+# End-to-end tests
+
+Real clicks in a real browser, against the fusen in `dist/`.
+
+```sh
+make e2e-agents                                                  # every agent, every case
+npx playwright test -c e2e/playwright.config.js --project=web    # the page alone: needs only Chrome
+npx playwright test -c e2e/playwright.config.js --project=claude-terminal -g "Ask again" --headed
+```
+
+Each run updates `dist/e2e-status.html`: the grid of last results, with the error, screenshot, video and terminal of
+every failure. `FUSEN_BIN=path` tests another build, such as the released one. Agents are found on your `PATH`, so put another version's
+folder first on it to test that one.
+
+- `cases/`: written once, run on every agent and mode. The agent program is real; the model is a fake one.
+- `web/`: the page without an agent. A stand-in runs the hooks when the test says so.
+- `agents/`: what differs between agents. One file each, listed in `agents/index.js`.
+- `lib/`: the sandbox, terminals, fake model and what you do on a page.
+
+## Rules
+
+- **Nothing touches your own setup.** Every test has its own home folder, ports and fusen. Start programs only with the
+  sandbox's environment. `guard.js` fails the run if fusen's part of your own agents' files changed.
+- **No sleeps.** Wait for what you expect (`expect.poll`, `toHaveText`), and use `world.hold()` for a command that has
+  to run until the test has done something.
+- **Test through the page and the terminal**, as a person would. Read fusen's record (`review.thread`) to check what
+  they can't show. Never change fusen to make a test pass.
+- **A case that fails because of fusen stays failing**, with a `bug` annotation that says what goes wrong.
+- **A case an agent can't do is skipped** with `test.skip(condition, reason)`; the grid shows the reason. The condition
+  is a field of the agent, never its name.
+
+## How the agent knows what to do
+
+The fake model does what the newest message says: `[[run COMMAND]]` runs it in the shell, `[[say TEXT]]` answers with
+it, in the comment's thread or in the chat. So a test writes the agent's part into what it types or asks.
+
+## Adding an agent
+
+| Field             | What it is                                                                                   |
+| ----------------- | -------------------------------------------------------------------------------------------- |
+| `label`           | The name fusen shows on the page, as in "Agent is listening (Claude Code)"                   |
+| `column`          | The name in the grid, when one agent has several modes (default: `label`)                    |
+| `program`         | Its command; `--version` gives the version the grid shows                                    |
+| `oldest`          | The oldest version fusen supports, if there is one; an older one is skipped                  |
+| `shell`           | The name of its shell tool, as the model sees it                                             |
+| `shellCall`       | The tool call that runs a command: `{ name, arguments }`                                     |
+| `sessionVariable` | The variable that holds the session id in its shell                                          |
+| `setUp`           | Writes the settings of an agent set up before, runs `fusen install`, returns the environment |
+| `command`         | How to start it, or with a session, how to open that chat again                              |
+| `isReady`         | Whether this screen shows it at its prompt                                                   |
+| `isWorking`       | Whether this screen shows it working                                                         |
+| `stopKey`         | The key that stops a turn                                                                    |
+| `quitCommand`     | What you type to quit                                                                        |
+| `newChatCommand`  | What you type to start a new chat in the same window                                         |
+| `headless`        | Runs one prompt without a window, optionally in an earlier chat, and gives what it said      |

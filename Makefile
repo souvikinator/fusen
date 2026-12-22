@@ -10,7 +10,7 @@ PKGS := ./cmd/... ./internal/... ./web/...
 # deadcode and govulncheck read the standard library GOROOT and PATH point at, which must be the repo's Go.
 REPO_GO = GOROOT="$$(go env GOROOT)" PATH="$$(go env GOROOT)/bin:$$PATH"
 
-.PHONY: build test lint vuln fmt tools check check-js release install-dev e2e e2e-worker e2e-cloud doc-shots docs docs-build docs-deploy brand clean
+.PHONY: build test lint vuln fmt tools check check-js release install-dev e2e e2e-agents e2e-worker e2e-cloud doc-shots docs docs-build docs-deploy brand clean
 
 build:
 	go build -trimpath -ldflags "$$(scripts/ldflags.sh)" -o dist/fusen ./cmd/fusen
@@ -50,6 +50,10 @@ install-dev:
 e2e: FUSEN_SITE_URL = https://fusen.example/
 e2e: build
 	node scripts/e2e-browser.mjs dist/fusen
+
+# Real agents against a fake model, clicked through in a browser. Needs the agents, tmux and Chrome.
+e2e-agents: build
+	npx playwright test -c e2e/playwright.config.js
 
 e2e-worker:
 	FUSEN_WORKER_E2E=1 go test -count=1 -run TestWorkerOnWrangler ./internal/cloudflare

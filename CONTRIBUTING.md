@@ -47,6 +47,10 @@ make fmt      # format the Go and Python code
 CI runs `make check` and `make e2e`. `make e2e` uses ports 4797 to 4799; set `E2E_PORT` to move them. `make e2e-worker` runs the Worker in `wrangler dev`, and
 `make e2e-cloud` deploys a throwaway Worker to a Cloudflare account you name (see the Makefile).
 
+`make e2e-agents` runs real agents (only Claude Code so far) in a terminal against a fake model, so it costs nothing to
+run, and clicks through the page as you would. It needs `claude`, `tmux` and Chrome. Add `--headed` to
+`npx playwright test -c e2e/playwright.config.js` to watch, and set `FUSEN_BIN` to test another build.
+
 ## Where things are
 
 | Path              | What it is                                                                               |
@@ -60,6 +64,7 @@ CI runs `make check` and `make e2e`. `make e2e` uses ports 4797 to 4799; set `E2
 | `web/worker`      | the Cloudflare Worker that serves shared links                                           |
 | `web/viewer`      | the viewer for pages published as gists                                                  |
 | `site`            | the docs site (Hugo)                                                                     |
+| `e2e`             | End-to-end tests with real agents                                                        |
 | `test`, `scripts` | JavaScript tests and the browser end-to-end scripts                                      |
 
 ## Rules

@@ -1,0 +1,95 @@
+// A folder of its own for one test: its own fusen on its own ports, a home, a project to work in and nothing of yours.
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { expect } from '@playwright/test';
+
+const run = promisify(execFile);
+// FUSEN_BIN runs the cases against another build, such as the released one.
+export const binary = process.env.FUSEN_BIN ?? fileURLToPath(new URL('../../dist/fusen', import.meta.url));
+
+const freePort = () =>
+  new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
+
+// Every process that was started inside this sandbox, however it detached itself: they all inherit FUSEN_HOME.
+function processesIn(fusenHome) {
+  const listed = execFileSync('ps', ['axeww', '-o', 'pid=,command='], { encoding: 'utf8', maxBuffer: 2 ** 26 });
+  return listed
+    .split('\n')
+    .filter((line) => line.includes(`FUSEN_HOME=${fusenHome}`))
+    .map((line) => line.trim().split(' ', 1)[0]);
+}
+
+export async function createSandbox() {
+  // Under /tmp, not the system's temporary folder: a socket's path may only be about 100 characters long, and on a
+  // Mac that folder alone takes half of them. Agents know their folder by its real path, and there /tmp is a link.
+  const root = fs.realpathSync(fs.mkdtempSync('/tmp/fusen-agents-'));
+  const folder = (name) => {
+    const made = path.join(root, name);
+    fs.mkdirSync(made, { recursive: true });
+    return made;
+  };
+  const project = folder('project');
+  const fusenHome = folder('fusen');
+  const bin = folder('bin');
+  // A copy, not a link, so every process of this sandbox's fusen can be told from all others by its path.
+  const program = path.join(bin, 'fusen');
+  fs.copyFileSync(binary, program, fs.constants.COPYFILE_FICLONE);
+  const [port, guestPort, contentPort] = await Promise.all([freePort(), freePort(), freePort()]);
+  // Built from nothing, so no setting of the agent session that runs the tests reaches the agent under test.
+  const env = {
+    PATH: `${bin}${path.delimiter}${process.env.PATH}`,
+    // A home of its own. A fusen server updates every agent integration it finds under HOME when it is the `fusen`
+    // on PATH, as this one is, so with your HOME it would point your own hooks at this folder.
+    HOME: folder('home'),
+    TERM: 'xterm-256color',
+    LANG: 'en_US.UTF-8',
+    FUSEN_HOME: fusenHome,
+    FUSEN_PORT: String(port),
+    FUSEN_GUEST_PORT: String(guestPort),
+    FUSEN_CONTENT_PORT: String(contentPort),
+    FUSEN_NO_BROWSER: '1',
+  };
+  // Never the blocking kind: `fusen stop` waits for the server to be gone, and only this process can reap it.
+  const fusen = (args, extra = {}) => {
+    const running = run(program, args, { cwd: project, env: { ...env, ...extra } });
+    // Agents give a hook its details as input and then close it. A hook waits for that end.
+    running.child.stdin.end();
+    return running;
+  };
+  // For a command that keeps running, such as a listener. `remove` ends it.
+  const start = (args) => spawn(program, args, { cwd: project, env, stdio: ['ignore', 'ignore', 'pipe'] });
+  const api = async (route) => {
+    const response = await fetch(`http://127.0.0.1:${port}${route}`);
+    return response.json();
+  };
+  const serve = async () => {
+    spawn(program, ['serve'], { env, cwd: project, stdio: 'ignore' }).unref();
+    // Up as soon as anything answers on the port.
+    await expect(() => fetch(`http://127.0.0.1:${port}/`)).toPass();
+  };
+  const hooksRunning = () => spawnSync('pgrep', ['-f', `${program} hook`], { encoding: 'utf8' }).stdout.trim();
+  const remove = async () => {
+    try {
+      await fusen(['stop']);
+    } finally {
+      // Agents leave daemons and listeners behind on purpose. Here nobody comes back for them.
+      const left = processesIn(fusenHome);
+      if (left.length > 0) {
+        spawnSync('kill', ['-9', ...left]);
+      }
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+    }
+  };
+  return { root, project, env, folder, fusen, start, api, serve, hooksRunning, remove };
+}
