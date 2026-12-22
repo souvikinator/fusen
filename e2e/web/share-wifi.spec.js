@@ -1,0 +1,510 @@
+// Sharing on the same wifi: the owner in the Share panel, and others who open the link.
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { markedTags, reportPage } from '../lib/page-text.js';
+import { expect, PHONE, test } from '../lib/share-fixtures.js';
+import { reviewPage } from '../lib/review-page.js';
+import { collaborator, editRecord, givenTo, needsWifi, presence, redacted, sharePanel, visit } from '../lib/sharing.js';
+
+async function openReport(site, sandbox, text = reportPage()) {
+  site.write('report.html', text);
+  const review = await site.open('report.html');
+  await needsWifi(sandbox, review.pageId);
+  return review;
+}
+
+async function shareOnWifi(page) {
+  const share = sharePanel(page);
+  await share.open();
+  const link = await share.turnOn('Same wifi');
+  await share.close();
+  return link;
+}
+
+async function answeredAsk({ review, agent }, body, answer, options) {
+  await review.leave(body, options);
+  const thread = await review.thread(body);
+  await agent.reply(thread.id, answer);
+  await expect.poll(() => review.answers(body)).toEqual([answer]);
+}
+
+test('turning wifi on asks first, then gives a link, its QR code and how long it works', async ({
+  site,
+  sandbox,
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openReport(site, sandbox);
+  const share = sharePanel(page);
+  await share.open();
+  await expect(share.version).toHaveText('Not published yet');
+  await expect(share.note).toHaveText('Turn on a place to share it');
+  await expect(share.panel.getByRole('button', { name: 'Publish update' })).toBeHidden();
+  await expect(share.panel.getByRole('button', { name: 'Download the HTML' })).toBeVisible();
+  for (const name of ['Same wifi', 'Cloudflare', 'GitHub gist']) {
+    await expect(share.place(name)).toBeVisible();
+  }
+
+  await share.place('Same wifi').click();
+
+  await expect(share.confirm).toContainText('Shares version 1 here.');
+  await expect(share.confirm.getByRole('combobox')).toBeVisible();
+  await expect(share.link).toBeHidden();
+  await share.confirm.getByRole('button', { name: 'Turn on' }).click();
+  await expect(share.place('Same wifi')).toBeChecked();
+  await expect(share.version).toHaveText('Version 1');
+  await expect(share.tool).toHaveAccessibleName('Shared');
+  const guestPort = sandbox.env.FUSEN_GUEST_PORT;
+  await expect
+    .poll(async () => redacted(await share.link.inputValue()))
+    .toMatch(new RegExp(String.raw`^http://[\d.]+:${guestPort}/s/…/$`));
+
+  const qrButton = share.panel.getByRole('button', { name: 'QR code' });
+  const qr = share.panel.getByRole('img', { name: 'QR code' });
+  await expect(qr).toBeHidden();
+  await expect(qrButton).toHaveAttribute('aria-pressed', 'false');
+  await qrButton.click();
+  await expect(qrButton).toHaveAttribute('aria-pressed', 'true');
+  // What a phone's camera would read from the picture.
+  const scanned = await qr.evaluate(async (svg) => {
+    const image = new globalThis.Image();
+    image.src = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+    await image.decode();
+    const canvas = Object.assign(globalThis.document.createElement('canvas'), { width: 400, height: 400 });
+    canvas.getContext('2d').drawImage(image, 0, 0, 400, 400);
+    const found = await new globalThis.BarcodeDetector({ formats: ['qr_code'] }).detect(canvas);
+    return found[0]?.rawValue ?? '';
+  });
+  expect(scanned === (await share.link.inputValue()), 'the QR code reads as the link').toBe(true);
+  await qrButton.click();
+  await expect(qr).toBeHidden();
+
+  await share.panel.getByRole('button', { name: 'Copy' }).click();
+  await expect(share.panel.getByRole('button', { name: 'Copied' })).toBeVisible();
+
+  const until = share.panel.locator('.meta span');
+  await expect(until).toContainText('Works until');
+  const before = await until.textContent();
+  await share.panel.getByRole('combobox', { name: 'Change how long the link works' }).selectOption('30d');
+  await expect(until).not.toHaveText(before);
+  await expect(until).toContainText('Works until');
+});
+
+test('edits after sharing stay on the laptop until the owner publishes them', async ({ site, sandbox, page }) => {
+  const review = await openReport(site, sandbox);
+  await shareOnWifi(page);
+  const share = sharePanel(page);
+
+  site.write('report.html', reportPage({ end: 'The end. Rolled back at 15:40.' }));
+
+  // With Share closed, a pill by the toolbar says it.
+  await expect(share.pill).toBeVisible();
+  await expect(share.tool).toHaveAccessibleName(/not published/);
+  await share.open();
+  await expect(share.note).toHaveText(/not published$/);
+  await share.close();
+  await share.pill.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(share.pill).toBeHidden();
+  await expect(share.tool).toHaveAccessibleName('Shared');
+  await share.open();
+  await expect(share.version).toHaveText('Version 2');
+  await expect(share.note).toHaveText('Up to date');
+
+  const published = reportPage({ end: 'The end. Rolled back at 15:40.' });
+  site.write('report.html', reportPage({ end: 'The end. Rolled back at 15:40.', style: 'h1{color:green}' }));
+  await expect(share.note).toHaveText(/not published$/);
+  await expect.poll(() => markedTags(review.frame)).toBe('H1');
+  site.write('report.html', published);
+  await expect(share.note).toHaveText('Up to date');
+});
+
+test('turning wifi off takes the link away, and on again shares the published version', async ({
+  site,
+  sandbox,
+  page,
+}) => {
+  await openReport(site, sandbox);
+  const share = sharePanel(page);
+  await share.open();
+  await share.turnOn('Same wifi');
+
+  await share.place('Same wifi').click();
+  await expect(share.confirm).toContainText('People on your network lose the page.');
+  await share.confirm.getByRole('button', { name: 'Turn off' }).click();
+  await expect(share.place('Same wifi')).not.toBeChecked();
+  await expect(share.link).toBeHidden();
+  await expect(share.note).toHaveText('Not shared anywhere');
+
+  site.write('report.html', reportPage({ end: 'The end. Not out yet.' }));
+  await share.place('Same wifi').click();
+  await expect(share.confirm).toContainText('Shares version 1 here.');
+  await share.confirm.getByRole('button', { name: 'Turn on' }).click();
+  await expect(share.link).toHaveValue(/\/s\//);
+  await expect(share.version).toHaveText('Version 1');
+  await expect(share.note).toHaveText(/not published$/);
+});
+
+test('a page with a secret needs a tick before it goes out, as a link or a file', async ({ site, sandbox, page }) => {
+  const leaky = `<link rel="stylesheet" href="missing.css"><p id="first">token sk-${'a1B2'.repeat(10)}</p>`;
+  await openReport(site, sandbox, leaky);
+  const share = sharePanel(page);
+  await share.open();
+
+  await share.panel.getByRole('button', { name: 'Download the HTML' }).click();
+
+  const download = share.confirm.getByRole('button', { name: 'Download' });
+  await expect(share.confirm).toContainText('contains secrets');
+  await expect(download).toBeDisabled();
+  await share.confirm.getByRole('checkbox').check();
+  const saved = page.waitForEvent('download');
+  await download.click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toBe('report.html');
+
+  await share.place('Same wifi').click();
+
+  const turnOn = share.confirm.getByRole('button', { name: 'Turn on' });
+  await expect(share.confirm).toContainText('contains secrets');
+  await expect(turnOn).toBeDisabled();
+  await share.confirm.getByRole('checkbox').check();
+  await turnOn.click();
+  await expect(page.locator('.toast')).toContainText('Same wifi is on with version 1 · 1 reference left out');
+});
+
+// What the page needs from the folder around it: a style sheet, a picture and a page in a frame.
+const NEARBY =
+  '<link rel="stylesheet" href="style.css"><img alt="chart" src="chart.svg"><iframe id="inner" src="inner.html"></iframe>';
+
+const localReferences = (copy) =>
+  copy
+    .locator('[src], link[href]')
+    .evaluateAll((found) =>
+      found
+        .map((element) => element.getAttribute('src') ?? element.getAttribute('href'))
+        .filter((address) => !/^(data:|about:|https?:|#)/.test(address)),
+    );
+
+test('a page that changes with Turn on open goes out as it now is, complete in the link and the file', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  site.write('style.css', 'h1{color:rgb(200, 0, 0)}');
+  site.write(
+    'chart.svg',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20"/></svg>',
+  );
+  site.write('inner.html', '<p>Only in the frame</p>');
+  const review = await openReport(site, sandbox, reportPage({ extra: NEARBY }));
+  const share = sharePanel(page);
+  await share.open();
+  await share.place('Same wifi').click();
+  await expect(share.confirm).toContainText('Shares version 1 here.');
+
+  const lookedAgain = page.waitForResponse((response) => response.url().endsWith('/publish/preview'));
+  site.write('report.html', reportPage({ version: 'v2', extra: NEARBY }));
+  await lookedAgain;
+  await expect(review.frame.locator('h1')).toHaveText('Latency RCA v2');
+  await share.confirm.getByRole('button', { name: 'Turn on' }).click();
+
+  await expect(share.place('Same wifi')).toBeChecked();
+  await expect(page.getByText('The page changed since you looked.')).toHaveCount(0);
+  const link = await share.link.inputValue();
+  const saved = page.waitForEvent('download');
+  await share.panel.getByRole('button', { name: 'Download the HTML' }).click();
+  const download = await saved;
+  const copy = path.join(sandbox.folder('elsewhere'), 'copy.html');
+  await download.saveAs(copy);
+
+  const guest = collaborator(await join());
+  await visit(guest.page, link);
+  const file = await join();
+  await file.goto(pathToFileURL(copy).href);
+  for (const shown of [guest.content, file]) {
+    await expect(shown.locator('h1')).toHaveText('Latency RCA v2');
+    await expect(shown.locator('h1')).toHaveCSS('color', 'rgb(200, 0, 0)');
+    await expect(shown.locator('img')).toHaveJSProperty('naturalWidth', 40);
+    // Blank: not the page that was there, and no error page either.
+    await expect(shown.frameLocator('#inner').locator('body')).toHaveText('');
+  }
+  expect(await localReferences(file)).toEqual([]);
+});
+
+test('a wifi link made on another network is paused until it is shared on this one', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  const review = await openReport(site, sandbox);
+  await shareOnWifi(page);
+  await sandbox.fusen(['stop']);
+  editRecord(sandbox, review.pageId, (record) => {
+    record.shares[0].network = '203.0.113.0/24';
+  });
+  await sandbox.serve();
+  await review.open();
+  const share = sharePanel(page);
+
+  await expect(share.tool).toHaveAccessibleName('Share · Same wifi is paused');
+  await expect(share.tool.locator('.stuck')).toBeVisible();
+  await share.open();
+  await expect(share.panel).toContainText('Paused: made on another network');
+  await expect(share.panel).toContainText('It works again when you’re back on that network.');
+  await expect(share.link).toBeHidden();
+  await share.panel.getByRole('button', { name: 'Share on this network' }).click();
+  await expect(share.confirm).toContainText('Makes a link for this network, with version 1.');
+  await share.confirm.getByRole('button', { name: 'Turn on' }).click();
+
+  await expect(share.link).toHaveValue(/\/s\//);
+  await expect(share.tool).toHaveAccessibleName('Shared');
+  await expect(share.tool.locator('.stuck')).toHaveCount(0);
+  const guest = collaborator(await join());
+  await visit(guest.page, await share.link.inputValue());
+  await expect(guest.content.locator('h1')).toHaveText('Latency RCA v1');
+});
+
+test('two guests and two owner tabs see each other’s comments, replies and resolves live', async ({
+  site,
+  sandbox,
+  page,
+  context,
+  join,
+}) => {
+  const review = await openReport(site, sandbox);
+  const link = await shareOnWifi(page);
+  const secondTab = await context.newPage();
+  const tab = reviewPage({ page: secondTab, sandbox, pageId: review.pageId });
+  await tab.open();
+  const ana = collaborator(await join());
+  const bo = collaborator(await join());
+  await visit(ana.page, link);
+  await visit(bo.page, link);
+  const everyone = [review.pins, tab.pins, ana.pins, bo.pins];
+  const counts = async (number) => {
+    for (const pins of everyone) {
+      await expect(pins).toHaveCount(number);
+    }
+  };
+
+  await ana.comment('Ana asks', { on: '#first', name: 'Ana' });
+  await counts(1);
+  await bo.comment('Bo asks', { on: '#second', name: 'Bo' });
+  await counts(2);
+  await tab.showThread(1);
+  await bo.openThread(1);
+  await bo.reply('Bo answers Ana');
+
+  await expect(tab.card.locator('.msg .body')).toHaveText(['Ana asks', 'Bo answers Ana']);
+  await ana.openThread(1);
+  await expect(ana.bodies).toHaveText(['Ana asks', 'Bo answers Ana']);
+  await review.showThread(1);
+  await expect(review.card.locator('.msg .body')).toHaveText(['Ana asks', 'Bo answers Ana']);
+
+  await review.card.getByRole('button', { name: 'Resolve' }).click();
+  // An open card keeps its pin, so the others see it change there and lose the pin once they close it.
+  await expect(tab.card.getByRole('button', { name: 'Reopen' })).toBeVisible();
+  for (const viewer of [secondTab, ana.page, bo.page]) {
+    await viewer.keyboard.press('Escape');
+  }
+  await counts(1);
+});
+
+test('a guest sees the page and the public comments, never what is private', async ({
+  site,
+  sandbox,
+  page,
+  agent,
+  join,
+}) => {
+  const review = await openReport(site, sandbox);
+  await answeredAsk({ review, agent }, 'Is Monday too soon?', 'Tuesday is safer.', { on: '#first' });
+  await review.followUp(1, 'Draft a rollback note for me', 'Ask agent privately');
+  // An agent is told to reply to the follow-up's own id, which keeps the answer as private as the question.
+  await expect.poll(() => review.answers('Is Monday too soon?')).toHaveLength(2);
+  const { replies } = await review.thread('Is Monday too soon?');
+  await agent.reply(replies.at(-1).id, 'Here is the secret draft.');
+  await expect.poll(() => review.answers('Is Monday too soon?')).toHaveLength(3);
+  await answeredAsk({ review, agent }, 'Is the alert noisy?', 'Very noisy, privately.', {
+    on: '#second',
+    mode: 'Ask agent privately',
+  });
+  const link = await shareOnWifi(page);
+  const secrets = /rollback note|secret draft|alert noisy|noisy, privately/;
+
+  const guest = collaborator(await join());
+  await visit(guest.page, link);
+
+  await expect(guest.pins).toHaveCount(1);
+  await guest.openThread(1);
+  await expect(guest.bodies).toHaveText(['Is Monday too soon?', 'Tuesday is safer.']);
+  await expect(guest.card).not.toContainText(secrets);
+  await guest.close();
+  // Also nothing hidden in what the guest's browser is given.
+  expect(await givenTo(guest.page)).toContain('Tuesday is safer.');
+  expect(await givenTo(guest.page)).not.toMatch(secrets);
+
+  // Nor when something private is written while the guest is on the page.
+  await review.leave('Another secret draft', { on: '#end', mode: 'Ask agent privately' });
+  await review.leave('Public afterwards', { on: '#end', mode: 'Comment' });
+  await expect(guest.pins).toHaveCount(2);
+  expect(await givenTo(guest.page)).not.toMatch(secrets);
+});
+
+test('a guest gets a boxed-in copy of the page, with fewer tools than the owner', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  fs.writeFileSync(path.join(sandbox.project, '.env'), 'API_KEY=not-a-real-key');
+  const port = sandbox.env.FUSEN_PORT;
+  const hostile = `<output id="hostile"></output><script>
+  (async () => {
+    const out = [];
+    for (const [name, url] of [['overview', 'http://127.0.0.1:${port}/api/overview'],
+      ['pending', 'http://127.0.0.1:${port}/api/pending?cwd=/'], ['envFile', '.env']]) {
+      try { out.push(name + ': ' + (await fetch(url)).status); } catch { out.push(name + ': blocked'); }
+    }
+    try { out.push('shell: ' + parent.document.title); } catch { out.push('shell: blocked'); }
+    document.getElementById('hostile').textContent = out.join(', ');
+  })();
+</script>`;
+  await openReport(site, sandbox, reportPage({ extra: hostile }));
+  const link = await shareOnWifi(page);
+
+  const guest = collaborator(await join());
+  await visit(guest.page, link);
+
+  await expect(guest.page.locator('iframe')).not.toHaveAttribute('sandbox', /allow-same-origin/);
+  const out = guest.content.locator('#hostile');
+  await expect(out).toContainText('shell: blocked');
+  await expect(out).not.toContainText(': 200');
+  for (const name of ['Comment (C)', 'Comments', 'More']) {
+    await expect(guest.page.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+  await expect(guest.page.getByRole('button', { name: /^(Pages|Share)/ })).toHaveCount(0);
+  await expect(guest.page.getByRole('status', { name: /^(Agent|fusen)/ })).toHaveCount(0);
+  // The fusen mark stands alone where the owner has the page's name.
+  await expect(guest.page.locator('.toolbar span.pagename')).toHaveText('');
+  await guest.page.keyboard.press('p');
+  await guest.page.keyboard.press('c');
+  // C answered, so P had its turn and did nothing.
+  await expect(guest.page.getByRole('button', { name: 'Comment (C)' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(guest.page.locator('.pal')).toHaveCount(0);
+});
+
+test('a guest comments under their name, and both sides see who is here', async ({ site, sandbox, page, join }) => {
+  const review = await openReport(site, sandbox);
+  const link = await shareOnWifi(page);
+  const owner = presence(page);
+  await expect(owner.faces).toBeHidden();
+
+  const guest = collaborator(await join());
+  await visit(guest.page, link);
+
+  const others = presence(guest.page);
+  await expect(others.faces).toHaveAccessibleName('2 here: you, Owner');
+  await expect(others.faces).toHaveText('O');
+  await others.expectPeople(['You', 'Owner'], ['Here now', 'On their computer']);
+  await expect(owner.faces).toHaveAccessibleName('2 here: you, Guest');
+  await expect(page.locator('.toast')).toContainText('Guest opened the page');
+
+  await guest.compose('#first');
+  await expect(guest.card.getByRole('textbox', { name: 'Your name' })).toBeFocused();
+  await expect(guest.card.getByRole('button', { name: 'Who sees it' })).toHaveCount(0);
+  await expect(guest.card.locator('.hint')).toHaveText('Everyone on the link sees it.');
+  await guest.post('From a guest', 'Ana');
+
+  await expect
+    .poll(async () => {
+      const thread = await review.thread('From a guest');
+      return thread && [thread.author, thread.guestName, thread.status];
+    })
+    .toEqual(['guest', 'Ana', 'posted']);
+  await guest.openThread(1);
+  await expect(guest.card.getByRole('button', { name: 'Delete message' })).toHaveCount(1);
+  await expect(guest.card.getByRole('button', { name: 'Resolve' })).toHaveCount(0);
+  await guest.close();
+
+  await expect(owner.faces).toHaveAccessibleName('2 here: you, Ana');
+  await owner.expectPeople(['You', 'Ana'], ['Here now', 'On the wifi link']);
+  await expect(page.locator('.toast').filter({ hasText: 'opened the page' })).toHaveCount(0);
+  await guest.page.getByRole('button', { name: 'More' }).click();
+  await expect(guest.page.getByRole('menuitem', { name: 'Name: Ana' })).toBeVisible();
+  await guest.page.keyboard.press('Escape');
+
+  await guest.page.close();
+  await expect(owner.faces).toBeHidden();
+});
+
+test('a guest who replies for the first time is asked for a name too', async ({ site, sandbox, page, join }) => {
+  const review = await openReport(site, sandbox);
+  await review.leave('Is this right?', { mode: 'Comment' });
+  const link = await shareOnWifi(page);
+  const guest = collaborator(await join());
+  await visit(guest.page, link);
+
+  await guest.openThread(1);
+
+  const name = guest.card.getByRole('textbox', { name: 'Your name' });
+  await expect(name).toBeVisible();
+  const box = await guest.card.getByRole('textbox', { name: 'Reply' }).boundingBox();
+  const above = await name.boundingBox();
+  expect(above.y).toBeLessThan(box.y);
+});
+
+test('a new guest on a phone is asked for a name on the sheet', async ({ site, sandbox, page, join }) => {
+  await openReport(site, sandbox);
+  const link = await shareOnWifi(page);
+  const phone = await join(PHONE);
+  await visit(phone, link);
+
+  await phone.getByRole('button', { name: 'Comment (C)' }).tap();
+  await phone.frameLocator('iframe').locator('#title').tap();
+
+  await expect(phone.locator('.sheet').getByRole('textbox', { name: 'Your name' })).toBeVisible();
+});
+
+test('a guest with one tab too many is told to close one', async ({ site, sandbox, page, join }) => {
+  await openReport(site, sandbox);
+  const link = await shareOnWifi(page);
+  const settings = path.join(sandbox.env.FUSEN_HOME, 'settings.json');
+  fs.writeFileSync(settings, JSON.stringify({ limits: { tabsPerGuest: 1 } }));
+  const first = await join();
+  await visit(first, link);
+  await expect(presence(page).faces).toHaveAccessibleName('2 here: you, Guest');
+
+  const second = await first.context().newPage();
+  await visit(second, link);
+
+  await expect(second.locator('.toast')).toContainText('Too many tabs open on this page. Close one and try again.');
+});
+
+test('a guest gets what the owner publishes, with the changed heading marked', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  await openReport(site, sandbox);
+  const link = await shareOnWifi(page);
+  const guest = collaborator(await join());
+  await visit(guest.page, link);
+  const heading = guest.content.locator('h1');
+  await expect(heading).toHaveText('Latency RCA v1');
+
+  site.write('report.html', reportPage({ style: 'h1{color:green}' }));
+  const { pill } = sharePanel(page);
+  await expect(pill).toBeVisible();
+  // Not even a reload gets the guest what isn't published.
+  await guest.page.reload();
+  await expect(heading).toHaveCSS('color', 'rgb(0, 0, 0)');
+  await pill.getByRole('button', { name: 'Publish', exact: true }).click();
+
+  await expect(heading).toHaveCSS('color', 'rgb(0, 128, 0)');
+  await expect.poll(() => markedTags(guest.content)).toBe('H1');
+});

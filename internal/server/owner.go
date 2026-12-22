@@ -10,7 +10,6 @@ import (
 
 	"github.com/souvikinator/fusen/internal/agents"
 	"github.com/souvikinator/fusen/internal/handoff"
-	"github.com/souvikinator/fusen/internal/inside"
 	"github.com/souvikinator/fusen/internal/overlay"
 	"github.com/souvikinator/fusen/internal/people"
 	"github.com/souvikinator/fusen/internal/presence"
@@ -41,18 +40,20 @@ func (s *Server) ownerHandler() http.Handler {
 	mux.HandleFunc("GET /api/pages/{page}/socket", s.pageSocket)
 	mux.HandleFunc("GET /api/pages/{page}/download", s.download)
 	handle("POST /api/pages/{page}/comments", s.addComment)
-	handle("POST /api/pages/{page}/done", s.finishReview)
-	handle("POST /api/pages/{page}/reopen", s.reopenReview)
 	handle("DELETE /api/pages/{page}", s.removePage)
 	handle("DELETE /api/pages/{page}/comments/{comment}", s.deleteComment)
 	handle("POST /api/pages/{page}/comments/{comment}/resolve", s.commentAction("resolve"))
 	handle("POST /api/pages/{page}/comments/{comment}/reopen", s.commentAction("reopen"))
 	handle("POST /api/pages/{page}/comments/{comment}/public", s.commentAction("public"))
+	handle("POST /api/pages/{page}/comments/{comment}/ask-again", s.commentAction("ask-again"))
 
 	byKey("POST /api/pages", api(s.log, s.openPage))
 	byKey("POST /api/comments/{comment}/reply", api(s.log, s.reply))
 	byKey("GET /api/pending", api(s.log, s.pending))
 	byKey("GET /api/wait", http.HandlerFunc(s.wait))
+	byKey("POST /api/turn-started", api(s.log, s.turnStarted))
+	byKey("POST /api/turn-ended", api(s.log, s.turnEnded))
+	byKey("POST /api/session-ended", api(s.log, s.sessionEnded))
 	byKey("POST /api/handoffs/{handoff}/confirm", api(s.log, s.confirmHandoff))
 	byKey("POST /api/handoffs/{handoff}/release", api(s.log, s.releaseHandoff))
 	byKey("POST /api/stop", api(s.log, s.stop))
@@ -62,7 +63,7 @@ func (s *Server) ownerHandler() http.Handler {
 }
 
 func (s *Server) health(*http.Request) (any, error) {
-	return map[string]any{"pid": os.Getpid(), fusenVersionKey: s.version}, nil
+	return map[string]any{"pid": os.Getpid(), versionKey: s.version}, nil
 }
 
 func (s *Server) stop(*http.Request) (any, error) {
@@ -82,7 +83,6 @@ type agentView struct {
 	Name  store.Optional `json:"name"`
 	Label store.Optional `json:"label"`
 	State presence.State `json:"state"`
-	Mode  store.Optional `json:"mode"`
 }
 
 func (s *Server) agentOf(page *store.Page) agentView {
@@ -95,7 +95,6 @@ func (s *Server) agentOf(page *store.Page) agentView {
 		Name:  store.Optional(name),
 		Label: store.Optional(agents.Label(name)),
 		State: status.State,
-		Mode:  store.Optional(status.Mode),
 	}
 }
 
@@ -120,18 +119,21 @@ func (s *Server) getPage(r *http.Request) (any, error) {
 }
 
 type summary struct {
-	ID          string           `json:"id"`
-	Title       string           `json:"title"`
-	File        string           `json:"file"`
-	Folder      string           `json:"folder"`
-	Session     store.Optional   `json:"session"`
-	Status      store.PageStatus `json:"status"`
-	URL         string           `json:"url"`
-	ActiveAt    store.Time       `json:"activeAt"`
-	Live        []string         `json:"live"`
-	Open        int              `json:"open"`
-	OpenThreads []threadLine     `json:"openThreads"`
-	Heard       []heard          `json:"heard"`
+	ID       string         `json:"id"`
+	Title    string         `json:"title"`
+	File     string         `json:"file"`
+	Folder   string         `json:"folder"`
+	Session  store.Optional `json:"session"`
+	URL      string         `json:"url"`
+	ActiveAt store.Time     `json:"activeAt"`
+	Live     []string       `json:"live"`
+	Open     int            `json:"open"`
+	// Unanswered counts the threads that say No answer, which the owner may ask again.
+	Unanswered int `json:"unanswered"`
+	// Waiting counts the threads with an ask that waits to go to the agent.
+	Waiting     int          `json:"waiting"`
+	OpenThreads []threadLine `json:"openThreads"`
+	Heard       []heard      `json:"heard"`
 	Agent       struct {
 		Label store.Optional `json:"label"`
 		State presence.State `json:"state"`
@@ -148,41 +150,60 @@ type threadLine struct {
 	Status    store.CommentStatus `json:"status"`
 	Body      string              `json:"body"`
 	Withdrawn bool                `json:"withdrawn,omitempty"`
+	Answered  bool                `json:"answered,omitempty"`
 }
 
 func (s *Server) summaries() []summary {
 	pages := s.store.Pages()
 	out := make([]summary, 0, len(pages))
 	for i := range pages {
-		page := &pages[i]
-		item := summary{
-			ID: page.ID, Title: page.Title, File: page.File, Folder: homeShortened(page.Cwd),
-			Session: page.Session, Status: page.Status, URL: pagePath(page.ID), ActiveAt: page.UpdatedAt,
-			Live: s.publishing.live(page.ID), OpenThreads: []threadLine{}, Heard: []heard{},
-		}
-		for _, thread := range s.store.Threads(page.ID) {
-			if thread.Status != store.CommentResolved {
-				item.Open++
-				line := threadLine{ID: thread.ID, Status: thread.Status, Body: thread.Body, Withdrawn: thread.Withdrawn}
-				item.OpenThreads = append(item.OpenThreads, line)
-			}
-			latest, others := threadTimes(&thread)
-			if latest.After(item.ActiveAt.Time) {
-				item.ActiveAt = latest
-			}
-			if !others.IsZero() {
-				item.Heard = append(item.Heard, heard{ID: thread.ID, At: others})
-			}
-		}
-		agent := s.agentOf(page)
-		item.Agent.Label = agent.Label
-		if item.Agent.Label == "" {
-			item.Agent.Label = agent.Name
-		}
-		item.Agent.State = agent.State
-		out = append(out, item)
+		out = append(out, s.summaryOf(&pages[i]))
 	}
 	return out
+}
+
+func (s *Server) summaryOf(page *store.Page) summary {
+	item := summary{
+		ID: page.ID, Title: page.Title, File: page.File, Folder: homeShortened(page.Cwd),
+		Session: page.Session, URL: pagePath(page.ID), ActiveAt: page.UpdatedAt,
+		Live: s.publishing.live(page.ID), OpenThreads: []threadLine{}, Heard: []heard{},
+	}
+	for _, thread := range s.store.Threads(page.ID) {
+		item.count(&thread)
+	}
+	agent := s.agentOf(page)
+	item.Agent.Label = agent.Label
+	if item.Agent.Label == "" {
+		item.Agent.Label = agent.Name
+	}
+	item.Agent.State = agent.State
+	return item
+}
+
+// count adds a thread to its page's summary: whether it is open or says No answer, when it was last written in, and
+// when someone other than the owner last wrote.
+func (item *summary) count(thread *store.Thread) {
+	if thread.Unanswered() {
+		item.Unanswered++
+	}
+	if thread.Waiting() {
+		item.Waiting++
+	}
+	if thread.Status != store.CommentResolved {
+		item.Open++
+		line := threadLine{
+			ID: thread.ID, Status: thread.Status, Body: thread.Body, Withdrawn: thread.Withdrawn,
+			Answered: thread.Answered(),
+		}
+		item.OpenThreads = append(item.OpenThreads, line)
+	}
+	latest, others := threadTimes(thread)
+	if latest.After(item.ActiveAt.Time) {
+		item.ActiveAt = latest
+	}
+	if !others.IsZero() {
+		item.Heard = append(item.Heard, heard{ID: thread.ID, At: others})
+	}
 }
 
 func threadTimes(thread *store.Thread) (latest, others store.Time) {
@@ -261,7 +282,7 @@ func (s *Server) addComment(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	text, err := commentText(req.Body)
+	text, err := commentText(req.Body, maxCommentRunes)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +297,7 @@ func (s *Server) addComment(r *http.Request) (any, error) {
 }
 
 func nullIfEmpty(raw json.RawMessage) store.Anchor {
-	if len(raw) == 0 || string(raw) == "null" {
+	if emptyAnchor(raw) {
 		return nil
 	}
 	return raw
@@ -285,17 +306,31 @@ func nullIfEmpty(raw json.RawMessage) store.Anchor {
 var errNoCommentToReplyTo = errorf(http.StatusNotFound,
 	"No such comment. It may have been deleted on the page, so there's nothing to reply to.")
 
+var errReplyWithoutSession = errorf(http.StatusBadRequest,
+	"No agent session ran this command, so the reply wasn't posted. Reply from the agent session that opened the page.")
+
+var errReplyFromOtherSession = errorf(http.StatusForbidden,
+	"This session didn't open this thread's page, so the reply wasn't posted. Only the session that last opened a page replies on it.")
+
 func (s *Server) reply(r *http.Request) (any, error) {
 	var req commentRequest
 	err := decode(r, &req)
 	if err != nil {
 		return nil, err
 	}
+	session := r.URL.Query().Get("session")
+	if session == "" {
+		return nil, errReplyWithoutSession
+	}
 	parent, ok := s.store.Comment(r.PathValue("comment"))
 	if !ok {
 		return nil, errNoCommentToReplyTo
 	}
-	text, err := commentText(req.Body)
+	page, ok := s.store.Page(parent.PageID)
+	if !ok || string(page.Session) != session {
+		return nil, errReplyFromOtherSession
+	}
+	text, err := commentText(req.Body, maxCommentRunes)
 	if err != nil {
 		return nil, err
 	}
@@ -307,10 +342,11 @@ func (s *Server) reply(r *http.Request) (any, error) {
 }
 
 var commentActions = map[string]func(s *store.Store, pageID, id string) (store.Comment, error){
-	"resolve": (*store.Store).Resolve,
-	"reopen":  (*store.Store).Reopen,
-	"public":  (*store.Store).Reveal,
-	"delete":  removeComment,
+	"resolve":   (*store.Store).Resolve,
+	"reopen":    (*store.Store).Reopen,
+	"public":    (*store.Store).Reveal,
+	"ask-again": (*store.Store).AskAgain,
+	"delete":    removeComment,
 }
 
 func removeComment(s *store.Store, pageID, id string) (store.Comment, error) {
@@ -340,62 +376,45 @@ func (s *Server) deleteComment(r *http.Request) (any, error) {
 	return map[string]any{"deleted": true}, nil
 }
 
-func (s *Server) finishReview(r *http.Request) (any, error) {
-	return s.setStatus(r, store.PageDone)
-}
-
-func (s *Server) reopenReview(r *http.Request) (any, error) {
-	return s.setStatus(r, store.PageReview)
-}
-
-func (s *Server) setStatus(r *http.Request, status store.PageStatus) (any, error) {
-	updated, err := s.store.SetPageStatus(r.PathValue("page"), status)
-	if err != nil {
-		return nil, err
-	}
-	s.refreshWatch(updated.ID)
-	return map[string]any{pageKey: updated}, nil
-}
-
 func (s *Server) removePage(r *http.Request) (any, error) {
 	id := r.PathValue("page")
-	files, err := s.store.RemovePage(id)
+	err := s.store.RemovePage(id)
 	if err != nil {
 		return nil, err
-	}
-	versions := s.cfg.VersionsDir()
-	for _, file := range append(files, id) {
-		err := inside.Remove(versions, file)
-		if err != nil {
-			s.log.Warn("remove version", "file", file, "err", err)
-		}
 	}
 	s.watcher.Forget(id)
 	s.sharesChanged(id)
 	return map[string]any{"removed": id}, nil
 }
 
+// refreshWatch polls a page's files while someone views it. The watcher keeps the list of files the page loaded
+// between views.
 func (s *Server) refreshWatch(pageID string) {
 	page, ok := s.store.Page(pageID)
-	if ok && page.Status == store.PageReview && s.hub.viewers(pageID) > 0 {
-		s.watcher.Watch(page.ID, page.File)
-	} else {
-		s.watcher.Forget(pageID)
+	if !ok || s.hub.viewers(pageID) == 0 {
+		s.watcher.Stop(pageID)
+		return
 	}
+	s.watcher.Start(page.ID, page.File)
 }
 
-func handoffQuery(r *http.Request) handoff.Query {
+var errNoSession = errorf(http.StatusBadRequest, "a session is required")
+
+func handoffQuery(r *http.Request) (handoff.Query, error) {
 	query := r.URL.Query()
-	return handoff.Query{
-		Session: query.Get("session"),
-		Cwd:     query.Get("cwd"),
-		Agent:   query.Get("agent"),
-		Mode:    presence.ParseMode(query.Get("mode")),
+	session := query.Get("session")
+	if session == "" {
+		return handoff.Query{}, errNoSession
 	}
+	owner, err := strconv.Atoi(query.Get("owner"))
+	if err != nil || owner < 0 {
+		owner = 0
+	}
+	return handoff.Query{Session: session, Agent: query.Get("agent"), Owner: owner, Turn: query.Get("turn"), Queued: query.Get("queued") == "true"}, nil
 }
 
 func (s *Server) confirmHandoff(r *http.Request) (any, error) {
-	count, err := s.store.Confirm(r.PathValue("handoff"))
+	count, err := s.handoff.Confirm(r.PathValue("handoff"))
 	if err != nil {
 		return nil, err
 	}
@@ -403,29 +422,74 @@ func (s *Server) confirmHandoff(r *http.Request) (any, error) {
 }
 
 func (s *Server) releaseHandoff(r *http.Request) (any, error) {
-	count, err := s.store.Release(r.PathValue("handoff"))
+	count, err := s.handoff.Release(r.PathValue("handoff"))
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{"released": count}, nil
 }
 
+func (s *Server) turnStarted(r *http.Request) (any, error) {
+	query, err := handoffQuery(r)
+	if err != nil {
+		return nil, err
+	}
+	err = s.handoff.TurnStarted(query)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func (s *Server) turnEnded(r *http.Request) (any, error) {
+	query, err := handoffQuery(r)
+	if err != nil {
+		return nil, err
+	}
+	err = s.handoff.TurnEnded(query)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func (s *Server) sessionEnded(r *http.Request) (any, error) {
+	query, err := handoffQuery(r)
+	if err != nil {
+		return nil, err
+	}
+	err = s.handoff.SessionEnded(query)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true}, nil
+}
+
 func (s *Server) pending(r *http.Request) (any, error) {
-	return s.handoff.Pull(handoffQuery(r))
+	query, err := handoffQuery(r)
+	if err != nil {
+		return nil, err
+	}
+	return s.handoff.Pull(query)
 }
 
 func (s *Server) wait(w http.ResponseWriter, r *http.Request) {
+	query, err := handoffQuery(r)
+	if err != nil {
+		fail(s.log, w, r, err)
+		return
+	}
 	timeout := defaultWait
 	text := r.URL.Query().Get("timeout")
 	if text != "" {
-		seconds, err := strconv.ParseFloat(text, 64)
-		if err != nil || seconds <= 0 {
+		seconds, parseErr := strconv.ParseFloat(text, 64)
+		if parseErr != nil || seconds <= 0 {
 			fail(s.log, w, r, errorf(http.StatusBadRequest, "timeout must be a positive number of seconds"))
 			return
 		}
 		timeout = min(time.Duration(seconds*float64(time.Second)), maxWait)
 	}
-	result, err := s.handoff.Wait(r.Context(), handoffQuery(r), timeout)
+	result, err := s.handoff.Wait(r.Context(), query, timeout)
 	if r.Context().Err() != nil {
 		return
 	}
@@ -467,7 +531,7 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
 	shell := &overlay.Shell{
 		PageID:      page.ID,
 		API:         "/api/pages/" + page.ID,
-		Role:        overlay.RoleOwner,
+		Role:        people.RoleOwner,
 		Title:       page.Title,
 		Frame:       content + "/c/" + page.ContentKey + "/",
 		FrameOrigin: content,
@@ -477,17 +541,23 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
 	writeShell(w, http.StatusOK, overlay.ShellHTML(shell), overlay.ShellPolicy(content))
 }
 
+// download gives the page as one file that works anywhere: the copy publishing makes, for the checksum the Share
+// panel showed and checked for secrets.
 func (s *Server) download(w http.ResponseWriter, r *http.Request) {
 	page, err := s.pageOr404(r)
 	if err != nil {
 		fail(s.log, w, r, err)
 		return
 	}
-	html, err := readPageFile(page.File)
+	frozen, err := buildSnapshot(&page)
 	if err != nil {
 		fail(s.log, w, r, err)
 		return
 	}
+	if r.URL.Query().Get("checksum") != frozen.Checksum {
+		fail(s.log, w, r, errStale)
+		return
+	}
 	w.Header().Set("Content-Disposition", attachment(filepath.Base(page.File)))
-	writeHTML(w, http.StatusOK, html)
+	writeHTML(w, http.StatusOK, frozen.HTML)
 }

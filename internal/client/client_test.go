@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -159,5 +160,20 @@ func TestNoKeyYetIsFine(t *testing.T) {
 	health, err := New(fake.cfg).Health(t.Context())
 	if err != nil || health.PID != 7 {
 		t.Errorf("health = %+v, err = %v", health, err)
+	}
+}
+
+func TestStartIfOffLeavesARunningFusenAloneWhateverItsVersion(t *testing.T) {
+	t.Parallel()
+	for name, answer := range map[string]http.HandlerFunc{
+		"another version": func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"pid":1,"version":"v0"}`) },
+		"a bad answer":    func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
+	} {
+		fake := newFusen(t, answer)
+		err := New(fake.cfg).StartIfOff(t.Context(), "/nonexistent/fusen")
+		_, refused := errors.AsType[*APIError](err)
+		if err != nil && !refused {
+			t.Errorf("%s: err = %v, want no attempt to start another fusen", name, err)
+		}
 	}
 }

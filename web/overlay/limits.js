@@ -3,6 +3,7 @@ export default {
   "guestNameRunes": 40,
   "commentRunes": 5000,
   "anchor": { "quote": 2000, "prefix": 200, "suffix": 200, "selector": 1000, "text": 200, "frame": 1000 },
+  "anchorOpens": { "count": 4, "runes": 1000 },
   "page": {
     "commentsPerMinute": 120,
     "commentsPerPage": 2000,

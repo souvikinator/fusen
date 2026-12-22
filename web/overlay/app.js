@@ -12,10 +12,10 @@ import { IS_GUEST, IS_ON_LINK, IS_PHONE } from './api.js';
 import { SelectionBubble } from './components.js';
 import { Controls, OwnerControls } from './controls.js';
 import { useFrame } from './frame.js';
-import { keepClear, roomForBar } from './geometry.js';
+import { fanOut, keepClear, roomForBar, roomUnder } from './geometry.js';
 import { attachShell, mountPoint } from './host.js';
 import { useIsPhone, usePageActions, usePageData, useShortcuts, useTheme, useVisibleLayer } from './hooks.js';
-import { initialUi, numberThreads, uiReducer } from './state.js';
+import { initialUi, isSpotGone, numberThreads, uiReducer } from './state.js';
 import { useBarSpot, useGuestName, useRememberFold, useSeen, withRememberedFold } from './storage.js';
 import { ComposerPop, Pin, ThreadPop } from './thread.js';
 import { useNews, usePeopleNews, useStartHint, useToast } from './toasts.js';
@@ -43,9 +43,12 @@ function usePins(numbered, ui, frame) {
     [numbered, ui.openId],
   );
   useEffect(() => post('threads', { threads: forProbe(shown.map(({ thread }) => thread)) }), [shown, post]);
-  return isReady
-    ? shown.filter(({ thread }) => points[thread.id]).map((pin) => ({ ...pin, point: points[pin.thread.id] }))
-    : [];
+  if (!isReady) {
+    return [];
+  }
+  const placed = shown.filter(({ thread }) => points[thread.id]);
+  const spots = fanOut(placed.map(({ thread }) => points[thread.id]));
+  return placed.map((pin, index) => ({ ...pin, point: spots[index] }));
 }
 
 function useReveal(frame, clear) {
@@ -61,9 +64,14 @@ function useReveal(frame, clear) {
   );
 }
 
-function useGotoFlash({ ui, dispatch, pins, reveal }) {
+function useGotoFlash({ ui, dispatch, pins, reveal, post }) {
   const revealed = useRef(null);
   const target = pins.find(({ thread }) => thread.id === ui.flashId);
+  useEffect(() => {
+    if (ui.flashId !== null) {
+      post('show', { id: ui.flashId });
+    }
+  }, [ui.flashId, post]);
   useEffect(() => {
     if (ui.flashId === null) {
       revealed.current = null;
@@ -101,10 +109,21 @@ function useRevealOnPhone(isPhone, y, reveal) {
   }, [isPhone, y, reveal]);
 }
 
+// openOf is the open thread beside its pin, or, when the page looked for it and couldn't place it, with no point: it
+// opens all the same, and moves to its pin if its spot comes back.
+function openOf({ pins, numbered, openId, points }) {
+  const pinned = pins.find(({ thread }) => thread.id === openId);
+  if (pinned || points[openId] !== null) {
+    return pinned;
+  }
+  const unplaced = numbered.find(({ thread }) => thread.id === openId);
+  return unplaced && { ...unplaced, point: null };
+}
+
 function PinLayer({ app, pins, clear, reveal }) {
-  const { ui, dispatch, frame, look, actions, guest, isPhone, isUnread } = app;
-  const open = pins.find(({ thread }) => thread.id === ui.openId);
-  useRevealOnPhone(isPhone, open?.point.y ?? ui.composer?.y, reveal);
+  const { ui, dispatch, frame, look, actions, guest, isPhone, isUnread, numbered } = app;
+  const open = openOf({ pins, numbered, openId: ui.openId, points: frame.points });
+  useRevealOnPhone(isPhone, open?.point?.y ?? ui.composer?.y, reveal);
   const scroll = frame.scroll.current;
   const close = () => dispatch({ type: 'closePopovers' });
   const onComment = () => dispatch({ type: 'comment', composer: { anchor: ui.bubble.anchor, ...ui.bubble.pin } });
@@ -124,7 +143,8 @@ function PinLayer({ app, pins, clear, reveal }) {
           open &&
           !isPhone &&
           html`<${ThreadPop} key=${open.thread.id} thread=${open.thread} number=${open.number} point=${open.point}
-            scroll=${scroll} clear=${clear} look=${look} guest=${guest} actions=${actions} onClose=${close} />`
+            scroll=${scroll} clear=${clear} look=${look} guest=${guest} actions=${actions}
+            isSpotGone=${isSpotGone(open.thread, frame.points)} onClose=${close} />`
         }
         ${ui.composer && isPhone && html`<div class="pin draft" style=${placeAt(ui.composer.x, ui.composer.y)}>+</div>`}
         ${
@@ -174,6 +194,7 @@ function useBase() {
   const serverVersion = useServerVersion();
   const data = usePageData({
     onNewVersion,
+    onServerBack: reloadPage,
     onServerVersion: serverVersion.hear,
     flash: toaster.flash,
     name: IS_GUEST ? guestName.name : '',
@@ -207,9 +228,11 @@ function App() {
   useStartHint({ isLoaded, hasThreads: threads.length > 0 }, toaster.flash);
   useEffect(() => frame.post('mode', { mode: ui.mode }), [ui.mode, frame.post]);
   useEffect(() => frame.post('open', { id: ui.openId }), [ui.openId, frame.post]);
+  const pageRoom = roomUnder(box);
+  useEffect(() => frame.post('room', { height: pageRoom }), [pageRoom, frame.post]);
   const pins = usePins(numbered, ui, frame);
   const reveal = useReveal(frame, clear);
-  useGotoFlash({ ui, dispatch, pins, reveal });
+  useGotoFlash({ ui, dispatch, pins, reveal, post: frame.post });
   const look = useLook(data, seen);
   const guest = IS_GUEST ? guestName : undefined;
   const app = {

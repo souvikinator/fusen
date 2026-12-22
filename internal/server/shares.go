@@ -34,7 +34,7 @@ func (s *Server) shareViews(ctx context.Context, shares []store.Share) ([]shareV
 		}
 		if baseErr == nil && !view.Paused {
 			view.Link = base + "/s/" + share.Token + "/"
-			view.QR = qrRows(view.Link)
+			view.QR = qrRows(s.log, view.Link)
 		}
 		views = append(views, view)
 	}
@@ -47,8 +47,12 @@ func (s *Server) handleShares(handle func(pattern string, fn apiFunc)) {
 }
 
 func (s *Server) listShares(r *http.Request) (any, error) {
-	views, _ := s.shareViews(r.Context(), s.store.AllActiveShares())
-	return map[string]any{"shares": views}, nil
+	views, err := s.shareViews(r.Context(), s.store.AllActiveShares())
+	result := map[string]any{"shares": views}
+	if err != nil {
+		result["warning"] = err.Error()
+	}
+	return result, nil
 }
 
 func (s *Server) revokeShare(r *http.Request) (any, error) {

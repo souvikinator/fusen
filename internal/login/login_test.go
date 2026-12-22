@@ -1,13 +1,16 @@
 package login
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -104,11 +107,26 @@ func freeRedirect(t *testing.T) string {
 	return "http://" + address + "/oauth/callback"
 }
 
+// consent serves a consent address that answers as a service does before anyone logs in: a redirect to its login
+// page, or, when refusal is set, to its error page with that OAuth error.
+func consent(t *testing.T, refusal url.Values) string {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next := "/login?login_challenge=c1"
+		if refusal != nil {
+			next = "/oauth/error?" + refusal.Encode()
+		}
+		http.Redirect(w, r, next, http.StatusFound)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL + "/auth"
+}
+
 func browserService(t *testing.T, tokenURL string) Service {
 	t.Helper()
 	return Service{
 		Name: "cloudflare", Label: "Cloudflare", Flow: Browser, Scopes: []string{"account:read"},
-		Endpoint: oauth2.Endpoint{AuthURL: "http://auth.invalid/auth", TokenURL: tokenURL},
+		Endpoint: oauth2.Endpoint{AuthURL: consent(t, nil), TokenURL: tokenURL},
 		Redirect: freeRedirect(t),
 	}
 }
@@ -211,52 +229,114 @@ func TestBrowserLoginReportsARefusal(t *testing.T) {
 	}
 }
 
-func TestTheCallbackPageShowsARefusalAsText(t *testing.T) {
+func TestBrowserLoginStopsBeforeTheBrowserForAClientTheServiceDoesNotKnow(t *testing.T) {
 	t.Parallel()
 	service := browserService(t, (&fakeAuthServer{}).serve(t).URL)
-	var page, kind string
-	prompt := Prompt{
-		Printf: func(string, ...any) {},
-		Open: func(address string) {
-			asked, err := url.Parse(address)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			answer := url.Values{
-				"error":             {`"><img src=x onerror=alert(1)>`},
-				"error_description": {"</p><script>alert(1)</script>"},
-				"state":             {asked.Query().Get("state")},
-			}
-			back := asked.Query().Get("redirect_uri") + "?" + answer.Encode()
-			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, back, http.NoBody)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			body, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Error(err)
-			}
-			err = resp.Body.Close()
-			if err != nil {
-				t.Error(err)
-			}
-			page, kind = string(body), resp.Header.Get("Content-Type")
-		},
-	}
-	_, err := service.Login(context.Background(), "client-1", prompt)
-	if !errors.Is(err, errDenied) {
+	service.Endpoint.AuthURL = consent(t, url.Values{
+		"error": {"invalid_client"}, "error_description": {"The requested OAuth 2.0 Client does not exist."},
+	})
+	prompt, opened := browser(t, func(*url.URL, url.Values) url.Values { return nil })
+	_, err := service.Login(context.Background(), "not-a-client", prompt)
+	if !errors.Is(err, errUnknownClient) || !strings.Contains(err.Error(), "unknown OAuth client not-a-client") ||
+		!strings.Contains(err.Error(), "fusen connect cloudflare --client-id") {
 		t.Errorf("err = %v", err)
 	}
-	if !strings.HasPrefix(kind, "text/html") || strings.Contains(page, "onerror") || strings.Contains(page, "alert(1)") ||
-		!strings.Contains(page, "Cloudflare said no") {
-		t.Errorf("the callback page (%s) repeats what the request carried, or misses the refusal:\n%s", kind, page)
+	if len(*opened) != 0 {
+		t.Errorf("the browser opened a login that can't work: %v", *opened)
+	}
+}
+
+func TestBrowserLoginStopsBeforeTheBrowserWhenTheServiceRefusesTheRequest(t *testing.T) {
+	t.Parallel()
+	service := browserService(t, (&fakeAuthServer{}).serve(t).URL)
+	service.Endpoint.AuthURL = consent(t, url.Values{
+		"error":             {"invalid_request"},
+		"error_description": {"The 'redirect_uri' parameter does not match any of the OAuth 2.0 Client's pre-registered redirect urls."},
+	})
+	prompt, opened := browser(t, func(*url.URL, url.Values) url.Values { return nil })
+	_, err := service.Login(context.Background(), "client-1", prompt)
+	if !errors.Is(err, errDenied) || !strings.Contains(err.Error(), "invalid_request") || !strings.Contains(err.Error(), "redirect_uri") {
+		t.Errorf("err = %v", err)
+	}
+	if len(*opened) != 0 {
+		t.Errorf("the browser opened a login that can't work: %v", *opened)
+	}
+}
+
+// shown is what a browser got from the callback address.
+type shown struct {
+	status int
+	page   string
+	err    error
+}
+
+func fetchPage(address string) shown {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, address, http.NoBody)
+	if err != nil {
+		return shown{err: err}
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return shown{err: err}
+	}
+	page, err := io.ReadAll(resp.Body)
+	return shown{status: resp.StatusCode, page: string(page), err: errors.Join(err, resp.Body.Close())}
+}
+
+func TestTheBrowserShowsHowTheLoginWent(t *testing.T) {
+	t.Parallel()
+	markup := url.Values{"error": {`"><img src=x onerror=alert(1)>`}, "error_description": {"</p><script>alert(1)</script>"}}
+	cases := map[string]struct {
+		answer        url.Values
+		state         string
+		ends          error
+		status        int
+		heading, line string
+	}{
+		"logged in": {
+			answer: url.Values{"code": {"the-code"}}, status: http.StatusOK,
+			heading: "Logged in to Cloudflare", line: "You can close this tab.",
+		},
+		"refused, with markup in the reason": {
+			answer: markup, ends: errDenied, status: http.StatusBadRequest,
+			heading: "Couldn't log in to Cloudflare", line: "Cloudflare didn't give fusen access. To try again, run fusen connect cloudflare",
+		},
+		"an answer to another login": {
+			answer: url.Values{"code": {"the-code"}}, state: "someone-else", ends: errState, status: http.StatusBadRequest,
+			heading: "Couldn't log in to Cloudflare", line: "This link belongs to an earlier login. To try again, run fusen connect cloudflare",
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			service := browserService(t, (&fakeAuthServer{}).serve(t).URL)
+			got := make(chan shown, 1)
+			prompt := Prompt{Printf: func(string, ...any) {}, Open: func(address string) {
+				asked, err := url.Parse(address)
+				if err != nil {
+					t.Error(err)
+				}
+				query := maps.Clone(c.answer)
+				query.Set("state", cmp.Or(c.state, asked.Query().Get("state")))
+				// Like a real browser, it loads the page while the login goes on, and may end.
+				go func() { got <- fetchPage(service.Redirect + "?" + query.Encode()) }()
+			}}
+			_, err := service.Login(context.Background(), "client-1", prompt)
+			if !errors.Is(err, c.ends) {
+				t.Fatalf("the login ended with %v, not %v", err, c.ends)
+			}
+			result := <-got
+			if result.err != nil || result.status != c.status || !strings.HasSuffix(strings.TrimSpace(result.page), "</html>") {
+				t.Fatalf("the page didn't arrive whole: status %d, %v\n%s", result.status, result.err, result.page)
+			}
+			text := html.UnescapeString(result.page)
+			if !strings.Contains(text, "<h1>"+c.heading+"</h1>") || !strings.Contains(text, c.line) {
+				t.Errorf("the page doesn't say %q and %q:\n%s", c.heading, c.line, result.page)
+			}
+			if strings.Contains(text, "alert(1)") || strings.Contains(text, "See how fusen works") || strings.Contains(text, "{{") {
+				t.Errorf("the page has the request's text, fusen's pitch or an empty slot:\n%s", result.page)
+			}
+		})
 	}
 }
 
@@ -344,8 +424,33 @@ func TestDeviceLoginReportsAnEndpointThatRefuses(t *testing.T) {
 	t.Cleanup(deviceServer.Close)
 	service := Service{Name: "gist", Label: "GitHub", Flow: Device, Endpoint: oauth2.Endpoint{DeviceAuthURL: deviceServer.URL}}
 	_, err := service.Login(context.Background(), "client-1", Prompt{Printf: func(string, ...any) {}, Open: func(string) {}})
-	if err == nil || !strings.Contains(err.Error(), "log in to GitHub") {
+	if err == nil || !strings.Contains(err.Error(), "log in to GitHub") || errors.Is(err, errUnknownClient) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestDeviceLoginSaysWhenTheServiceDoesNotKnowTheClient(t *testing.T) {
+	t.Parallel()
+	deviceServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, err := fmt.Fprint(w, `{"error":"Not Found"}`)
+		if err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(deviceServer.Close)
+	service := Service{Name: "gist", Label: "GitHub", Flow: Device, Endpoint: oauth2.Endpoint{DeviceAuthURL: deviceServer.URL}}
+	var opened []string
+	_, err := service.Login(context.Background(), "not-a-client", Prompt{
+		Printf: func(string, ...any) {}, Open: func(address string) { opened = append(opened, address) },
+	})
+	if !errors.Is(err, errUnknownClient) || !strings.Contains(err.Error(), "unknown OAuth client not-a-client") ||
+		!strings.Contains(err.Error(), "fusen connect gist --client-id") {
+		t.Errorf("err = %v", err)
+	}
+	if len(opened) != 0 {
+		t.Errorf("no code to type, so no page to open: %v", opened)
 	}
 }
 
@@ -479,8 +584,87 @@ func TestAFailedRefreshSaysToLogInAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = logins.Tokens(service).Token(context.Background())
-	if !errors.Is(err, errExpired) || !strings.Contains(err.Error(), "fusen connect cloudflare") {
+	if !errors.Is(err, ErrExpired) || !strings.Contains(err.Error(), "invalid_grant") || !strings.Contains(err.Error(), "fusen connect cloudflare") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// expiredLogin saves an expired login from client c and asks for its token, with the token endpoint answering refresh.
+func expiredLogin(t *testing.T, refresh func(url.Values) (int, string), saved *oauth2.Token) error {
+	t.Helper()
+	auth := &fakeAuthServer{answer: refresh}
+	service := Service{Name: "gist", Label: "GitHub", Flow: Device, Endpoint: oauth2.Endpoint{TokenURL: auth.serve(t).URL}}
+	logins, _ := loginsIn(t, map[string]string{"gist": "c"}, noEnv)
+	err := logins.Store.Save(service, "c", saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = logins.Tokens(service).Token(context.Background())
+	return err
+}
+
+func TestARefusalSentWithStatus200IsAnExpiredLogin(t *testing.T) {
+	t.Parallel()
+	err := expiredLogin(t, func(url.Values) (int, string) { return http.StatusOK, `{"error":"bad_refresh_token"}` },
+		&oauth2.Token{AccessToken: "old", RefreshToken: "r1", Expiry: time.Now().Add(-time.Hour)})
+	want := "GitHub login expired: it wasn't renewed (bad_refresh_token); run `fusen connect gist` to log in again"
+	var answer *oauth2.RetrieveError
+	if !errors.Is(err, ErrExpired) || !errors.As(err, &answer) || err.Error() != want {
+		t.Errorf("err = %v, want %s", err, want)
+	}
+}
+
+func TestAServiceThatIsDownIsNotAnExpiredLogin(t *testing.T) {
+	t.Parallel()
+	err := expiredLogin(t, func(url.Values) (int, string) { return http.StatusServiceUnavailable, `{}` },
+		&oauth2.Token{AccessToken: "old", RefreshToken: "r1", Expiry: time.Now().Add(-time.Hour)})
+	if err == nil || errors.Is(err, ErrExpired) || !strings.Contains(err.Error(), "renew the GitHub login") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestAnExpiredLoginThatCannotBeRenewedSaysToLogInAgain(t *testing.T) {
+	t.Parallel()
+	err := expiredLogin(t, func(url.Values) (int, string) {
+		t.Error("a login without a refresh token can't be renewed, so fusen doesn't ask")
+		return http.StatusBadRequest, `{"error":"invalid_request"}`
+	}, &oauth2.Token{AccessToken: "old", Expiry: time.Now().Add(-time.Hour)})
+	if !errors.Is(err, ErrExpired) || !strings.Contains(err.Error(), "fusen connect gist") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestARefusedTokenSaysWhatToChange(t *testing.T) {
+	t.Parallel()
+	fromEnv, _ := loginsIn(t, nil, envOf(map[string]string{"GH_TOKEN": "t"}))
+	err := fromEnv.Tokens(GitHub).Refused()
+	if errors.Is(err, ErrExpired) || !strings.Contains(err.Error(), "GH_TOKEN") {
+		t.Errorf("a token from the environment isn't replaced by a login: %v", err)
+	}
+	saved, _ := loginsIn(t, nil, noEnv)
+	err = saved.Tokens(GitHub).Refused()
+	if !errors.Is(err, ErrExpired) || !strings.Contains(err.Error(), "fusen connect gist") {
+		t.Errorf("a saved login: %v", err)
+	}
+}
+
+func TestARefreshThatCannotReachTheServiceIsNotAnExpiredLogin(t *testing.T) {
+	t.Parallel()
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	service := Service{Name: "cloudflare", Label: "Cloudflare", Flow: Browser, Endpoint: oauth2.Endpoint{TokenURL: gone.URL}}
+	logins, _ := loginsIn(t, map[string]string{"cloudflare": "c"}, noEnv)
+	err := logins.Store.Save(service, "c", &oauth2.Token{AccessToken: "old", RefreshToken: "r1", Expiry: time.Now().Add(-time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = logins.Tokens(service).Token(context.Background())
+	if err == nil || errors.Is(err, ErrExpired) || !strings.Contains(err.Error(), "renew the Cloudflare login") {
+		t.Errorf("err = %v", err)
+	}
+	has, err := logins.Store.Has(service, "c")
+	if err != nil || !has {
+		t.Errorf("the saved login is kept: %v, %v", has, err)
 	}
 }
 
@@ -547,29 +731,5 @@ func TestAnUnreadableCredentialsFileIsReported(t *testing.T) {
 	_, syntax := errors.AsType[*json.SyntaxError](err)
 	if !syntax {
 		t.Errorf("err = %v", err)
-	}
-}
-
-func TestTheCallbackPageLooksLikeFusensOtherNotices(t *testing.T) {
-	t.Parallel()
-	service := Service{Name: "cloudflare", Label: "Cloudflare"}
-	cases := []struct {
-		err  error
-		want []string
-	}{
-		{nil, []string{"<h1>Logged in to Cloudflare</h1>", "You can close this tab."}},
-		{fmt.Errorf("%w: access_denied", errDenied), []string{"<h1>Couldn&#39;t log in to Cloudflare</h1>", "Cloudflare said no", "Run fusen connect cloudflare again"}},
-		{errState, []string{"<h1>Couldn&#39;t log in to Cloudflare</h1>", "old or was opened twice"}},
-	}
-	for _, c := range cases {
-		page := string(service.callbackPage(c.err))
-		for _, want := range append(c.want, `class="note"`, "--card:") {
-			if !strings.Contains(page, want) {
-				t.Errorf("the page for %+v is missing %q", c.err, want)
-			}
-		}
-		if strings.Contains(page, "See how fusen works") || strings.Contains(page, "{{") {
-			t.Errorf("the page for %+v has the site pitch or an unfilled slot", c.err)
-		}
 	}
 }

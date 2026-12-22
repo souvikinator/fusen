@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
 import { FRAME_ORIGIN } from './api.js';
-import { cleanAnchor, cleanBubble, cleanChanges, cleanKeys, cleanPoints, point, text } from './clean.js';
-import { SHORTCUT_KEYS } from './state.js';
+import { cleanKeys } from './changes.js';
+import { cleanAnchor, cleanBubble, cleanChanges, cleanPoints, point, text } from './clean.js';
+import { SHORTCUT_KEYS } from './keys.js';
 import { DARKEN } from './styles.js';
 
 const frameElement = document.querySelector('#fusen-page');
@@ -11,7 +12,7 @@ const target = FRAME_ORIGIN === 'null' ? '*' : FRAME_ORIGIN;
 const PROBE_PATIENCE_MS = 1500;
 const REMEMBER_PATIENCE_MS = 400;
 
-const STATE_MESSAGES = new Set(['threads', 'open', 'mode', 'theme', 'compare']);
+const STATE_MESSAGES = new Set(['threads', 'open', 'mode', 'theme', 'compare', 'room']);
 
 const NO_CHANGES = { count: 0, position: -1, isUpdate: false, unpublished: null };
 
@@ -36,7 +37,7 @@ const heard = (shell) => ({
   },
   leave: () => shell.become('loading'),
   points: (message) => {
-    shell.setPoints(cleanPoints(message.points));
+    shell.setPoints(cleanPoints(message.points, message.missing));
     shell.moveTo(point(message.scroll));
   },
   scroll: (message) => shell.moveTo(point(message)),

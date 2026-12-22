@@ -1,0 +1,20 @@
+line-length = 120
+# The oldest Python that Hermes runs on.
+target-version = "py311"
+
+[lint]
+select = ["ALL"]
+ignore = [
+  "COM812", # the formatter puts the commas
+  "CPY001", # no file here has a copyright header
+  "D203",   # the opposite of D211
+  "D213",   # the opposite of D212
+  "INP001", # each file runs alone: the plugin is installed as its own package's __init__.py
+  "S603",   # reports every command with a variable in it, and the plugin only runs fusen
+]
+
+[lint.flake8-quotes]
+inline-quotes = "single"
+
+[format]
+quote-style = "single"

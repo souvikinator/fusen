@@ -11,7 +11,7 @@ the link you shared, is on the right.
 
 ## Share a link
 
-Click **Share**, turn on **Same wifi**, and press **Publish**. Send the link, or let people scan
+Click **Share**, flip the **Same wifi** switch, and press **Turn on**. Send the link, or let people scan
 the QR code. For people who are not on your wifi, use [Cloudflare](../share-cloudflare/). All the
 ways to share are in [Share a page](../sharing/).
 
@@ -60,7 +60,8 @@ see the page change, with the new parts marked.
 
 ## Good to know
 
-- The agent reads other people's comments too. They are marked as coming from a collaborator.
+- The agent sees other people's comments only when you ask it in their thread. They are marked as
+  coming from a collaborator.
 - A link works for 7 days, unless you change that in Share. You can turn it off there at any time.
 - If someone deletes a message that already has replies, the thread shows "Message deleted".
 - Everyone sees who has the page open. You show as **Owner**, and only once, even if you have

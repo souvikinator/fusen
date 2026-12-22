@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,7 +13,6 @@ import (
 	"github.com/souvikinator/fusen/internal/cloudflare"
 	"github.com/souvikinator/fusen/internal/overlay"
 	"github.com/souvikinator/fusen/internal/presence"
-	"github.com/souvikinator/fusen/internal/snapshot"
 	"github.com/souvikinator/fusen/internal/store"
 	"github.com/souvikinator/fusen/internal/token"
 )
@@ -51,7 +49,7 @@ func (t cloudflareTarget) isLive(pageID string) bool {
 	return ok && !isExpired(record.ExpiresAt, time.Now())
 }
 
-func (t cloudflareTarget) view(ctx context.Context, pageID string, _ *snapshot.Result) targetView {
+func (t cloudflareTarget) view(ctx context.Context, pageID string, _ *publishJob) targetView {
 	client, err := t.s.worker()
 	view := newView(targetCloudflare, err)
 	view.NotSetUp = errors.Is(err, cloudflare.ErrNotConnected)
@@ -65,28 +63,25 @@ func (t cloudflareTarget) view(ctx context.Context, pageID string, _ *snapshot.R
 	if !ok {
 		return view
 	}
+	// An expired link is off, as an expired wifi link is; turning it on again brings back the same link. A link with
+	// a problem says what it is in one line, and the docs say what to do: the fix depends on the cause.
 	view.State = stateLive
 	switch {
-	case client != nil && !onWorker(&record, &conn):
-		view.Warnings = append(view.Warnings, fmt.Sprintf(
-			"This link is on another Worker (%s), so fusen can't change it or take its comments until you "+
-				"connect that one again. Publishing puts the page on %s with a new link; this one keeps working "+
-				"until it expires.", cloudflare.HostOf(record.Link), conn.Host()))
-	case client != nil && t.s.cloudSync.stillLost(ctx, client):
-		view.Warnings = append(view.Warnings, "Your Worker no longer knows fusen (was it deleted, or deployed with "+
-			"another secret?), so guests' comments can't come down. Run `fusen connect cloudflare` again.")
 	case isExpired(record.ExpiresAt, time.Now()):
-		view.State = statePaused
-		view.Warnings = append(view.Warnings, "This link has expired. Publish to Cloudflare again to turn it back on.")
+		view.State = stateOff
+	case client != nil && !onWorker(&record, &conn):
+		view.Warnings = append(view.Warnings, notice{
+			Text: "This link is on another Worker, so updates and comments can't reach it.", Help: helpCloudflare,
+		})
+	case client != nil && t.s.cloudSync.stillLost(ctx, client):
+		view.Warnings = append(view.Warnings, notice{Text: "Guests' comments can't reach you.", Help: helpCloudflare})
 	case t.s.cloudSync.isGone(pageID):
 		view.State = statePaused
-		view.Warnings = append(view.Warnings,
-			"Your Worker no longer has this page (was it deleted or deployed afresh?), so the link doesn't work. "+
-				"Publish to Cloudflare again to put it back.")
+		view.Warnings = append(view.Warnings, notice{Text: "Your Worker no longer has this page.", Help: helpCloudflare})
 	}
-	view.Link, view.QR = record.Link, qrRows(record.Link)
+	view.Link, view.QR = record.Link, qrRows(t.s.log, record.Link)
 	if record.Phone != "" {
-		view.Phone, view.PhoneQR = record.Phone, qrRows(record.Phone)
+		view.Phone, view.PhoneQR = record.Phone, qrRows(t.s.log, record.Phone)
 	}
 	view.Version, view.ExpiresAt = record.Version, record.ExpiresAt
 	return view
@@ -144,7 +139,7 @@ func (t cloudflareTarget) setExpiry(ctx context.Context, pageID string, at *stor
 		return err
 	}
 	if isExpired(record.ExpiresAt, time.Now()) {
-		return errorf(http.StatusConflict, "this link has expired; publish to Cloudflare again to turn it back on")
+		return errorf(http.StatusConflict, "this link has expired; turn Cloudflare on again to bring it back")
 	}
 	err = client.SetExpiry(ctx, pageID, timeOf(at))
 	if err != nil {
@@ -241,7 +236,7 @@ func (s *Server) openOnPhone(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"phone": record.Phone, "qr": qrRows(record.Phone)}, nil
+	return map[string]any{"phone": record.Phone, "qr": qrRows(s.log, record.Phone)}, nil
 }
 
 func (s *Server) closePhone(r *http.Request) (any, error) {

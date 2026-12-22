@@ -16,10 +16,14 @@ const isFlagOn = (key) => readStored(key) === '1';
 const writeFlag = (key, isOn) => writeStored(key, isOn ? '1' : '0');
 
 export function readJson(key) {
+  const stored = readStored(key) ?? 'null';
   try {
-    return JSON.parse(readStored(key) ?? 'null');
-  } catch {
-    return null;
+    return JSON.parse(stored);
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return null;
+    }
+    throw error;
   }
 }
 

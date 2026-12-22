@@ -43,6 +43,15 @@ func Write(file string, data []byte, mode fs.FileMode) error {
 	return nil
 }
 
+// WritePrivate is Write for a private file, creating its private directory first.
+func WritePrivate(file string, data []byte) error {
+	err := os.MkdirAll(filepath.Dir(file), PrivateDir)
+	if err != nil {
+		return fmt.Errorf("write %s: %w", file, err)
+	}
+	return Write(file, data, PrivateFile)
+}
+
 // Create is Write for a file that must not exist yet; if it does, the error is fs.ErrExist.
 func Create(file string, data []byte, mode fs.FileMode) error {
 	temporary, err := writeTemporary(file, data, mode)

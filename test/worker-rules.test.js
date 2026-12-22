@@ -33,16 +33,7 @@ import {
   visible,
   writeBuckets,
 } from '../web/worker/rules.js';
-import {
-  expiryOf,
-  filePart,
-  pageMeta,
-  phonePage,
-  readForm,
-  refuseForeign,
-  routeOf,
-  WRITES,
-} from '../web/worker/http.js';
+import { expiryOf, filePart, pageMeta, phonePage, readForm, refuseForeign, routeOf } from '../web/worker/http.js';
 
 const comment = (id, fields = {}) => ({
   id,
@@ -396,14 +387,12 @@ const guestRequest = (method, path = '/s/t/api/comments', headers = {}) =>
 const COMMENT_ID = /^\/api\/comments\/(c_[\da-f]{8})$/;
 const nameOf = (method, path) => routeOf(guestRequest(method, path), path, COMMENT_ID, '/api/comments/:id').name;
 
-test('only the write routes spend a page’s write budget: HEAD and unknown methods do not', () => {
-  assert.equal(WRITES.has(nameOf('POST', '/api/comments')), true);
-  assert.equal(WRITES.has(nameOf('DELETE', '/api/comments/c_0123abcd')), true);
+test('a request is named by its method and route, a HEAD as the GET it is, a comment id as a placeholder', () => {
+  assert.equal(nameOf('POST', '/api/comments'), 'POST /api/comments');
+  assert.equal(nameOf('DELETE', '/api/comments/c_0123abcd'), 'DELETE /api/comments/:id');
   assert.equal(nameOf('HEAD', '/'), 'GET /', 'a HEAD is a GET without the body');
-  for (const method of ['GET', 'HEAD', 'OPTIONS', 'PUT']) {
-    assert.equal(WRITES.has(nameOf(method, '/api/comments')), false, method);
-  }
-  assert.equal(WRITES.has(nameOf('POST', '/nothing-here')), false);
+  assert.equal(nameOf('PUT', '/api/comments'), 'PUT /api/comments');
+  assert.equal(nameOf('POST', '/nothing-here'), 'POST /nothing-here');
 });
 
 test('guest requests: the API is for the overlay alone, and writes carry x-fusen', () => {

@@ -54,18 +54,38 @@ func (f *fakeGist) Delete(_ context.Context, id string) error {
 	return nil
 }
 
-func freePort(t *testing.T) int {
+// heldPort opens a free port and keeps it open until the guest server takes it, so a test running in
+// parallel can't grab the port in between. Later opens, after the server let go of it, listen afresh.
+func heldPort(t *testing.T) (port int, listen func(context.Context, string) (net.Listener, error)) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = listener.Close() }()
 	addr, ok := listener.Addr().(*net.TCPAddr)
 	if !ok {
 		t.Fatal("not a TCP address")
 	}
-	return addr.Port
+	held := make(chan net.Listener, 1)
+	held <- listener
+	t.Cleanup(func() {
+		select {
+		case unused := <-held:
+			err := unused.Close()
+			if err != nil {
+				t.Error(err)
+			}
+		default:
+		}
+	})
+	return addr.Port, func(ctx context.Context, address string) (net.Listener, error) {
+		select {
+		case first := <-held:
+			return first, nil
+		default:
+			return (&net.ListenConfig{}).Listen(ctx, "tcp", address)
+		}
+	}
 }
 
 type sharingHarness struct {
@@ -87,13 +107,15 @@ func newSharingHarness(t *testing.T) *sharingHarness {
 func newHarnessWithEnv(t *testing.T, getenv func(string) string) *sharingHarness {
 	t.Helper()
 	fake := &fakeGist{}
-	cfg := config.Config{Port: 4747, GuestPort: freePort(t), ContentPort: 4749, Home: t.TempDir()}
+	guestPort, listenGuests := heldPort(t)
+	cfg := config.Config{Port: 4747, GuestPort: guestPort, ContentPort: 4749, Home: t.TempDir()}
 	logins := login.New(cfg, nil, getenv)
 	s, err := New(Options{Config: cfg, Version: "test", Gist: fake, Logins: logins, Logger: quietLogger()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.guests.address = func() (net.IP, error) { return net.IPv4(127, 0, 0, 1), nil }
+	s.guests.listen = listenGuests
 	h := startHarness(t, s, t.TempDir())
 	t.Cleanup(func() { s.guests.close(context.Background()) })
 	return &sharingHarness{harness: h, gist: fake}
@@ -105,6 +127,7 @@ type published struct {
 	Skipped []string      `json:"skipped"`
 	Targets []targetView  `json:"targets"`
 	Error   string        `json:"error"`
+	Code    string        `json:"code"`
 }
 
 func targetNamed(t *testing.T, views []targetView, name string) targetView {
@@ -135,10 +158,11 @@ type previewBody struct {
 	Error    string       `json:"error"`
 }
 
-func (h *sharingHarness) preview(pageID string) previewBody {
+// preview is what publishing to the places would send; no places means an update.
+func (h *sharingHarness) preview(pageID string, to ...string) previewBody {
 	h.t.Helper()
 	var out previewBody
-	status := h.browser("POST", "/api/pages/"+pageID+"/publish/preview", nil, &out)
+	status := h.browser("POST", "/api/pages/"+pageID+"/publish/preview", map[string]any{"to": append([]string{}, to...)}, &out)
 	if status != http.StatusOK {
 		h.t.Fatalf("preview: %d %s", status, out.Error)
 	}
@@ -147,7 +171,7 @@ func (h *sharingHarness) preview(pageID string) previewBody {
 
 func (h *sharingHarness) publish(pageID string, to ...string) (int, published) {
 	h.t.Helper()
-	request := map[string]any{"checksum": h.preview(pageID).Checksum, "to": append([]string{}, to...)}
+	request := map[string]any{"checksum": h.preview(pageID, to...).Checksum, "to": append([]string{}, to...)}
 	var out published
 	status := h.browser("POST", "/api/pages/"+pageID+"/publish", request, &out)
 	return status, out
@@ -253,7 +277,7 @@ func TestWifiShareShowsTheFrozenPageToGuests(t *testing.T) {
 	if strings.Contains(string(again), "Plan v2") {
 		t.Fatal("an unpublished edit reached a guest")
 	}
-	_, second := h.publish(id, targetWifi)
+	_, second := h.publish(id)
 	if second.link() != out.link() || second.Version.Number != 2 {
 		t.Fatalf("republishing should keep the link: %+v", second)
 	}
@@ -267,7 +291,10 @@ func TestTheSharedCopyCantActForTheGuest(t *testing.T) {
 	t.Parallel()
 	h := newSharingHarness(t)
 	id := h.open("plan.html", "<p>x</p>")
-	_, out := h.publish(id, targetWifi)
+	status, out := h.publish(id, targetWifi)
+	if status != http.StatusOK {
+		t.Fatalf("publish answered %d: %+v", status, out)
+	}
 	visitor := newGuest(t, out.link())
 	visitor.request("GET", "", nil)
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, out.link()+"api/comments", strings.NewReader(`{"body":"from the page"}`))
@@ -325,7 +352,7 @@ func TestGuestsCommentButOnlyTheOwnerAsksTheAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !posted.Comment.Mine || posted.Comment.GuestName != "Ana" || posted.Comment.GuestID != "" {
+	if !posted.Comment.Mine || posted.Comment.GuestName != "Ana" {
 		t.Errorf("posted = %+v", posted.Comment)
 	}
 	benView := ben.view().Threads
@@ -341,7 +368,7 @@ func TestGuestsCommentButOnlyTheOwnerAsksTheAgent(t *testing.T) {
 	if status != http.StatusForbidden {
 		t.Errorf("a guest asked the agent: %d", status)
 	}
-	result, err := h.server.handoff.Pull(handoff.Query{Cwd: h.project})
+	result, err := h.server.handoff.Pull(handoff.Query{Session: "s1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +376,7 @@ func TestGuestsCommentButOnlyTheOwnerAsksTheAgent(t *testing.T) {
 		t.Errorf("the agent should get the owner's question only:\n%s", result.Text)
 	}
 	h.do("POST", "/api/pages/"+id+"/comments", map[string]any{"body": "Is Ana right?", "ask": true, "parentId": posted.Comment.ID}, nil)
-	result, err = h.server.handoff.Pull(handoff.Query{Cwd: h.project})
+	result, err = h.server.handoff.Pull(handoff.Query{Session: "s1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,8 +387,8 @@ func TestGuestsCommentButOnlyTheOwnerAsksTheAgent(t *testing.T) {
 	if len(replies) != 1 {
 		t.Fatalf("Ana should see the owner's public question: %+v", replies)
 	}
-	asked := replies[0].Comment
-	if asked.SentAt != nil || asked.DeliveredAt != nil || asked.Status != store.CommentPosted {
+	asked := replies[0]
+	if asked.Status != store.CommentPosted {
 		t.Errorf("a guest learned what the agent got: %+v", asked)
 	}
 }
@@ -616,11 +643,11 @@ func TestRemovingAPage(t *testing.T) {
 	if status == http.StatusOK {
 		t.Error("the removed page's link still works")
 	}
-	files, _ := filepath.Glob(filepath.Join(h.server.cfg.VersionsDir(), id, "*"))
-	if len(files) != 0 {
-		t.Errorf("published copies left behind: %v", files)
+	_, err := os.Stat(filepath.Join(store.PagesDir(h.server.cfg.Home), id))
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the page's folder is left behind: %v", err)
 	}
-	_, err := os.Stat(filepath.Join(h.project, "plan.html"))
+	_, err = os.Stat(filepath.Join(h.project, "plan.html"))
 	if err != nil {
 		t.Errorf("the page's own file must stay: %v", err)
 	}
@@ -640,7 +667,7 @@ func TestLinksPauseOnOtherNetworks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = h.server.store.CreateShare(id, token.New(), "192.0.2.0/24", nil)
+	_, err = h.server.store.CreateShare(id, token.New(), store.Origin{Network: "192.0.2.0/24"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -660,6 +687,52 @@ func TestLinksPauseOnOtherNetworks(t *testing.T) {
 	_, again := h.publish(id, targetWifi)
 	if again.link() == "" || again.link() == out.link() {
 		t.Errorf("sharing on the new network should make a new link: %q", again.link())
+	}
+}
+
+func TestShareSaysWhenTheLaptopsAddressOnTheNetworkChanged(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	id := h.open("plan.html", "<p>x</p>")
+	_, out := h.publish(id, targetWifi)
+	share, err := h.server.store.ShareByToken(strings.TrimSuffix(strings.SplitN(out.link(), "/s/", 2)[1], "/"))
+	if err != nil || share.Address != "127.0.0.1" {
+		t.Fatalf("the link should remember the address it went out with: %+v %v", share, err)
+	}
+	wifi := targetNamed(t, out.Targets, targetWifi)
+	if wifi.AddressChanged {
+		t.Errorf("a link on the address it went out with: %+v", wifi)
+	}
+
+	_, err = h.server.store.RevokeShare(share.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	moved, err := h.server.store.CreateShare(id, token.New(), store.Origin{Network: share.Network, Address: "127.0.0.9"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state struct{ Targets []targetView }
+	h.browser("GET", "/api/pages/"+id+"/sharing", nil, &state)
+	wifi = targetNamed(t, state.Targets, targetWifi)
+	if wifi.State != stateLive || !wifi.AddressChanged || !strings.Contains(wifi.Link, "/s/"+moved.Token+"/") {
+		t.Errorf("a link shared from another address on this network: %+v", wifi)
+	}
+}
+
+func TestASharedCopyLeavesLocalFramesEmpty(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	h.write("inner.html", "<p>Inner notes</p>")
+	id := h.open("framed.html", `<h1>Framed</h1><iframe src="inner.html"></iframe>`)
+
+	status, out := h.publish(id, targetWifi)
+	if status != http.StatusOK {
+		t.Fatalf("publish: %d %+v", status, out)
+	}
+	_, page := newGuest(t, out.link()).request("GET", "content", nil)
+	if !strings.Contains(string(page), `<iframe src="about:blank">`) || strings.Contains(string(page), "inner.html") {
+		t.Errorf("the guest's copy should have an empty frame:\n%s", page)
 	}
 }
 
@@ -700,8 +773,8 @@ func TestGistPublishingNeedsAGitHubLogin(t *testing.T) {
 		t.Errorf("without a login the gist target says how to log in: %+v", view)
 	}
 	status, out := h.publish(id, targetGist)
-	if status != http.StatusConflict || !strings.Contains(out.Error, "fusen connect gist") {
-		t.Errorf("publishing without a login: %d %+v", status, out)
+	if status != http.StatusConflict || out.Error != view.Reason || out.Code != "" {
+		t.Errorf("publishing without a login says why, and isn't taken for a changed page: %d %+v", status, out)
 	}
 	if len(h.gist.requests) != 0 {
 		t.Errorf("nothing should reach GitHub: %+v", h.gist.requests)
@@ -718,9 +791,9 @@ func TestGistPublishingKeepsOneGistPerPage(t *testing.T) {
 	if status != http.StatusBadGateway || !strings.Contains(out.Error, "not logged in") {
 		t.Fatalf("failing publish: %d %+v", status, out)
 	}
-	_, err := h.server.store.LatestVersion(id)
-	if !errors.Is(err, store.ErrNoVersion) {
-		t.Fatalf("a failed publish left a version behind: %v", err)
+	_, published := h.server.store.LatestVersion(id)
+	if published {
+		t.Fatal("a failed publish left a version behind")
 	}
 
 	h.gist.fail = nil
@@ -786,7 +859,7 @@ func TestTurningOnAnotherPlaceForTheSamePageKeepsItsVersion(t *testing.T) {
 	}
 }
 
-func TestOnePublishGoesEverywhereThePageIsLive(t *testing.T) {
+func TestTurningAPlaceOnSharesTheLatestVersion(t *testing.T) {
 	t.Parallel()
 	h := newSharingHarness(t)
 	id := h.open("plan.html", "<h1>v1</h1>")
@@ -794,28 +867,59 @@ func TestOnePublishGoesEverywhereThePageIsLive(t *testing.T) {
 	visitor := newGuest(t, first.link())
 
 	h.write("plan.html", "<h1>v2</h1>")
+	version := h.preview(id, targetGist).Version
+	if version != 1 {
+		t.Errorf("turning the gist on should share version 1, the preview says %d", version)
+	}
+	status, out := h.publish(id, targetGist)
+	if status != http.StatusOK || out.Version.Number != 1 || targetNamed(t, out.Targets, targetGist).State != stateLive {
+		t.Fatalf("turning the gist on: %d %+v", status, out)
+	}
+	if len(h.gist.requests) != 1 || !strings.Contains(string(h.gist.requests[0].HTML), "v1") {
+		t.Errorf("the gist should get version 1 as the wifi link has it: %+v", h.gist.requests)
+	}
+	_, page := visitor.request("GET", "content", nil)
+	if !strings.Contains(string(page), "v1") {
+		t.Error("turning the gist on changed what the wifi link shows")
+	}
+}
+
+func TestOnePublishGoesEverywhereThePageIsOn(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	id := h.open("plan.html", "<h1>v1</h1>")
+	_, first := h.publish(id, targetWifi)
+	h.publish(id, targetGist)
+	visitor := newGuest(t, first.link())
+
+	h.write("plan.html", "<h1>v2</h1>")
 	stale := h.preview(id).Checksum
+	turnOn := h.preview(id, targetCloudflare).Checksum
 	h.write("plan.html", "<h1>v2, edited again</h1>")
 	var refused published
-	status := h.browser("POST", "/api/pages/"+id+"/publish", map[string]any{"checksum": stale, "to": []string{targetGist}}, &refused)
-	if status != http.StatusConflict {
+	status := h.browser("POST", "/api/pages/"+id+"/publish", map[string]any{"checksum": stale, "to": []string{}}, &refused)
+	if status != http.StatusConflict || refused.Code != codeStale {
 		t.Fatalf("publishing a copy the owner didn't see: %d %+v", status, refused)
 	}
 
-	status, second := h.publish(id, targetGist)
-	if status != http.StatusOK || second.link() != first.link() || targetNamed(t, second.Targets, targetGist).State != stateLive {
-		t.Fatalf("publish to gist with a live link: %d %+v", status, second)
+	status, second := h.publish(id)
+	if status != http.StatusOK || second.link() != first.link() || second.Version.Number != 2 {
+		t.Fatalf("publish an update: %d %+v", status, second)
 	}
 	_, page := visitor.request("GET", "content", nil)
 	if !strings.Contains(string(page), "edited again") {
-		t.Error("the wifi link didn't get the version published to the gist")
+		t.Error("the wifi link didn't get the update")
 	}
-	if !strings.Contains(string(h.gist.requests[0].HTML), "edited again") {
-		t.Error("the gist got another copy than the wifi link")
+	if len(h.gist.requests) != 2 || !strings.Contains(string(h.gist.requests[1].HTML), "edited again") {
+		t.Errorf("the gist didn't get the update: %+v", h.gist.requests)
 	}
-	files, err := filepath.Glob(filepath.Join(h.server.cfg.VersionsDir(), id, "*.html"))
-	if err != nil || len(files) != 1 || second.Version.Number != 2 {
-		t.Errorf("versions on disk: %v (version %d)", files, second.Version.Number)
+	files, err := filepath.Glob(filepath.Join(store.PagesDir(h.server.cfg.Home), id, "versions", "*.html"))
+	if err != nil || len(files) != 1 {
+		t.Errorf("versions on disk: %v", files)
+	}
+	status = h.browser("POST", "/api/pages/"+id+"/publish", map[string]any{"checksum": turnOn, "to": []string{targetGist}}, &refused)
+	if status != http.StatusConflict || refused.Code != codeStale {
+		t.Errorf("turning a place on with a version that's no longer the latest: %d %+v", status, refused)
 	}
 
 	var changed targetView
@@ -835,13 +939,21 @@ func TestPreviewFlagsSecretsAndBigPagesForGistpreview(t *testing.T) {
 	h := newSharingHarness(t)
 	big := "<p>" + strings.Repeat("x", gistPreviewLimit) + "</p><p>token ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</p>"
 	id := h.open("big.html", big)
-	preview := h.preview(id)
-	if len(preview.Secrets) != 1 || !strings.Contains(preview.Secrets[0], "GitHub token") {
-		t.Errorf("secrets: %v", preview.Secrets)
+	var out published
+	for _, places := range [][]string{{targetWifi}, {targetGist}} {
+		preview := h.preview(id, places...)
+		if len(preview.Secrets) != 1 || !strings.Contains(preview.Secrets[0], "GitHub token") {
+			t.Errorf("secrets turning on %v: %v", places, preview.Secrets)
+		}
+		warnings := targetNamed(t, preview.Targets, targetGist).Warnings
+		if len(warnings) != 1 || warnings[0].Help != helpBigPages {
+			t.Errorf("warnings turning on %v: %v", places, warnings)
+		}
+		_, out = h.publish(id, places...)
 	}
-	warnings := targetNamed(t, preview.Targets, targetGist).Warnings
-	if len(warnings) != 1 || !strings.Contains(warnings[0], "gistpreview") {
-		t.Errorf("warnings: %v", warnings)
+	live := targetNamed(t, out.Targets, targetGist)
+	if live.State != stateLive || len(live.Warnings) != 1 || live.Warnings[0].Help != helpBigPages {
+		t.Errorf("a gist that is on with a copy too big for gistpreview: %+v", live)
 	}
 }
 
@@ -969,5 +1081,44 @@ func TestAHostileFileNameStaysTextForGuests(t *testing.T) {
 	status, view := visitor.request("GET", "api", nil)
 	if status != http.StatusOK || strings.Contains(string(view), "<img") {
 		t.Errorf("the guest's view: %d\n%s", status, view)
+	}
+}
+
+func TestMovingToAnotherNetworkTellsTheOwnersTabs(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	id := h.open("plan.html", "<p>x</p>")
+	h.publish(id, targetWifi)
+	owner := openTab(t, h.http.Client(), h.http.URL+"/api/pages/"+id+"/socket")
+	for _, step := range []struct {
+		address net.IP
+		want    string
+	}{
+		{address: net.IPv4(10, 0, 0, 5), want: statePaused},
+		{address: net.IPv4(127, 0, 0, 1), want: stateLive},
+	} {
+		h.server.guests.address = func() (net.IP, error) { return step.address, nil }
+		_, err := h.server.guests.reconcile(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner.hears(eventSharing)
+		wifi := targetNamed(t, h.preview(id).Targets, targetWifi)
+		if wifi.State != step.want {
+			t.Errorf("on %s the wifi link is %q, want %q", step.address, wifi.State, step.want)
+		}
+	}
+}
+
+func TestListingSharesSaysWhyItCannotMakeLinks(t *testing.T) {
+	t.Parallel()
+	h := newHarnessWithEnv(t, func(string) string { return "" })
+	h.server.guests.address = func() (net.IP, error) { return nil, ErrNoWifi }
+	var listed struct {
+		Warning string `json:"warning"`
+	}
+	status := h.do(http.MethodGet, "/api/shares", nil, &listed)
+	if status != http.StatusOK || listed.Warning == "" {
+		t.Errorf("status %d, warning %q", status, listed.Warning)
 	}
 }

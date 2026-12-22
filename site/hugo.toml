@@ -66,6 +66,7 @@ files = [
   'host.js',
   'hooks.js',
   'icons.js',
+  'keys.js',
   'colors.js',
   'limits.js',
   'live.js',

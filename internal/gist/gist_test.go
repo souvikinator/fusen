@@ -14,11 +14,17 @@ import (
 
 type fixedToken string
 
+var errRefused = errors.New("the token is refused: log in again")
+
 func (f fixedToken) Token(context.Context) (string, error) { return string(f), nil }
+
+func (fixedToken) Refused() error { return errRefused }
 
 type failingToken struct{ err error }
 
 func (f failingToken) Token(context.Context) (string, error) { return "", f.err }
+
+func (failingToken) Refused() error { return errRefused }
 
 type seen struct {
 	method string
@@ -194,9 +200,9 @@ func TestAccountReadsTheLogin(t *testing.T) {
 	t.Parallel()
 	var fake fakeGitHub
 	p := fake.serve(t, func(seen) (int, string) { return http.StatusOK, `{"login":"octo"}` })
-	login, err := p.Account(context.Background())
-	if err != nil || login != "octo" {
-		t.Errorf("account: %q %v", login, err)
+	account, err := p.Account(context.Background())
+	if err != nil || account != "octo" {
+		t.Errorf("account: %q %v", account, err)
 	}
 	if fake.calls[0].path != "/user" {
 		t.Errorf("path = %s", fake.calls[0].path)
@@ -218,7 +224,17 @@ func TestAnExpiredLoginSaysToConnectAgain(t *testing.T) {
 	var fake fakeGitHub
 	p := fake.serve(t, func(seen) (int, string) { return http.StatusUnauthorized, `{"message":"Bad credentials"}` })
 	_, err := p.Publish(context.Background(), &Request{Filename: "a.html"})
-	if !errors.Is(err, ErrGitHub) || !strings.Contains(err.Error(), "fusen connect gist") {
+	if !errors.Is(err, ErrGitHub) || !errors.Is(err, errRefused) || err.Error() != errRefused.Error() {
+		t.Errorf("err = %v, want %v", err, errRefused)
+	}
+}
+
+func TestOtherRefusalsAreNotAnExpiredLogin(t *testing.T) {
+	t.Parallel()
+	var fake fakeGitHub
+	p := fake.serve(t, func(seen) (int, string) { return http.StatusForbidden, `{"message":"Resource not accessible"}` })
+	_, err := p.Publish(context.Background(), &Request{Filename: "a.html"})
+	if !errors.Is(err, ErrGitHub) || errors.Is(err, errRefused) {
 		t.Errorf("err = %v", err)
 	}
 }

@@ -77,7 +77,7 @@ func (s *Server) Serve(ctx context.Context, ownerListener, contentListener net.L
 	cancel()
 	var wg sync.WaitGroup
 	for _, srv := range []*http.Server{owner, content} {
-		wg.Go(func() { shutdown(ctx, srv) })
+		wg.Go(func() { shutdown(ctx, s.log, srv) })
 	}
 	wg.Wait()
 	background.Wait()
@@ -85,11 +85,14 @@ func (s *Server) Serve(ctx context.Context, ownerListener, contentListener net.L
 	return err
 }
 
-func shutdown(ctx context.Context, srv *http.Server) {
+func shutdown(ctx context.Context, log *slog.Logger, srv *http.Server) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
 	defer cancel()
 	err := srv.Shutdown(ctx)
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {
-		_ = srv.Close()
+		err = srv.Close()
+		if err != nil {
+			log.Warn("close a server", "err", err)
+		}
 	}
 }

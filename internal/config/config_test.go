@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -62,24 +63,37 @@ func TestHome(t *testing.T) {
 	}
 }
 
+func TestSettingsFileWithARetiredKeyStillLoads(t *testing.T) {
+	t.Parallel()
+	cfg := Config{Home: t.TempDir()}
+	err := os.WriteFile(cfg.settingsFile(), []byte(`{"gistViewer": "https://viewer.example/", "hold": ["codex"]}`), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := cfg.LoadSettings()
+	if err != nil || settings.Viewer() != "https://viewer.example/" {
+		t.Errorf("an old settings file: %+v %v", settings, err)
+	}
+}
+
 func TestWaitSettings(t *testing.T) {
 	t.Parallel()
 	env := func(vars map[string]string) func(string) string {
 		vars["FUSEN_HOME"] = "/data"
 		return func(name string) string { return vars[name] }
 	}
-	cfg, err := FromEnv(env(map[string]string{"FUSEN_LISTEN_WAIT": "90", "FUSEN_HOOK_WAIT": "1.5"}), "")
-	if err != nil || cfg.ListenWait != 90*time.Second || cfg.HookWait != 1500*time.Millisecond {
+	cfg, err := FromEnv(env(map[string]string{"FUSEN_LISTEN_WAIT": "90"}), "")
+	if err != nil || cfg.ListenWait != 90*time.Second {
 		t.Errorf("waits: %+v %v", cfg, err)
 	}
 	cfg, err = FromEnv(env(map[string]string{}), "")
-	if err != nil || cfg.ListenWait != 0 || cfg.HookWait != 0 {
-		t.Errorf("unset waits are zero, for each hook's default: %+v %v", cfg, err)
+	if err != nil || cfg.ListenWait != 0 {
+		t.Errorf("an unset wait is zero, for the hook's default: %+v %v", cfg, err)
 	}
 	for _, bad := range []string{"soon", "0", "-5"} {
-		_, err := FromEnv(env(map[string]string{"FUSEN_HOOK_WAIT": bad}), "")
+		_, err := FromEnv(env(map[string]string{"FUSEN_LISTEN_WAIT": bad}), "")
 		if !errors.Is(err, errBadWait) {
-			t.Errorf("FUSEN_HOOK_WAIT=%q: %v", bad, err)
+			t.Errorf("FUSEN_LISTEN_WAIT=%q: %v", bad, err)
 		}
 	}
 }

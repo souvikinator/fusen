@@ -33,7 +33,7 @@ const VIEW_OPTIONS = [
 
 const EMPTY = {
   all: ['No pages yet', 'Pages your agents open with fusen show up here.'],
-  needs: ['Nothing needs you right now', 'New replies and open comments show up here.'],
+  needs: ['Nothing needs you right now', 'New replies and comments, and questions with no answer, show up here.'],
   shared: ['Nothing shared', 'Pages you share from the bar show up here.'],
 };
 
@@ -66,6 +66,7 @@ function Facts({ item, hasAgent }) {
   return html`
     <span class="facts">
       ${item.fresh > 0 && html`<span class="new">${item.fresh} new</span>`}
+      ${item.unanswered > 0 && html`<span class="label">No answer</span>`}
       ${item.open > 0 && html`<${Fact} name="cm" text=${plural(item.open, 'open comment')}><${Icon.comment} />${item.open}<//>`}
       ${item.live.length > 0 && html`<${Fact} name="live" text=${`Shared: ${item.live.map((name) => placeTitle(name)).join(', ')}`}><${Icon.share} /><//>`}
       ${hasAgent && html`<${Fact} name="agent" text=${agentTip(item.agent)}><${Dot} state=${item.agent.state} /><//>`}
@@ -372,10 +373,10 @@ function keyAction(event, { ask, selected, isInSearch, actions }) {
   }
 }
 
-export function PagesPalette({ pages, fusenVersion, hereId, room, isPage = false, onOpen, onClose, onRemoved }) {
+export function PagesPalette({ overview, hereId, room, isPage = false, onOpen, onClose, onRemoved }) {
   const input = useRef();
   const rows = useRef();
-  const list = usePageList(pages, hereId);
+  const list = usePageList(overview.pages, hereId);
   const select = (id) => {
     list.setWanted(id);
     reveal(rows.current, list.layout.order, id);
@@ -419,7 +420,7 @@ export function PagesPalette({ pages, fusenVersion, hereId, room, isPage = false
         ${layout.blocks.map((block) => html`<${Block} key=${block.key} block=${block} view=${view} />`)}
         ${layout.blocks.length === 0 && html`<${Empty} query=${query} filter=${filter} />`}
       </div>
-      <${Footer} view=${view} query=${query} version=${fusenVersion} />
+      <${Footer} view=${view} query=${query} version=${overview.update?.current ?? ''} />
     </div>
   `;
   if (isPage) {

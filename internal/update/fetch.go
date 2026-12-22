@@ -49,11 +49,19 @@ func (s Source) Fetch(ctx context.Context, release Release, goos, goarch, dir st
 		return "", err
 	}
 	name := ArchiveName(release.Version, goos, goarch)
-	urls, err := assetURLs(release, name, checksumsName, checksumsName+SignatureSuffix)
+	archiveURL, err := release.asset(name)
 	if err != nil {
 		return "", err
 	}
-	sums, err := s.signedText(ctx, key, urls[1], urls[2])
+	sumsURL, err := release.asset(checksumsName)
+	if err != nil {
+		return "", err
+	}
+	signatureURL, err := release.asset(checksumsName + SignatureSuffix)
+	if err != nil {
+		return "", err
+	}
+	sums, err := s.signedText(ctx, key, sumsURL, signatureURL)
 	if err != nil {
 		return "", err
 	}
@@ -61,7 +69,7 @@ func (s Source) Fetch(ctx context.Context, release Release, goos, goarch, dir st
 	if err != nil {
 		return "", err
 	}
-	archive, err := s.download(ctx, urls[0], dir, want, maxDownload)
+	archive, err := s.download(ctx, archiveURL, dir, want, maxDownload)
 	if err != nil {
 		return "", err
 	}
@@ -79,16 +87,12 @@ func (s Source) releaseKey() (ed25519.PublicKey, error) {
 	return s.Key, nil
 }
 
-func assetURLs(release Release, names ...string) ([]string, error) {
-	urls := make([]string, 0, len(names))
-	for _, name := range names {
-		url, ok := release.Assets[name]
-		if !ok {
-			return nil, fmt.Errorf("%s: %w", name, ErrNoBuild)
-		}
-		urls = append(urls, url)
+func (r Release) asset(name string) (string, error) {
+	url, ok := r.Assets[name]
+	if !ok {
+		return "", fmt.Errorf("%s: %w", name, ErrNoBuild)
 	}
-	return urls, nil
+	return url, nil
 }
 
 func (s Source) signedText(ctx context.Context, key ed25519.PublicKey, url, signatureURL string) ([]byte, error) {

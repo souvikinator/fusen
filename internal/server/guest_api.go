@@ -108,9 +108,9 @@ func (s *Server) guestPage(w http.ResponseWriter, r *http.Request) {
 		s.guestErrorPage(w, err)
 		return
 	}
-	_, err = s.store.LatestVersion(share.PageID)
-	if err != nil {
-		s.guestErrorPage(w, err)
+	_, ok := s.store.LatestVersion(share.PageID)
+	if !ok {
+		s.guestErrorPage(w, store.ErrNoVersion)
 		return
 	}
 	page, ok := s.store.Page(share.PageID)
@@ -126,7 +126,7 @@ func (s *Server) guestShell(page *store.Page, base string) *overlay.Shell {
 	return &overlay.Shell{
 		PageID:      page.ID,
 		API:         base + "/api",
-		Role:        overlay.RoleGuest,
+		Role:        people.RoleGuest,
 		Title:       page.Title,
 		Frame:       base + "/content",
 		FrameOrigin: "null",
@@ -149,12 +149,12 @@ func (s *Server) guestContent(w http.ResponseWriter, r *http.Request) {
 		s.guestErrorPage(w, err)
 		return
 	}
-	version, err := s.store.LatestVersion(share.PageID)
-	if err != nil {
-		s.guestErrorPage(w, err)
+	version, ok := s.store.LatestVersion(share.PageID)
+	if !ok {
+		s.guestErrorPage(w, store.ErrNoVersion)
 		return
 	}
-	page, err := readPageFile(version.File)
+	page, err := readPageFile(s.store.VersionFile(version))
 	if err != nil {
 		s.guestErrorPage(w, err)
 		return
@@ -180,10 +180,22 @@ func (s *Server) guestErrorPage(w http.ResponseWriter, err error) {
 	writeHTML(w, statusOf(err), web.Notice(s.site, heading, line))
 }
 
+// guestComment is the only shape of a comment a guest receives. It lists the allowed fields
+// instead of removing the owner-only ones, so a field added to store.Comment stays hidden until
+// it is added here. Keep it equal to GUEST_FIELDS in web/worker/rules.js (test/rules/guest-fields.json).
 type guestComment struct {
-	store.Comment
-
-	Mine bool `json:"mine"`
+	ID         string              `json:"id"`
+	PageID     string              `json:"pageId"`
+	ParentID   store.Optional      `json:"parentId"`
+	Author     store.Author        `json:"author"`
+	Body       string              `json:"body"`
+	Anchor     store.Anchor        `json:"anchor"`
+	Status     store.CommentStatus `json:"status"`
+	GuestName  string              `json:"guestName,omitempty"`
+	Withdrawn  bool                `json:"withdrawn,omitempty"`
+	CreatedAt  store.Time          `json:"createdAt"`
+	ResolvedAt *store.Time         `json:"resolvedAt,omitempty"`
+	Mine       bool                `json:"mine"`
 }
 
 type guestThread struct {
@@ -193,25 +205,33 @@ type guestThread struct {
 }
 
 func asGuest(comment store.Comment, viewer string) guestComment {
-	mine := viewer != "" && comment.GuestID == viewer
-	comment.GuestID, comment.AskID, comment.SentAt, comment.DeliveredAt = "", "", nil, nil
-	if comment.Status != store.CommentResolved {
-		comment.Status = store.CommentPosted
+	status := store.CommentPosted
+	if comment.Status == store.CommentResolved {
+		status = store.CommentResolved
 	}
-	return guestComment{Comment: comment, Mine: mine}
-}
-
-func hiddenFromGuests(comment, root *store.Comment) bool {
-	return comment.Private || root.Private
+	return guestComment{
+		ID:         comment.ID,
+		PageID:     comment.PageID,
+		ParentID:   comment.ParentID,
+		Author:     comment.Author,
+		Body:       comment.Body,
+		Anchor:     comment.Anchor,
+		Status:     status,
+		GuestName:  comment.GuestName,
+		Withdrawn:  comment.Withdrawn,
+		CreatedAt:  comment.CreatedAt,
+		ResolvedAt: comment.ResolvedAt,
+		Mine:       viewer != "" && comment.GuestID == viewer,
+	}
 }
 
 func sharedThread(thread *store.Thread, withPrivate bool) (store.Thread, bool) {
-	if !withPrivate && hiddenFromGuests(&thread.Comment, &thread.Comment) {
+	if !withPrivate && thread.Private {
 		return store.Thread{}, false
 	}
 	public := store.Thread{Comment: forPublic(thread.Comment), Replies: []store.Comment{}}
 	for i := range thread.Replies {
-		if withPrivate || !hiddenFromGuests(&thread.Replies[i], &thread.Comment) {
+		if withPrivate || (!thread.Replies[i].Private && !thread.Private) {
 			public.Replies = append(public.Replies, forPublic(thread.Replies[i]))
 		}
 	}
@@ -257,14 +277,15 @@ func (s *Server) guestView(r *http.Request) (any, error) {
 	if !ok {
 		return nil, store.ErrNoPage
 	}
-	version, err := s.store.LatestVersion(page.ID)
-	if err != nil {
-		return nil, err
+	version, ok := s.store.LatestVersion(page.ID)
+	if !ok {
+		return nil, store.ErrNoVersion
 	}
+	viewer := s.guestID(r)
 	return map[string]any{
-		pageKey:    map[string]any{"id": page.ID, "title": page.Title, "status": store.PageReview},
-		"threads":  s.guestThreads(page.ID, s.guestID(r)),
-		"people":   s.peopleSeen(page.ID, people.KeyOf(s.guestID(r))),
+		pageKey:    map[string]any{"id": page.ID, "title": page.Title},
+		"threads":  s.guestThreads(page.ID, viewer),
+		"people":   s.peopleSeen(page.ID, people.KeyOf(viewer)),
 		"agent":    agentView{State: presence.Offline},
 		versionKey: map[string]any{"number": version.Number, "createdAt": version.CreatedAt},
 	}, nil
@@ -383,7 +404,7 @@ func (s *Server) isPrivate(comment *store.Comment) bool {
 	if !ok {
 		root = *comment
 	}
-	return hiddenFromGuests(comment, &root)
+	return comment.Private || root.Private
 }
 
 func (s *Server) isHidden(comment *store.Comment) bool {
@@ -459,16 +480,7 @@ func (s *Server) guestDelete(r *http.Request) (any, error) {
 }
 
 // Guest rules here must match web/worker/rules.js; shared cases live in test/rules/guest-*.json.
-func guestText(body string) (string, error) {
-	text, err := commentText(body)
-	if err != nil {
-		return "", err
-	}
-	if len([]rune(text)) > web.Limits().CommentRunes {
-		return "", errorf(http.StatusRequestEntityTooLarge, "comment is too long")
-	}
-	return text, nil
-}
+func guestText(body string) (string, error) { return commentText(body, web.Limits().CommentRunes) }
 
 func guestName(name string) string {
 	clean := strings.Map(func(r rune) rune {

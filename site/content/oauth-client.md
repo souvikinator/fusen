@@ -22,8 +22,8 @@ fusen connect cloudflare --client-id <id>
 fusen connect gist --client-id <id>
 ```
 
-fusen remembers the ID and asks you to log in again. To go back to fusen's own client, run the
-same command with `--client-id default`.
+fusen logs you in through that client, and remembers the ID once the login works. To go back to
+fusen's own client, run the same command with `--client-id default`.
 
 ## Cloudflare
 
@@ -130,8 +130,9 @@ If a login fails, find what you see in this table:
 
 | What you see                                    | What to do                                                                                                |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Cloudflare says the scope is invalid            | The client is missing one of the four scopes.                                                             |
-| Cloudflare says the redirect doesn't match      | Set the redirect to `http://localhost:8976/oauth/callback`.                                               |
+| "unknown OAuth client" and your ID              | The ID is wrong, or the client was deleted. Copy the **Client ID** from the client's page again.          |
+| "invalid_scope"                                 | The client is missing one of the four scopes.                                                             |
+| "invalid_request" and "redirect_uri"            | Set the redirect to `http://localhost:8976/oauth/callback`.                                               |
 | "the port the login comes back to is busy"      | Something else uses port 8976, often an unfinished login. Close it and try again.                         |
 | GitHub says device flow is disabled             | Tick **Enable Device Flow** on the app.                                                                   |
 | "No access to the specified resource" on deploy | The client has Workers Edit, not Admin. Change it, run `fusen disconnect cloudflare`, then connect again. |
@@ -139,4 +140,5 @@ If a login fails, find what you see in this table:
 ## Without a browser
 
 On a server or in CI, you don't need a client at all. Set `CLOUDFLARE_API_TOKEN` (a token with
-Workers Scripts Edit) or `GITHUB_TOKEN`, and fusen uses it.
+Workers Scripts Edit) or `GITHUB_TOKEN`, and fusen uses it. While one is set, fusen doesn't log in,
+so `--client-id` asks you to unset it first.
