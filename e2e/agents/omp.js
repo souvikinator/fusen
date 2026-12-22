@@ -1,7 +1,7 @@
 // oh-my-pi in a terminal.
 import fs from 'node:fs';
 import path from 'node:path';
-import { OFFLINE, runHeadless } from './shared.js';
+import { runHeadless } from './shared.js';
 
 const WORKING = /^\s*⎋ /m;
 
@@ -38,8 +38,8 @@ compaction:
 `;
     fs.writeFileSync(path.join(config, 'models.yml'), models);
     fs.writeFileSync(path.join(config, 'config.yml'), settings);
-    await sandbox.fusen(['install', 'omp'], OFFLINE);
-    return OFFLINE;
+    await sandbox.fusen(['install', 'omp']);
+    return {};
   },
 
   // Without the early prompt box: it takes keys before the extensions are loaded.

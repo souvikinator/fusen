@@ -4,7 +4,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
-import { OFFLINE, runHeadless } from './shared.js';
+import { runHeadless } from './shared.js';
 
 const run = promisify(execFile);
 
@@ -53,7 +53,7 @@ export const codex = {
   // Settings of a Codex that has been set up before, so it starts at its prompt, plus what `fusen install` adds.
   async setUp(sandbox, modelURL) {
     const home = sandbox.folder('home/.codex');
-    const env = { ...OFFLINE, CODEX_HOME: home };
+    const env = { CODEX_HOME: home };
     sandbox.onRemove(() => removeSockets(home));
     const config = path.join(home, 'config.toml');
     const settings = `model = "gpt-5.6"
@@ -94,6 +94,8 @@ animations = false
   },
 
   command: (session) => ['codex', ...(session ? ['resume', session] : [])],
+  // Codex doesn't use the daemon with `-c`, whatever it sets.
+  commandOutsideService: ['codex', '-c', 'tui.animations=false'],
   // The prompt is drawn before the chat has started. The permissions line comes once it has.
   isReady: (screen) => screen.includes('? for shortcuts') && screen.includes('permissions:'),
   isWorking: (screen) => screen.includes('esc to interrupt'),

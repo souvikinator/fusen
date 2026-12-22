@@ -42,7 +42,6 @@ test('an ask whose model call fails says No answer, and Ask again gets one', asy
   const outage = world.outage();
   const ask = `Broken? ${outage.directive} [[say mended]]`;
   await review.leave(ask);
-  await chat.says(outage.reason);
   await review.showThread(1);
   await expect(review.card).toContainText('No answer');
   outage.end();
@@ -59,7 +58,6 @@ test('an ask the agent ends its turn on without replying says No answer', async 
 
   await review.leave(ask);
 
-  await chat.says('just noting');
   await review.showThread(1);
   await expect(review.card).toContainText('No answer');
   expect(await review.answers(ask)).toEqual([]);

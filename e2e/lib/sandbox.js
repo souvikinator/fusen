@@ -11,6 +11,10 @@ const run = promisify(execFile);
 // FUSEN_BIN runs the cases against another build, such as the released one.
 export const binary = process.env.FUSEN_BIN ?? fileURLToPath(new URL('../../dist/fusen', import.meta.url));
 
+// A port nothing listens on. fusen, and most agents of their own accord, ask the internet for updates and more:
+// everything but this machine is cut off.
+const NOWHERE = 'http://127.0.0.1:9';
+
 export const freePort = () =>
   new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -61,6 +65,9 @@ export async function createSandbox() {
     FUSEN_GUEST_PORT: String(guestPort),
     FUSEN_CONTENT_PORT: String(contentPort),
     FUSEN_NO_BROWSER: '1',
+    HTTP_PROXY: NOWHERE,
+    HTTPS_PROXY: NOWHERE,
+    NO_PROXY: '127.0.0.1,localhost',
   };
   // Never the blocking kind: `fusen stop` waits for the server to be gone, and only this process can reap it.
   const fusen = (args, extra = {}) => {

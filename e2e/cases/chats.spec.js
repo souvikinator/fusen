@@ -141,8 +141,12 @@ test('fusen list in a chat shows its page and open thread, and no other chat’s
 
 test('after compacting the chat, an ask is answered', async ({ world }) => {
   const chat = await world.startChat();
+  // Hermes only compacts a chat that is longer than the summary.
+  await chat.type('[[run seq 3000]] [[say counted]]');
+  await chat.says('counted');
   const review = await world.openPage(chat);
   const ask = 'Remember me? [[say I do]]';
+  await chat.ready();
   await chat.compact();
 
   await review.leave(ask);

@@ -1,7 +1,7 @@
 // Pi in a terminal.
 import fs from 'node:fs';
 import path from 'node:path';
-import { OFFLINE, runHeadless } from './shared.js';
+import { runHeadless } from './shared.js';
 
 const WORKING = /[\u{2800}-\u{28FF}] Working/u;
 
@@ -18,7 +18,7 @@ export const pi = {
   async setUp(sandbox, modelURL) {
     const config = sandbox.folder('home/.pi/agent');
     // Offline, so it downloads no search tools and checks for no update.
-    const env = { ...OFFLINE, PI_CODING_AGENT_DIR: config, PI_OFFLINE: '1' };
+    const env = { PI_CODING_AGENT_DIR: config, PI_OFFLINE: '1' };
     const fake = {
       baseUrl: `${modelURL}/v1`,
       api: 'openai-completions',

@@ -81,7 +81,7 @@ test('after fusen is stopped in the middle of an ask’s turn, the page and the 
   const ask = `Midway? [[run ${hold.command}]] [[say made it]]`;
   const next = 'And now? [[say still going]]';
   await review.leave(ask);
-  await chat.working();
+  await hold.started();
   // fusen only keeps a listener that reached it once, so the turn's own must be waiting before fusen stops.
   await expect.poll(world.sandbox.isListening).toBe(true);
   await world.sandbox.fusen(['stop']);

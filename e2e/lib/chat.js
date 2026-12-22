@@ -1,5 +1,6 @@
 // One chat with an agent in a terminal: what you type and what you see, the same for every agent.
 import { expect } from '@playwright/test';
+import { setTimeout as pause } from 'node:timers/promises';
 import { isRunning } from './sandbox.js';
 
 // Agents draw boxes and wrap lines, so text is looked for with both taken out.
@@ -17,6 +18,9 @@ export function chatIn(terminal, agent) {
   const enter = async (text) => {
     terminal.type(text);
     await shows(text.slice(-12));
+    // Not a wait for anything: Hermes takes an Enter right behind the text for a line of a paste, so it gets it as late
+    // as a person would press it.
+    await pause(agent.pauseBeforeEnter ?? 0);
     terminal.press('Enter');
   };
   // The number makes each message end like no other, so an earlier one on the screen is never taken for it. No `#`,

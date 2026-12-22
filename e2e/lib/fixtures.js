@@ -14,6 +14,9 @@ import { createTerminals } from './terminal.js';
 const run = promisify(execFile);
 const isOlder = (version, than) => version.localeCompare(than, 'en', { numeric: true }) < 0;
 
+const LISTENING = /^Agent is listening/;
+const NOT_CONNECTED = /^Agent isn’t connected/;
+
 const PAGE = `<!doctype html><title>Pricing</title>
 <h1 id="title">Pricing</h1>
 <p id="first">The first plan costs nothing.</p>
@@ -36,8 +39,10 @@ function createWorld({ sandbox, agent, version, env, model, page, terminals }) {
   };
 
   // With a session, the agent opens that earlier chat again.
-  const startChat = async (session) => {
-    const terminal = terminals.open({ command: agent.command(session), cwd: sandbox.project, env });
+  const startChat = async (session, command = agent.command(session)) => {
+    // What a closed window started can go on for a moment, and keep the chat to itself.
+    await expect.poll(() => Boolean(session) && Boolean(agent.isHeld?.(env, session))).toBe(false);
+    const terminal = terminals.open({ command, cwd: sandbox.project, env });
     const chat = chatIn(terminal, agent);
     await chat.ready();
     return chat;
@@ -71,9 +76,11 @@ function createWorld({ sandbox, agent, version, env, model, page, terminals }) {
   const hold = () => {
     const gate = inProject(`gate${gates++}`);
     return {
+      // Agents show that they are working before the turn has got as far as running it.
+      started: () => expect.poll(() => fs.existsSync(`${gate}.started`), { message: 'the command runs' }).toBe(true),
       // It also ends with the sandbox: the shell of a killed agent lives on. No `!`, which OpenCode can take for its
       // shell mode when it is typed.
-      command: `while [ -d ${sandbox.project} ]; do test -f ${gate} && break; sleep 0.2; done`,
+      command: `touch ${gate}.started; while [ -d ${sandbox.project} ]; do test -f ${gate} && break; sleep 0.2; done`,
       release: () => fs.writeFileSync(gate, ''),
     };
   };
@@ -89,7 +96,8 @@ function createWorld({ sandbox, agent, version, env, model, page, terminals }) {
   return {
     sandbox,
     agent,
-    statusOnceClosed: agent.turnsSurviveClose ? /^Agent is listening/ : /^Agent isn’t connected/,
+    statusOnceClosed: agent.turnsSurviveClose ? LISTENING : NOT_CONNECTED,
+    statusOnceQuit: agent.turnsSurviveClose && !agent.quitEndsTheChat ? LISTENING : NOT_CONNECTED,
     startChat,
     openPage,
     reviewOf,
@@ -131,13 +139,15 @@ export const test = base.extend({
   },
 
   world: async ({ agentName, serverRunning, page, sandbox, model, terminals }, use, testInfo) => {
-    const agent = AGENTS[agentName];
-    const { stdout, stderr } = await run(agent.program, ['--version'], { env: sandbox.env });
+    const known = AGENTS[agentName];
+    // Set up first: Hermes only starts, even to name its version, in a home it was set up in.
+    const env = { ...sandbox.env, ...(await known.setUp(sandbox, model.url)) };
+    const agent = { ...known, ...known.traits?.(env) };
+    const { stdout, stderr } = await run(agent.program, ['--version'], { env });
     const [version] = `${stdout}${stderr}`.match(/\d+\.\d+\.\d+/);
     testInfo.annotations.push({ type: 'version', description: version });
     const isTooOld = isOlder(version, agent.oldest ?? version);
     testInfo.skip(isTooOld, `fusen needs ${agent.label} ${agent.oldest} or newer, and this is ${version}`);
-    const env = { ...sandbox.env, ...(await agent.setUp(sandbox, model.url)) };
     if (serverRunning) {
       await sandbox.serve();
     }

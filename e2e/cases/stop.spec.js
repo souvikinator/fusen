@@ -4,7 +4,9 @@ test('after a stopped typed turn, an ask is still answered', async ({ world }) =
   const chat = await world.startChat();
   const review = await world.openPage(chat);
   const ask = 'Still there? [[say still here]]';
-  await chat.type(`[[run ${world.hold().command}]]`);
+  const hold = world.hold();
+  await chat.type(`[[run ${hold.command}]]`);
+  await hold.started();
   await chat.working();
   await chat.stop();
 
@@ -14,11 +16,13 @@ test('after a stopped typed turn, an ask is still answered', async ({ world }) =
 });
 
 test('a stopped ask says No answer, and Ask again gets one', async ({ world }) => {
+  test.skip(world.agent.hidesPageTurns, 'its window doesn’t show a turn from the page, so it can’t be stopped there');
   const chat = await world.startChat();
   const review = await world.openPage(chat);
   const hold = world.hold();
   const ask = `Slow one? [[run ${hold.command}]] [[say finally]]`;
   await review.leave(ask);
+  await hold.started();
   await chat.working();
 
   await chat.stop();
@@ -41,9 +45,10 @@ const killed = {
 test('a killed agent leaves the page not connected', killed, async ({ world }) => {
   const chat = await world.startChat();
   const review = await world.openPage(chat);
-  const ask = `Never answered. [[run ${world.hold().command}]]`;
+  const hold = world.hold();
+  const ask = `Never answered. [[run ${hold.command}]]`;
   await review.leave(ask);
-  await chat.working();
+  await hold.started();
 
   process.kill(world.agent.turnsProcess?.(world.sandbox) ?? chat.pid(), 'SIGKILL');
 
@@ -72,11 +77,14 @@ test('an agent opened again on the same chat answers asks again', async ({ world
 });
 
 test('after a stopped ask, the next ask is answered and the first says No answer', async ({ world }) => {
+  test.skip(world.agent.hidesPageTurns, 'its window doesn’t show a turn from the page, so it can’t be stopped there');
   const chat = await world.startChat();
   const review = await world.openPage(chat);
-  const first = `Slow one? [[run ${world.hold().command}]] [[say too late]]`;
+  const hold = world.hold();
+  const first = `Slow one? [[run ${hold.command}]] [[say too late]]`;
   const second = 'Quick one? [[say quick]]';
   await review.leave(first);
+  await hold.started();
   await chat.working();
   await chat.stop();
 
@@ -107,7 +115,9 @@ test('an ask left during a typed turn that is then stopped is still answered', a
   const chat = await world.startChat();
   const review = await world.openPage(chat);
   const ask = 'Queued? [[say got it]]';
-  await chat.type(`[[run ${world.hold().command}]]`);
+  const hold = world.hold();
+  await chat.type(`[[run ${hold.command}]]`);
+  await hold.started();
   await chat.working();
   await review.leave(ask);
   await review.showThread(1);
@@ -119,18 +129,22 @@ test('an ask left during a typed turn that is then stopped is still answered', a
 });
 
 test('Ask again during a typed turn is answered after it', async ({ world }) => {
+  test.skip(world.agent.hidesPageTurns, 'its window doesn’t show a turn from the page, so it can’t be stopped there');
   const chat = await world.startChat();
   const review = await world.openPage(chat);
   const asked = world.hold();
   const typed = world.hold();
   const ask = `Again? [[run ${asked.command}]] [[say at last]]`;
   await review.leave(ask);
+  await asked.started();
   await chat.working();
   await chat.stop();
+  // Hermes would take what is typed any sooner for a part of the turn that it is still ending.
+  await review.showThread(1);
+  await expect(review.card).toContainText('No answer');
   asked.release();
   await chat.type(`[[run ${typed.command}]] [[say typed-done]]`);
   await chat.working();
-  await review.showThread(1);
 
   await review.card.getByRole('button', { name: 'Ask again' }).click();
 

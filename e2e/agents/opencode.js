@@ -1,7 +1,7 @@
 // OpenCode in a terminal.
 import fs from 'node:fs';
 import path from 'node:path';
-import { OFFLINE, runHeadless } from './shared.js';
+import { runHeadless } from './shared.js';
 
 // `esc interrupt`, and after the first press `esc again to interrupt`.
 const WORKING = /esc (?:again to )?interrupt/;
@@ -18,7 +18,6 @@ export const opencode = {
   async setUp(sandbox, modelURL) {
     const config = sandbox.folder('home/.config/opencode');
     const env = {
-      ...OFFLINE,
       XDG_CONFIG_HOME: path.dirname(config),
       XDG_DATA_HOME: sandbox.folder('home/.local/share'),
       XDG_STATE_HOME: sandbox.folder('home/.local/state'),

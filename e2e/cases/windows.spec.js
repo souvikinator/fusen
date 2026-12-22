@@ -27,6 +27,7 @@ async function reopen(world, session) {
 }
 
 test('with two windows on one chat, an ask is answered once', async ({ world }) => {
+  test.skip(world.agent.oneWindowPerChat, 'it refuses to open a chat that another window has open');
   const first = await world.startChat();
   const review = await world.openPage(first);
   const second = await world.startChat(review.session);
@@ -49,9 +50,10 @@ test('closing the window during an answer leaves No answer and a page not connec
   test.skip(world.agent.turnsSurviveClose, 'its turns go on after the window closes, and the answer still arrives');
   const chat = await world.startChat();
   const review = await world.openPage(chat);
-  const ask = `Closing. [[run ${world.hold().command}]] [[say never]]`;
+  const hold = world.hold();
+  const ask = `Closing. [[run ${hold.command}]] [[say never]]`;
   await review.leave(ask);
-  await chat.working();
+  await hold.started();
 
   await chat.close();
 
@@ -68,7 +70,7 @@ test('an answer goes on after the window closes, and so does the next ask', asyn
   const ask = `Closing. [[run ${hold.command}]] [[say still done]]`;
   const next = 'Anyone left? [[say the service]]';
   await review.leave(ask);
-  await chat.working();
+  await hold.started();
 
   await chat.close();
   hold.release();
@@ -84,7 +86,7 @@ test('after quitting an idle chat, the page says whether the agent still listens
 
   await chat.quit();
 
-  await expect(review.status).toHaveAccessibleName(world.statusOnceClosed);
+  await expect(review.status).toHaveAccessibleName(world.statusOnceQuit);
 });
 
 test('Ask again while the window is closed is answered when the chat opens again', async ({ world }) => {
@@ -94,6 +96,7 @@ test('Ask again while the window is closed is answered when the chat opens again
   const hold = world.hold();
   const ask = `Closed? [[run ${hold.command}]] [[say after all]]`;
   await review.leave(ask);
+  await hold.started();
   await chat.working();
   await chat.stop();
   await review.showThread(1);
@@ -127,12 +130,13 @@ test('an ask left while the window is closed is answered when the chat opens aga
 });
 
 test('quitting the agent while it works on an ask leaves No answer and a page not connected', async ({ world }) => {
-  test.skip(world.agent.turnsSurviveClose, 'its turns go on after the window closes, and the answer still arrives');
+  test.skip(world.agent.turnsSurviveClose, 'its turns go on after you quit, and the answer still arrives');
   const chat = await world.startChat();
   const review = await world.openPage(chat);
-  const ask = `Quitting. [[run ${world.hold().command}]] [[say never]]`;
+  const hold = world.hold();
+  const ask = `Quitting. [[run ${hold.command}]] [[say never]]`;
   await review.leave(ask);
-  await chat.working();
+  await hold.started();
   if (world.agent.stopsBeforeQuit) {
     await chat.stop();
   }
@@ -142,4 +146,41 @@ test('quitting the agent while it works on an ask leaves No answer and a page no
   await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
   await review.showThread(1);
   await expect(review.card).toContainText('No answer');
+});
+
+test('an answer goes on after you quit, and then the page says whether the agent still listens', async ({ world }) => {
+  test.skip(!world.agent.turnsSurviveClose, 'its turns end when you quit');
+  const chat = await world.startChat();
+  const review = await world.openPage(chat);
+  const hold = world.hold();
+  const ask = `Quitting. [[run ${hold.command}]] [[say done all the same]]`;
+  await review.leave(ask);
+  await hold.started();
+
+  await chat.quit();
+  hold.release();
+
+  await expect.poll(() => review.answers(ask)).toEqual(['done all the same']);
+  await expect(review.status).toHaveAccessibleName(world.statusOnceQuit);
+});
+
+test('an agent started outside its background service gets comments with your next message', async ({ world }) => {
+  const { commandOutsideService } = world.agent;
+  test.skip(!commandOutsideService, 'it has no background service that it can be started without');
+  const chat = await world.startChat(undefined, commandOutsideService);
+  world.writePage('pricing');
+  const ask = 'Waiting? [[say with your message]]';
+  await chat.type('[[run fusen open pricing.html > pricing.opened]] [[say is-open]]');
+  const review = world.reviewOf(await world.written('pricing.opened'));
+  await chat.says('is-open');
+  await review.open();
+  await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
+  await review.leave(ask);
+  await review.showThread(1);
+  await expect(review.card).toContainText('Waits for the agent');
+
+  await chat.type('[[run echo typed > typed.txt]]');
+
+  await expect.poll(() => review.answers(ask)).toEqual(['with your message']);
+  expect(await world.written('typed.txt')).toBe('typed');
 });

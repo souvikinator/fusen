@@ -45,30 +45,37 @@ The fake model does what the newest message says, so a test writes the agent's p
 
 ## Adding an agent
 
-| Field                 | What it is                                                                                       |
-| --------------------- | ------------------------------------------------------------------------------------------------ |
-| `label`               | The name fusen shows on the page, as in "Agent is listening (Claude Code)"                       |
-| `column`              | The name in the grid, when one agent has several modes (default: `label`)                        |
-| `program`             | Its command; `--version` gives the version the grid shows                                        |
-| `oldest`              | The oldest version fusen supports, if there is one; an older one is skipped                      |
-| `shell`               | The name of its shell tool, as the model sees it                                                 |
-| `shellCall`           | The tool call that runs a command: `{ name, arguments }`                                         |
-| `sessionVariable`     | The variable that holds the session id in its shell                                              |
-| `setUp`               | Writes the settings of an agent set up before, runs `fusen install`, returns the environment     |
-| `command`             | How to start it, or with a session, how to open that chat again                                  |
-| `isReady`             | Whether this screen shows it at its prompt                                                       |
-| `isWorking`           | Whether this screen shows it working                                                             |
-| `stopKey`             | The key that stops a turn                                                                        |
-| `asksToStopAgain`     | Only if one press is not enough: whether the screen asks for the stop key again                  |
-| `listensWhenReopened` | Set if fusen listens as soon as a chat is opened again, not only from its first message          |
-| `newChatClosesTheOld` | Set if a new chat in the same window ends the old one, so its page isn't connected               |
-| `quitCommand`         | What you type to quit                                                                            |
-| `newChatCommand`      | What you type to start a new chat in the same window                                             |
-| `headless`            | Runs one prompt without a window, optionally in an earlier chat, and gives what it said          |
-| `compactCommand`      | What you type to compact the chat                                                                |
-| `hasCompacted`        | Whether this screen shows that the chat was compacted                                            |
-| `turnsProcess`        | Only if another process than the agent's window runs the turns: its pid                          |
-| `openChatRefusal`     | What `headless` fails with on a chat that a window has open, only for an agent that refuses that |
-| `turnsSurviveClose`   | Set if turns go on after the window is closed, so the page stays connected and asks are answered |
-| `stopsBeforeQuit`     | Set if the quit command can't be typed during a turn                                             |
-| `failedTurnsSince`    | The oldest version that runs a hook when a model call fails, if older ones are supported         |
+| Field                   | What it is                                                                                       |
+| ----------------------- | ------------------------------------------------------------------------------------------------ |
+| `label`                 | The name fusen shows on the page, as in "Agent is listening (Claude Code)"                       |
+| `column`                | The name in the grid, when one agent has several modes (default: `label`)                        |
+| `program`               | Its command; `--version` gives the version the grid shows                                        |
+| `oldest`                | The oldest version fusen supports, if there is one; an older one is skipped                      |
+| `shell`                 | The name of its shell tool, as the model sees it                                                 |
+| `shellCall`             | The tool call that runs a command: `{ name, arguments }`                                         |
+| `sessionVariable`       | The variable that holds the session id in its shell                                              |
+| `setUp`                 | Writes the settings of an agent set up before, runs `fusen install`, returns the environment     |
+| `command`               | How to start it, or with a session, how to open that chat again                                  |
+| `isReady`               | Whether this screen shows it at its prompt                                                       |
+| `isWorking`             | Whether this screen shows it working                                                             |
+| `stopKey`               | The key that stops a turn                                                                        |
+| `asksToStopAgain`       | Only if one press is not enough: whether the screen asks for the stop key again                  |
+| `listensWhenReopened`   | Set if fusen listens as soon as a chat is opened again, not only from its first message          |
+| `newChatClosesTheOld`   | Set if a new chat in the same window ends the old one, so its page isn't connected               |
+| `quitCommand`           | What you type to quit                                                                            |
+| `newChatCommand`        | What you type to start a new chat in the same window                                             |
+| `headless`              | Runs one prompt without a window, optionally in an earlier chat, and gives what it said          |
+| `compactCommand`        | What you type to compact the chat                                                                |
+| `hasCompacted`          | Whether this screen shows that the chat was compacted                                            |
+| `turnsProcess`          | Only if another process than the agent's window runs the turns: its pid                          |
+| `openChatRefusal`       | What `headless` fails with on a chat that a window has open, only for an agent that refuses that |
+| `oneWindowPerChat`      | Set if it refuses to open a chat that another window has open                                    |
+| `turnsSurviveClose`     | Set if turns go on after the window is closed, so the page stays connected and asks are answered |
+| `quitEndsTheChat`       | Only with `turnsSurviveClose`: set if the quit command ends the chat all the same                |
+| `stopsBeforeQuit`       | Set if the quit command can't be typed during a turn                                             |
+| `failedTurnsSince`      | The oldest version that runs a hook when a model call fails, if older ones are supported         |
+| `commandOutsideService` | How to start it without its background service, if it has one and that is possible               |
+| `hidesPageTurns`        | Set if its window doesn't show a turn that came from the page                                    |
+| `isHeld`                | Only if a closed window can keep a chat for a moment: whether it still does                      |
+| `pauseBeforeEnter`      | Milliseconds between the text and Enter, only if it takes a faster Enter for part of a paste     |
+| `traits`                | Fields that depend on the installed version: gets the environment, returns them                  |
