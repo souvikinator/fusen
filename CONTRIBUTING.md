@@ -5,12 +5,12 @@ open an issue first so we can agree on the shape before you write it.
 
 ## Setup
 
-You need Go (the version in `go.mod`), Node 22.18 or newer, and Chrome or Chromium for the browser tests, on
-macOS or Linux (set `CHROME` to its path if it isn't found).
+You need Go (the version in `go.mod`), Node 22.18 or newer, Python 3.10 or newer (for the Hermes
+plugin's lint and tests), and Chrome or Chromium for the browser tests, on macOS or Linux (set `CHROME` to its path if it isn't found).
 
 ```bash
 npm ci        # the JavaScript checks
-make tools    # golangci-lint and deadcode, into .tools/
+make tools    # golangci-lint, deadcode, govulncheck and ruff, into .tools/
 make build    # dist/fusen
 ```
 
@@ -39,13 +39,17 @@ docs/updates.md). In GitHub Actions the first is a repository variable and the s
 ## Checks
 
 ```bash
-make check    # Go lint, race tests, and the JavaScript lint, format, types and tests
-make e2e      # the whole review loop in a headless browser, against dist/fusen
-make fmt      # format the Go code
+make check    # Go and Python lint, race tests, and the JavaScript lint, format, types and tests
+make e2e      # the page's own tests in a headless browser, against dist/fusen
+make fmt      # format the Go and Python code
 ```
 
-CI runs `make check` and `make e2e`. `make e2e` uses ports 4797 to 4799; set `E2E_PORT` to move them. `make e2e-worker` runs the Worker in `wrangler dev`, and
+CI runs `make check` and `make e2e`. `make e2e` needs Chrome. `make e2e-worker` runs the Worker in `wrangler dev`, and
 `make e2e-cloud` deploys a throwaway Worker to a Cloudflare account you name (see the Makefile).
+
+`make e2e-agents` runs the same tests, then real agents in a terminal against a fake model, so it costs nothing to
+run, and clicks through the page as you would. It needs `tmux`, Chrome and every agent fusen supports. To run one agent,
+use `npx playwright test -c e2e/playwright.config.js --project=claude-terminal`. [Its README](e2e/README.md) has the rest.
 
 ## Where things are
 
@@ -54,12 +58,13 @@ CI runs `make check` and `make e2e`. `make e2e` uses ports 4797 to 4799; set `E2
 | `cmd/fusen`       | the binary                                                                               |
 | `internal/cli`    | the commands                                                                             |
 | `internal/server` | the local server: the owner API, guest links, publishing, the Worker sync                |
-| `internal/store`  | pages and comments, saved in `~/.fusen/state.json`                                       |
+| `internal/store`  | pages and comments, one folder per page in `~/.fusen/pages`                              |
 | `internal/agents` | one driver per coding agent; [its README](internal/agents/README.md) says how to add one |
 | `web/overlay`     | the comment layer in the browser                                                         |
 | `web/worker`      | the Cloudflare Worker that serves shared links                                           |
 | `web/viewer`      | the viewer for pages published as gists                                                  |
 | `site`            | the docs site (Hugo)                                                                     |
+| `e2e`             | End-to-end tests with real agents                                                        |
 | `test`, `scripts` | JavaScript tests and the browser end-to-end scripts                                      |
 
 ## Rules

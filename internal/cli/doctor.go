@@ -18,7 +18,6 @@ import (
 	"github.com/souvikinator/fusen/internal/login"
 	"github.com/souvikinator/fusen/internal/presence"
 	"github.com/souvikinator/fusen/internal/server"
-	"github.com/souvikinator/fusen/internal/store"
 	"github.com/souvikinator/fusen/internal/update"
 )
 
@@ -92,37 +91,53 @@ func doctorServer(ctx context.Context, a *app) []check {
 		keyCheck(a.cfg),
 	}
 	var overview struct {
-		Pages []struct {
-			Title  string           `json:"title"`
-			Status store.PageStatus `json:"status"`
-			Agent  struct {
-				State presence.State `json:"state"`
-			} `json:"agent"`
-			Session string `json:"session"`
-		} `json:"pages"`
+		Pages []doctorPage `json:"pages"`
 	}
 	err = a.client.Do(ctx, http.MethodGet, "/api/overview", nil, &overview)
 	if err != nil {
 		return append(out, check{false, "couldn't list pages: " + err.Error(), ""})
 	}
-	for _, page := range overview.Pages {
-		if page.Status != store.PageReview {
+	return append(out, waitingChecks(overview.Pages)...)
+}
+
+type doctorPage struct {
+	Title string `json:"title"`
+	Agent struct {
+		State presence.State `json:"state"`
+	} `json:"agent"`
+	Session string `json:"session"`
+	Waiting int    `json:"waiting"`
+}
+
+// waitingChecks are the pages with questions that no agent gets yet. A page with nothing waiting is fine, whatever
+// became of the session that opened it.
+func waitingChecks(pages []doctorPage) []check {
+	var out []check
+	for _, page := range pages {
+		if page.Waiting == 0 {
 			continue
 		}
 		switch {
 		case page.Session == "":
 			out = append(out, check{
-				false, fmt.Sprintf("%q: no agent session has claimed it", page.Title),
-				"the agent's hooks haven't run since it was opened: are they installed (below), and did the agent finish a turn?",
+				false, fmt.Sprintf("%q: %s, but no agent session opened the page", page.Title, questionsWait(page.Waiting)),
+				"open it again from your agent's session (an agent too old to say its session can't own a page)",
 			})
 		case page.Agent.State == presence.Offline:
 			out = append(out, check{
-				false, fmt.Sprintf("%q: its agent session isn't listening", page.Title),
-				"comments you send wait until it ends a turn; if the session is closed, open the page from a new one",
+				false, fmt.Sprintf("%q: %s for its agent session, which isn't listening", page.Title, questionsWait(page.Waiting)),
+				"they go with its next turn: type something to it; if the session is closed, open the page from a new one",
 			})
 		}
 	}
 	return out
+}
+
+func questionsWait(n int) string {
+	if n == 1 {
+		return "1 question waits"
+	}
+	return fmt.Sprintf("%d questions wait", n)
 }
 
 func keyCheck(cfg config.Config) check {
@@ -173,26 +188,25 @@ func doctorAgents(ctx context.Context, a *app) []check {
 			})
 		}
 		if err == nil && changes.Found {
-			out = append(out, doctorWake(ctx, a, driver)...)
+			out = append(out, doctorHealth(ctx, a, driver)...)
 		}
 	}
 	return out
 }
 
-func doctorWake(ctx context.Context, a *app, driver agents.Driver) []check {
-	waker, ok, err := a.waker(driver.Name)
-	switch {
-	case err != nil:
+func doctorHealth(ctx context.Context, a *app, driver agents.Driver) []check {
+	in, err := a.installContext(true)
+	if err != nil {
 		return []check{{false, driver.Label + ": " + err.Error(), ""}}
-	case waker == nil:
-		return nil
-	case !ok:
-		return []check{{true, driver.Label + ": idle sessions hold each turn open (--wake hold)", "to wake them through the daemon instead: fusen install " + driver.Name + " --wake daemon"}}
 	}
 	ctx, cancel := context.WithTimeout(ctx, doctorTimeout)
 	defer cancel()
-	health := waker.Health(ctx)
-	return []check{{health.OK, driver.Label + ": " + health.What, health.Advice}}
+	health := driver.Health(ctx, in)
+	out := make([]check, 0, len(health))
+	for _, each := range health {
+		out = append(out, check{each.OK, driver.Label + ": " + each.What, each.Advice})
+	}
+	return out
 }
 
 func doctorSharing(ctx context.Context, a *app) []check {
@@ -206,12 +220,20 @@ func doctorSharing(ctx context.Context, a *app) []check {
 	ctx, cancel := context.WithTimeout(ctx, doctorTimeout)
 	defer cancel()
 	account, err := gist.New(gist.API, a.logins.Tokens(login.GitHub)).Account(ctx)
-	if err != nil {
-		out = append(out, check{true, "gist publishing: " + err.Error(), ""})
-	} else {
-		out = append(out, check{true, "gist publishing: ready, as @" + account, ""})
+	return append(out, gistCheck(account, err))
+}
+
+// gistCheck is fine when gists work or were never set up, since they are optional, and a problem when a login that
+// was set up stopped working.
+func gistCheck(account string, err error) check {
+	switch {
+	case errors.Is(err, login.ErrNotConnected) || errors.Is(err, login.ErrNoClient):
+		return check{true, "gist publishing: " + err.Error(), ""}
+	case err != nil:
+		return check{false, "gist publishing: " + err.Error(), ""}
+	default:
+		return check{true, "gist publishing: ready, as @" + account, ""}
 	}
-	return out
 }
 
 func doctorCloudflare(ctx context.Context, a *app) check {

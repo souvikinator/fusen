@@ -19,7 +19,7 @@ short note to `AGENTS.md` there. Restart OpenCode to load the plugin.
 
 ## What you see
 
-The plugin listens for as long as OpenCode is running. When you send a comment, the plugin waits
+The plugin listens from your first message in a session. When you send a comment, the plugin waits
 until OpenCode is idle, then gives it the comment as a new prompt. OpenCode edits the file and
 answers under your comment.
 
@@ -27,5 +27,5 @@ answers under your comment.
 
 - OpenCode may ask you before it edits a file, as it does for any edit. Choose **Allow always**
   and it stops asking.
-- OpenCode can't tell fusen which session it is. If you run two OpenCode sessions in the same
-  folder, pass `--session` to `fusen open`.
+- You need OpenCode {{< min-version "opencode" >}} or newer. On an older version the page says the agent isn't
+  connected.

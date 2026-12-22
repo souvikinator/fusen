@@ -25,6 +25,7 @@ const page = (id, fields) => ({
   live: [],
   open: 0,
   fresh: 0,
+  unanswered: 0,
   agent: { state: 'offline' },
   ...fields,
 });
@@ -34,7 +35,7 @@ const PAGES = [
   page('fx', { folder: '~/work/narad', activeAt: at(13, 11), fresh: 3, agent: { state: 'working' } }),
   page('route', { folder: '~/work/narad', activeAt: at(13, 10), agent: { state: 'listening' } }),
   page('plan', { title: 'hr.tal.club build plan', activeAt: at(12, 18), live: ['cloudflare'] }),
-  page('role', { activeAt: at(10, 12), file: '/work/role-page.html' }),
+  page('role', { activeAt: at(10, 12), file: '/work/role-page.html', open: 1, unanswered: 1 }),
 ];
 
 const options = (fields) => ({
@@ -81,8 +82,8 @@ test('search looks at titles, files and folders, and the counts follow it', () =
   assert.deepEqual(listPages(PAGES, options({ query: 'nothing like it' })).blocks, []);
 });
 
-test('Needs you is news or open comments; Shared is a live link', () => {
-  assert.deepEqual(listPages(PAGES, options({ filter: 'needs' })).order, ['here', 'fx']);
+test('Needs you is news or a No answer thread, not open comments alone; Shared is a live link', () => {
+  assert.deepEqual(listPages(PAGES, options({ filter: 'needs' })).order, ['fx', 'role']);
   assert.deepEqual(listPages(PAGES, options({ filter: 'shared' })).order, ['plan']);
 });
 

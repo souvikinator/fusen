@@ -18,7 +18,6 @@ import (
 	"github.com/souvikinator/fusen/internal/config"
 	"github.com/souvikinator/fusen/internal/pause"
 	"github.com/souvikinator/fusen/internal/proc"
-	"github.com/souvikinator/fusen/internal/safefile"
 )
 
 // ErrUnreachable means nothing answered at all, as opposed to the server answering with an error.
@@ -170,15 +169,21 @@ func (c *Client) EnsureRunning(ctx context.Context, executable, version string) 
 	return c.start(ctx, executable)
 }
 
-func (c *Client) start(ctx context.Context, executable string) error {
-	err := os.MkdirAll(c.cfg.Home, safefile.PrivateDir)
-	if err != nil {
-		return fmt.Errorf("create %s: %w", c.cfg.Home, err)
+// StartIfOff starts fusen when nothing answers, and leaves a running one alone, whatever its version: two versions in
+// use at once would otherwise keep restarting each other.
+func (c *Client) StartIfOff(ctx context.Context, executable string) error {
+	_, err := c.Health(ctx)
+	if !errors.Is(err, ErrUnreachable) {
+		return err
 	}
+	return c.start(ctx, executable)
+}
+
+func (c *Client) start(ctx context.Context, executable string) error {
 	logFile := c.cfg.LogFile()
 	rotate(logFile)
 	cmd := exec.CommandContext(context.WithoutCancel(ctx), executable, "serve")
-	err = proc.Start(cmd, logFile)
+	err := proc.Start(cmd, logFile)
 	if err != nil {
 		return fmt.Errorf("start fusen: %w", err)
 	}

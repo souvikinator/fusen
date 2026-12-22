@@ -3,7 +3,7 @@ import { authorLabel, joinedText, messagesOf, newcomers, newsOf, newsText, perso
 
 const TOAST_MS = 2200;
 const NEWS_MS = 7000;
-const HINT_MS = 4000;
+const HINT_MS = 2000;
 
 export function useToast() {
   const [toast, setToast] = useState(null);
@@ -24,14 +24,17 @@ export function useToast() {
   return { toast, flash, notify, dismiss };
 }
 
+// For a page that has no comments when it loads. Deleting the last one later doesn't make you new to it.
 export function useStartHint({ isLoaded, hasThreads }, flash) {
-  const wasShown = useRef(false);
+  const isDecided = useRef(false);
   useEffect(() => {
-    if (!isLoaded || hasThreads || wasShown.current) {
+    if (!isLoaded || isDecided.current) {
       return;
     }
-    wasShown.current = true;
-    flash('Press C or pick Comment, then click anywhere. Or select text.', HINT_MS);
+    isDecided.current = true;
+    if (!hasThreads) {
+      flash('Press C or pick Comment, then click anywhere. Or select text.', HINT_MS);
+    }
   }, [isLoaded, hasThreads, flash]);
 }
 

@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -30,10 +31,8 @@ func main() {
 	if err != nil {
 		executable = os.Args[0]
 	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		home = ""
-	}
+	// An unknown home is reported by config.FromEnv when something needs it.
+	home, _ := os.UserHomeDir()
 	env := cli.Env{
 		Stdin:            os.Stdin,
 		StdinIsTerminal:  isTerminal(os.Stdin),
@@ -43,10 +42,12 @@ func main() {
 		StderrIsTerminal: isTerminal(os.Stderr),
 		Getenv:           os.Getenv,
 		Cwd:              cwd,
+		Parent:           os.Getppid(),
 		Home:             home,
 		Executable:       executable,
 		Version:          currentVersion(),
 		Detach:           detach(executable),
+		RunSelf:          runSelf(executable),
 		Site:             site,
 		Clients:          map[string]string{login.Cloudflare.Name: cloudflareClient, login.GitHub.Name: githubClient},
 		ReleaseKey:       releaseKey,
@@ -65,6 +66,16 @@ func detach(executable string) func(dir, logFile string, args ...string) error {
 		err = cmd.Process.Release()
 		if err != nil {
 			return fmt.Errorf("start fusen %v: %w", args, err)
+		}
+		return nil
+	}
+}
+
+func runSelf(executable string) func(ctx context.Context, args ...string) error {
+	return func(ctx context.Context, args ...string) error {
+		output, err := exec.CommandContext(ctx, executable, args...).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("run fusen %v: %w: %s", args, err, bytes.TrimSpace(output))
 		}
 		return nil
 	}

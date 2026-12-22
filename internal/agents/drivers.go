@@ -19,6 +19,10 @@ var (
 	opencodePlugin []byte
 	//go:embed pi/extension.ts
 	piExtension []byte
+	//go:embed hermes/plugin.py
+	hermesPlugin []byte
+	//go:embed hermes/plugin.yaml
+	hermesManifest []byte
 )
 
 // InstallContext is what a driver's install gets.
@@ -38,8 +42,24 @@ func (in *InstallContext) dir(variable string, fallback ...string) string {
 	return filepath.Join(append([]string{in.Home}, fallback...)...)
 }
 
-func (in *InstallContext) promptHook() commandHook {
-	return commandHook{Type: commandHookType, Command: hookCommand(in.Executable, "prompt", "")}
+// plainHook is a hook that runs to the end and says nothing to the agent but its output.
+func (in *InstallContext) plainHook(event, agent string) commandHook {
+	return commandHook{Type: commandHookType, Command: hookCommand(in.Executable, event, agent)}
+}
+
+// wakingHook waits in the background and wakes the agent with its exit code.
+func (in *InstallContext) wakingHook(event, agent string) commandHook {
+	waking := in.plainHook(event, agent)
+	waking.AsyncRewake = true
+	waking.Timeout = int(ListenTimeout.Seconds())
+	return waking
+}
+
+// signalHook only tells fusen that something ended, so it gets a short timeout.
+func (in *InstallContext) signalHook(event, agent string) commandHook {
+	signal := in.plainHook(event, agent)
+	signal.Timeout = int(TurnEndTimeout.Seconds())
+	return signal
 }
 
 var claude = Driver{
@@ -47,15 +67,26 @@ var claude = Driver{
 	Label:            "Claude Code",
 	SessionVariables: []string{"CLAUDE_CODE_SESSION_ID"},
 	Delivery:         DeliverByExitCode,
-	configDir:        func(in *InstallContext) string { return in.dir("CLAUDE_CONFIG_DIR", ".claude") },
+	// Claude sets it to 0 in print mode (`claude -p`), which waits for its async hooks to exit.
+	UnattendedWhen: func(getenv func(string) string) bool { return getenv("CLAUDE_CODE_SESSION_ATTENDED") == "0" },
+	health:         claudeHealth,
+	configDir:      func(in *InstallContext) string { return in.dir("CLAUDE_CONFIG_DIR", ".claude") },
 	install: func(in *InstallContext, dir string) (string, error) {
-		stop := commandHook{
-			Type:        commandHookType,
-			Command:     hookCommand(in.Executable, "stop", "claude"),
-			AsyncRewake: true,
-			Timeout:     int(ListenTimeout.Seconds()),
+		// A listener wakes the agent by exit code, from the background. Interrupt can't run
+		// background hooks, which is fine: it only signals that the turn ended. A session that is
+		// opened again (the desktop app shuts down idle ones) runs no turn, but its listener is gone.
+		// /clear and /resume go on with another session in the same process, and the listener would stay behind.
+		ended := in.signalHook("turn-ended", "claude")
+		rows := []hookRow{
+			{event: promptEvent, hook: in.plainHook("pending-comments", "claude")},
+			{event: promptEvent, hook: in.wakingHook("listen", "claude")},
+			{event: "SessionStart", matcher: "resume", hook: in.wakingHook("resumed", "claude")},
+			{event: "SessionEnd", matcher: "clear|resume", hook: in.signalHook("session-ended", "claude")},
+			{event: "Stop", hook: ended},
+			{event: "StopFailure", hook: ended},
+			{event: "Interrupt", hook: ended},
 		}
-		err := in.Changes.Hooks(filepath.Join(dir, "settings.json"), stop, in.promptHook())
+		err := in.Changes.Hooks(filepath.Join(dir, "settings.json"), rows)
 		if err != nil {
 			return "", err
 		}
@@ -69,6 +100,9 @@ var claude = Driver{
 
 var hooksTurnedOff = regexp.MustCompile(`(?m)^\s*(?:codex_)?hooks\s*=\s*false`)
 
+// promptEvent is the hook that runs when a turn starts from a typed prompt.
+const promptEvent = "UserPromptSubmit"
+
 func codexDir(in *InstallContext) string { return in.dir("CODEX_HOME", ".codex") }
 
 var codex = Driver{
@@ -76,19 +110,20 @@ var codex = Driver{
 	Label:            "Codex",
 	SessionVariables: []string{"CODEX_SESSION_ID"},
 	Delivery:         DeliverByWaker,
-	WakeVia:          "Codex's app-server daemon",
+	WakeVia:          "Codex's app-server daemon, or Codex's queue in the Codex app",
 	configDir:        codexDir,
+	health:           codexHealth,
+	queue:            codexAppQueue,
 	waker: func(in *InstallContext) Waker {
 		return codexWaker{home: codexDir(in), version: in.Version, busyGrace: busyGrace}
 	},
 	install: func(in *InstallContext, dir string) (string, error) {
-		stop := commandHook{
-			Type:          commandHookType,
-			Command:       hookCommand(in.Executable, "stop", "codex"),
-			Timeout:       int(HoldTimeout.Seconds()),
-			StatusMessage: "Waiting for your fusen comments · model idle, no tokens used · Esc to chat, Finish in fusen to end",
+		rows := []hookRow{
+			{event: promptEvent, hook: in.plainHook("pending-comments", "codex")},
+			{event: promptEvent, hook: in.plainHook("listen", "codex")},
+			{event: "Stop", hook: in.signalHook("turn-ended", "codex")},
 		}
-		err := in.Changes.Hooks(filepath.Join(dir, "hooks.json"), stop, in.promptHook())
+		err := in.Changes.Hooks(filepath.Join(dir, "hooks.json"), rows)
 		if err != nil {
 			return "", err
 		}
@@ -104,15 +139,14 @@ var codex = Driver{
 		if hooksTurnedOff.Match(config) {
 			return "Hooks look switched off in " + configFile + " (hooks = false): switch them on, or Codex won't hear your comments. Then restart Codex sessions.", nil
 		}
-		return "Restart Codex sessions to pick up the hooks.", nil
+		return "Restart Codex sessions to pick up the hooks. In the Codex app, trust them in Settings > Hooks, or it won't run them.", nil
 	},
 }
 
 var opencode = Driver{
-	Name:             "opencode",
-	Label:            "OpenCode",
-	Delivery:         DeliverByPlugin,
-	SessionVariables: nil,
+	Name:     "opencode",
+	Label:    "OpenCode",
+	Delivery: DeliverByPlugin,
 	configDir: func(in *InstallContext) string {
 		return filepath.Join(in.dir("XDG_CONFIG_HOME", ".config"), "opencode")
 	},
@@ -154,11 +188,10 @@ func installPlugin(in *InstallContext, dir, kind, file string, template []byte, 
 }
 
 var pi = Driver{
-	Name:             "pi",
-	Label:            "Pi",
-	Delivery:         DeliverByPlugin,
-	SessionVariables: nil,
-	configDir:        func(in *InstallContext) string { return in.dir("PI_CODING_AGENT_DIR", ".pi", "agent") },
+	Name:      "pi",
+	Label:     "Pi",
+	Delivery:  DeliverByPlugin,
+	configDir: func(in *InstallContext) string { return in.dir("PI_CODING_AGENT_DIR", ".pi", "agent") },
 	install: func(in *InstallContext, dir string) (string, error) {
 		err := installPlugin(in, dir, "extensions", "fusen.ts", piExtension, "pi")
 		if err != nil {
@@ -169,17 +202,51 @@ var pi = Driver{
 }
 
 var omp = Driver{
-	Name:             "omp",
-	Label:            "oh-my-pi",
-	Delivery:         DeliverByPlugin,
-	SessionVariables: nil,
-	configDir:        func(in *InstallContext) string { return filepath.Join(in.Home, ".omp", "agent") },
+	Name:      "omp",
+	Label:     "oh-my-pi",
+	Delivery:  DeliverByPlugin,
+	configDir: func(in *InstallContext) string { return filepath.Join(in.Home, ".omp", "agent") },
 	install: func(in *InstallContext, dir string) (string, error) {
 		err := installPlugin(in, dir, "extensions", "fusen.ts", piExtension, "omp")
 		if err != nil {
 			return "", err
 		}
 		return "Restart omp to load the extension.", nil
+	},
+}
+
+var hermes = Driver{
+	Name:             "hermes",
+	Label:            "Hermes",
+	SessionVariables: []string{"HERMES_SESSION_ID"},
+	Delivery:         DeliverByPlugin,
+	configDir:        func(in *InstallContext) string { return in.dir("HERMES_HOME", ".hermes") },
+	install: func(in *InstallContext, dir string) (string, error) {
+		plugin, err := fillPlaceholders(hermesPlugin, in.Executable, "hermes")
+		if err != nil {
+			return "", fmt.Errorf("write the hermes plugin: %w", err)
+		}
+		err = in.Changes.Write(filepath.Join(dir, "plugins", "fusen", "__init__.py"), plugin)
+		if err != nil {
+			return "", err
+		}
+		err = in.Changes.Write(filepath.Join(dir, "plugins", "fusen", "plugin.yaml"), hermesManifest)
+		if err != nil {
+			return "", err
+		}
+		err = in.Changes.Write(filepath.Join(dir, "skills", "fusen", "SKILL.md"), skillFile)
+		if err != nil {
+			return "", err
+		}
+		configFile := filepath.Join(dir, "config.yaml")
+		off, err := in.Changes.HermesPlugin(configFile)
+		if err != nil {
+			return "", err
+		}
+		if off {
+			return "fusen's plugin is switched off in " + configFile + ": switch it on, or Hermes won't hear your comments. Then restart Hermes.", nil
+		}
+		return "Restart Hermes to load the plugin.", nil
 	},
 }
 

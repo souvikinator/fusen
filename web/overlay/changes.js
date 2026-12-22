@@ -6,6 +6,14 @@ const FNV_OFFSET = 0x81_1c_9d_c5;
 const FNV_PRIME = 0x01_00_01_93;
 const RADIX = 36;
 
+const KEYS_LIMIT = 50_000;
+const KEY_LENGTH = 16;
+
+export const cleanKeys = (keys) =>
+  Array.isArray(keys)
+    ? keys.slice(0, KEYS_LIMIT).map((key) => (typeof key === 'string' ? key.slice(0, KEY_LENGTH) : ''))
+    : [];
+
 const blocksIn = (root) => [...root.body.querySelectorAll(BLOCKS)].filter((element) => !element.closest('svg svg'));
 
 function fingerprint(text) {

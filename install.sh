@@ -87,4 +87,4 @@ esac
 
 echo
 echo "Next, connect your agent:"
-echo "  fusen install claude   # or codex, opencode, pi, omp, all"
+echo "  fusen install claude   # or codex, opencode, pi, omp, hermes, all"

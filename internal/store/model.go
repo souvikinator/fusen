@@ -1,20 +1,12 @@
-// Package store keeps pages and their comment threads, persisted to one JSON file.
+// Package store keeps pages and their comment threads, each page saved in its own folder (see layout.go).
 package store
 
 import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
-)
-
-// PageStatus says whether a page is still being reviewed.
-type PageStatus string
-
-// Page statuses.
-const (
-	PageReview PageStatus = "review"
-	PageDone   PageStatus = "done"
 )
 
 // CommentStatus is where a comment stands.
@@ -100,16 +92,15 @@ func (o *Optional) UnmarshalJSON(data []byte) error {
 
 // Page is one HTML file under review.
 type Page struct {
-	ID         string     `json:"id"`
-	File       string     `json:"file"`
-	Cwd        string     `json:"cwd"`
-	Session    Optional   `json:"session"`
-	Agent      Optional   `json:"agent"`
-	Title      string     `json:"title"`
-	Status     PageStatus `json:"status"`
-	CreatedAt  Time       `json:"createdAt"`
-	UpdatedAt  Time       `json:"updatedAt"`
-	ContentKey string     `json:"contentKey,omitempty"`
+	ID         string   `json:"id"`
+	File       string   `json:"file"`
+	Cwd        string   `json:"cwd"`
+	Session    Optional `json:"session"`
+	Agent      Optional `json:"agent"`
+	Title      string   `json:"title"`
+	CreatedAt  Time     `json:"createdAt"`
+	UpdatedAt  Time     `json:"updatedAt"`
+	ContentKey string   `json:"contentKey,omitempty"`
 }
 
 // Anchor is where on the page a comment points, in the overlay's shape.
@@ -134,7 +125,9 @@ type Comment struct {
 	CreatedAt   Time          `json:"createdAt"`
 	SentAt      *Time         `json:"sentAt,omitempty"`
 	DeliveredAt *Time         `json:"deliveredAt,omitempty"`
-	ResolvedAt  *Time         `json:"resolvedAt,omitempty"`
+	// UnansweredAt is when the agent's turn that got this ask ended, or its process went away, with no answer.
+	UnansweredAt *Time `json:"unansweredAt,omitempty"`
+	ResolvedAt   *Time `json:"resolvedAt,omitempty"`
 }
 
 // IsReply reports whether the comment answers another one.
@@ -152,3 +145,44 @@ type Thread struct {
 
 // Messages is the thread's first comment followed by its replies.
 func (t *Thread) Messages() []Comment { return append([]Comment{t.Comment}, t.Replies...) }
+
+// Unanswered reports whether the open thread's newest ask got a turn that ended with no answer, and none of its asks
+// waits to go out: the page shows it as No answer, for the owner to ask again. Must match agentOnThread in
+// web/overlay/state.js.
+func (t *Thread) Unanswered() bool {
+	if t.Status == CommentResolved {
+		return false
+	}
+	messages := t.Messages()
+	newest := -1
+	for i := range messages {
+		if !messages[i].IsAsk() {
+			continue
+		}
+		if messages[i].Status == CommentSent {
+			return false
+		}
+		newest = i
+	}
+	return newest >= 0 && messages[newest].UnansweredAt != nil
+}
+
+// Waiting reports whether one of the open thread's asks waits to go to the agent.
+func (t *Thread) Waiting() bool {
+	return t.Status != CommentResolved && slices.ContainsFunc(t.Messages(), func(message Comment) bool {
+		return message.IsAsk() && message.Status == CommentSent
+	})
+}
+
+// Answered reports whether the agent has replied to the thread's newest ask.
+func (t *Thread) Answered() bool {
+	newest := ""
+	for _, message := range t.Messages() {
+		if message.IsAsk() {
+			newest = message.ID
+		}
+	}
+	return newest != "" && slices.ContainsFunc(t.Replies, func(reply Comment) bool {
+		return reply.Author == AuthorAgent && reply.AskID == newest
+	})
+}

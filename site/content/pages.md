@@ -13,7 +13,7 @@ Press <kbd>P</kbd>, or click the page name on the toolbar.
 ## Find a page
 
 - **Type** to search by title, file name or folder.
-- **Needs you** shows pages with new replies or open comments.
+- **Needs you** shows pages with something you haven't seen, or a question the agent gave `No answer` to.
 - **Shared** shows pages that have a working link.
 - **Projects** groups pages by folder. fusen remembers which view you chose.
 
@@ -33,4 +33,4 @@ Click the bin on a page's row, or press <kbd>⌘</kbd> <kbd>⌫</kbd> (<kbd>Ctrl
 - Your file is not touched.
 - If the page is on Cloudflare or a gist, turn that off in **Share** first.
 
-In a terminal, `fusen list` prints your pages and their open threads.
+In a terminal, `fusen list` prints your pages and their open threads. Inside an agent session it shows only that session's pages; `fusen list --all` shows every page.

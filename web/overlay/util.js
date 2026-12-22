@@ -46,6 +46,3 @@ export function trackPointer(event, { onMove, onEnd }) {
 }
 
 export const placeAt = (x, y) => `left:${x}px; top:${y}px`;
-
-export const isTypingEvent = (event) =>
-  event.composedPath().some((node) => ['TEXTAREA', 'INPUT', 'SELECT'].includes(node.tagName) || node.isContentEditable);

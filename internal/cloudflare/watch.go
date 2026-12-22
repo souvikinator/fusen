@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/net/websocket"
@@ -26,25 +27,32 @@ func (c *Client) Watch(ctx context.Context, nudge func()) error {
 		}
 		return err
 	}
-	stop := context.AfterFunc(ctx, func() { hangUp(conn) })
+	hang := sync.OnceFunc(func() { hangUp(conn) })
+	stop := context.AfterFunc(ctx, hang)
 	pingCtx, stopPinging := context.WithCancel(ctx)
-	pinged := make(chan struct{})
+	pinged := make(chan error, 1)
 	go func() {
-		defer close(pinged)
-		ping(pingCtx, conn)
+		pingErr := ping(pingCtx, conn, pingEvery)
+		if pingErr != nil {
+			hang()
+		}
+		pinged <- pingErr
 	}()
 	defer func() {
 		stopPinging()
-		if stop() {
-			hangUp(conn)
-		}
-		<-pinged
+		stop()
+		hang()
 	}()
 
 	nudge()
 	err = listen(conn, nudge)
+	stopPinging()
+	pingErr := <-pinged
 	if ctx.Err() != nil {
 		return nil
+	}
+	if pingErr != nil {
+		err = pingErr
 	}
 	return fmt.Errorf("%w at %s: live connection lost: %w", ErrWorker, c.conn.Host(), err)
 }
@@ -90,21 +98,21 @@ func hangUp(conn *websocket.Conn) {
 	_ = conn.Close()
 }
 
-func ping(ctx context.Context, conn *websocket.Conn) {
-	ticker := time.NewTicker(pingEvery)
+func ping(ctx context.Context, conn *websocket.Conn, every time.Duration) error {
+	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
-			return
+			return nil
 		case <-ticker.C:
 			err := conn.SetWriteDeadline(time.Now().Add(callTimeout))
 			if err != nil {
-				return
+				return fmt.Errorf("ping: %w", err)
 			}
 			err = websocket.Message.Send(conn, "ping")
 			if err != nil {
-				return
+				return fmt.Errorf("ping: %w", err)
 			}
 		}
 	}

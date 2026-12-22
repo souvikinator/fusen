@@ -5,11 +5,12 @@ TOOLS := $(CURDIR)/.tools/bin
 LINT := $(TOOLS)/golangci-lint
 DEADCODE := $(TOOLS)/deadcode
 VULNCHECK := $(TOOLS)/govulncheck
+RUFF := $(CURDIR)/.tools/python/bin/ruff
 PKGS := ./cmd/... ./internal/... ./web/...
 # deadcode and govulncheck read the standard library GOROOT and PATH point at, which must be the repo's Go.
 REPO_GO = GOROOT="$$(go env GOROOT)" PATH="$$(go env GOROOT)/bin:$$PATH"
 
-.PHONY: build test lint vuln fmt tools check check-js release install-dev e2e e2e-worker e2e-cloud doc-shots docs docs-build docs-deploy brand clean
+.PHONY: build test lint vuln fmt tools check check-js release install-dev e2e e2e-agents e2e-worker e2e-cloud doc-shots docs docs-build docs-deploy brand clean
 
 build:
 	go build -trimpath -ldflags "$$(scripts/ldflags.sh)" -o dist/fusen ./cmd/fusen
@@ -18,18 +19,21 @@ test:
 	go test -race -count=1 $(PKGS)
 
 # deadcode exits 0 on findings, so fail on any output.
-lint: $(LINT) $(DEADCODE)
+lint: $(LINT) $(DEADCODE) $(RUFF)
 	go vet $(PKGS)
 	$(LINT) run $(PKGS)
 	@dead="$$($(REPO_GO) $(DEADCODE) -test $(PKGS))" || exit 1; test -z "$$dead" || { echo "$$dead"; echo "unreachable code found: delete it"; exit 1; }
+	$(RUFF) check .
+	$(RUFF) format --check .
 
 # Needs the network: it reads the Go and npm vulnerability databases.
 vuln: $(VULNCHECK)
 	$(REPO_GO) $(VULNCHECK) $(PKGS)
 	npm audit
 
-fmt: $(LINT)
+fmt: $(LINT) $(RUFF)
 	$(LINT) fmt $(PKGS)
+	$(RUFF) format .
 
 check-js: build
 	npm run check
@@ -43,14 +47,20 @@ release:
 install-dev:
 	./scripts/install-dev.sh
 
+# The page and everything around it, clicked through in Chrome, with no agent.
 e2e: FUSEN_SITE_URL = https://fusen.example/
 e2e: build
-	node scripts/e2e-browser.mjs dist/fusen
+	npx playwright test -c e2e/playwright.config.js --project web
+
+# The same, then real agents against a fake model. Needs the agents and tmux too.
+e2e-agents: FUSEN_SITE_URL = https://fusen.example/
+e2e-agents: build
+	npx playwright test -c e2e/playwright.config.js
 
 e2e-worker:
 	FUSEN_WORKER_E2E=1 go test -count=1 -run TestWorkerOnWrangler ./internal/cloudflare
 
-# CLOUDFLARE_API_TOKEN=... E2E_CF_ACCOUNT=... make e2e-cloud
+# The one check against the real Cloudflare: CLOUDFLARE_API_TOKEN=... E2E_CF_ACCOUNT=... make e2e-cloud
 e2e-cloud: build
 	node scripts/e2e-cloud.mjs dist/fusen
 
@@ -76,7 +86,7 @@ brand:
 tools:
 	./scripts/install-tools.sh
 
-$(LINT) $(DEADCODE) $(VULNCHECK):
+$(LINT) $(DEADCODE) $(VULNCHECK) $(RUFF):
 	./scripts/install-tools.sh
 
 clean:

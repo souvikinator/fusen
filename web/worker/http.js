@@ -6,14 +6,6 @@ const COOKIE_AGE = 365 * 24 * 3600;
 
 export const TOKEN = /^[\w-]{20,}$/;
 
-export const WRITES = new Set([
-  'POST /api/comments',
-  'DELETE /api/comments/:id',
-  'POST /api/comments/:id/resolve',
-  'POST /api/comments/:id/reopen',
-  'POST /api/comments/:id/public',
-]);
-
 const NOTICE_STYLE =
   `:root { color-scheme: light dark; ${declarations(LIGHT)} }` +
   `@media (prefers-color-scheme: dark) { :root { ${declarations(DARK)} } }` +
@@ -112,7 +104,8 @@ export function phonePage() {
         location.replace('./');
         return;
       }
-      const answer = await response.json().catch(() => ({}));
+      const isJson = (response.headers.get('content-type') ?? '').includes('application/json');
+      const answer = isJson ? await response.json() : {};
       status.textContent = answer.error ?? 'The page answered ' + response.status + '. Tap to try again.';
     };`;
   return new Response(

@@ -27,12 +27,11 @@ rarely edit it by hand. Here is a full example:
 }
 ```
 
-| Key          | What it sets                                         | Written by                        |
-| ------------ | ---------------------------------------------------- | --------------------------------- |
-| `limits`     | How much one shared page takes. [See below](#limits) | You                               |
-| `gistViewer` | Where gist links open                                | `fusen viewer set`                |
-| `clients`    | [Your own OAuth clients](../oauth-client/)           | `fusen connect --client-id`       |
-| `hold`       | Agents that keep their turn open for comments        | `fusen install codex --wake hold` |
+| Key          | What it sets                                         | Written by                  |
+| ------------ | ---------------------------------------------------- | --------------------------- |
+| `limits`     | How much one shared page takes. [See below](#limits) | You                         |
+| `gistViewer` | Where gist links open                                | `fusen viewer set`          |
+| `clients`    | [Your own OAuth clients](../oauth-client/)           | `fusen connect --client-id` |
 
 ## Limits
 
@@ -62,7 +61,6 @@ A guest who opens one tab too many is asked to close one. Their other tabs stay 
 | `FUSEN_SESSION`            |            | The agent session (like `--session`)          |
 | `FUSEN_NO_BROWSER`         |            | Don't open a browser                          |
 | `FUSEN_LISTEN_WAIT`        |            | Seconds a hook waits to wake an agent         |
-| `FUSEN_HOOK_WAIT`          |            | Seconds a hook holds a turn open              |
 | `FUSEN_UPDATE_URL`         | GitHub     | Where releases are looked up                  |
 | `FUSEN_NO_UPDATE_CHECK=1`  |            | Never look for a release by itself            |
 | `CLOUDFLARE_API_TOKEN`     |            | A Cloudflare token instead of logging in (CI) |
@@ -73,8 +71,8 @@ A guest who opens one tab too many is asked to close one. Their other tabs stay 
 
 | File                               | Holds                                                    |
 | ---------------------------------- | -------------------------------------------------------- |
-| `state.json`                       | Pages and threads                                        |
-| `versions/`                        | Published copies                                         |
+| `pages/<page-id>/page.json`        | One page, with its threads and links                     |
+| `pages/<page-id>/versions/`        | The page's published copies                              |
 | `key`                              | The owner key that proves it's you. Readable only by you |
 | `settings.json`                    | [Your settings](#settingsjson)                           |
 | `cloudflare.json`                  | Your Worker                                              |

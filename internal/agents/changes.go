@@ -85,8 +85,8 @@ func (c *ChangeSet) record(what, file string) {
 	c.Log = append(c.Log, fmt.Sprintf("%-11s%s", what, file))
 }
 
-// Hooks replaces fusen's Stop and UserPromptSubmit hooks in a shared settings file.
-func (c *ChangeSet) Hooks(file string, stop, prompt commandHook) error {
+// Hooks replaces fusen's hooks on the given events in a shared settings file.
+func (c *ChangeSet) Hooks(file string, rows []hookRow) error {
 	old, exists, err := safefile.Read(file)
 	if err != nil {
 		return err
@@ -95,7 +95,7 @@ func (c *ChangeSet) Hooks(file string, stop, prompt commandHook) error {
 	if err != nil {
 		return fmt.Errorf("%s is not a JSON object, so fusen won't touch it: %w", file, err)
 	}
-	found, err := setFusenHooks(settings, stop, prompt)
+	found, err := setFusenHooks(settings, rows)
 	if err != nil {
 		return fmt.Errorf("update %s: %w", file, err)
 	}

@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"path/filepath"
 	"sync"
@@ -12,7 +11,6 @@ import (
 	"github.com/souvikinator/fusen/internal/config"
 	"github.com/souvikinator/fusen/internal/gist"
 	"github.com/souvikinator/fusen/internal/login"
-	"github.com/souvikinator/fusen/internal/snapshot"
 	"github.com/souvikinator/fusen/internal/store"
 )
 
@@ -52,33 +50,50 @@ func (t *gistTarget) isLive(pageID string) bool {
 	return ok
 }
 
-func (t *gistTarget) view(ctx context.Context, pageID string, frozen *snapshot.Result) targetView {
+func (t *gistTarget) view(ctx context.Context, pageID string, out *publishJob) targetView {
 	view := newView(targetGist, t.ready())
 	published, ok := t.s.store.GistOf(pageID)
 	if ok {
 		view.State, view.Link = stateLive, published.Link
 		view.Version = published.Version
 	}
-	if frozen == nil || !view.Ready {
+	if !view.Ready {
 		return view
 	}
-	account, err := t.login(ctx)
-	if err != nil {
-		view.Ready, view.Reason = false, err.Error()
+	if out != nil {
+		account, err := t.login(ctx)
+		if err != nil {
+			view.Ready, view.Reason = false, err.Error()
+			return view
+		}
+		view.Where = "@" + account
+	}
+	size, known := t.copySize(pageID, out, published.Version)
+	if !known {
 		return view
 	}
-	view.Where = "@" + account
 	settings, err := t.s.cfg.LoadSettings()
 	if err != nil {
 		view.Ready, view.Reason = false, err.Error()
 		return view
 	}
-	if settings.Viewer() == config.DefaultGistViewer && frozen.Bytes > gistPreviewLimit {
-		view.Warnings = append(view.Warnings, fmt.Sprintf(
-			"This copy is %.1f MB. gistpreview.github.io shows only about the first 1 MB, so the gist link would cut it off. "+
-				"Host fusen's own viewer (fusen viewer export) to show it whole.", float64(frozen.Bytes)/(1<<20)))
+	if settings.Viewer() == config.DefaultGistViewer && size > gistPreviewLimit {
+		view.Warnings = append(view.Warnings, notice{Text: "Too big for the gist viewer, which cuts it off.", Help: helpBigPages})
 	}
 	return view
+}
+
+// copySize is how big the gist's copy is: the copy about to go out, or else the one the gist has, when that is the
+// version fusen keeps (the latest). known is false when there is neither.
+func (t *gistTarget) copySize(pageID string, out *publishJob, gistVersion int) (size int, known bool) {
+	if out != nil {
+		return len(out.html), true
+	}
+	latest, ok := t.s.store.LatestVersion(pageID)
+	if !ok || latest.Number != gistVersion {
+		return 0, false
+	}
+	return int(latest.Bytes), true
 }
 
 func (t *gistTarget) ready() error {
@@ -140,6 +155,8 @@ func (t *gistTarget) upload(ctx context.Context, job *publishJob) (func() error,
 		})
 	}, nil
 }
+
+var errNoExpiry = errorf(http.StatusBadRequest, "links here don't expire")
 
 func (*gistTarget) setExpiry(context.Context, string, *store.Time) error { return errNoExpiry }
 

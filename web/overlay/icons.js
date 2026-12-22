@@ -39,7 +39,6 @@ export const Icon = {
   grip: () => svg(html`<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" />`, 3),
   resize: () => svg(html`<path d="M20 9L9 20M20 15l-5 5" />`, 2.2),
   undo: () => svg(html`<path d="M9 14L4 9l5-5" /><path d="M4 9h10a6 6 0 0 1 0 12h-3" />`),
-  flag: () => svg(html`<path d="M5 21V4M5 4h11l-2 4 2 4H5" />`),
   update: () => svg(html`<path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" />`),
   phone: () => svg(html`<rect x="7" y="3" width="10" height="18" rx="2" /><path d="M11 18h2" />`),
   external: () => svg(html`<path d="M7 17L17 7M8.5 7H17v8.5" />`),

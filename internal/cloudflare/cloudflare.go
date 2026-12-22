@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
@@ -74,8 +73,8 @@ type olderFile struct {
 	Secret string `json:"secret"`
 }
 
-// SecretFile is where the connection's secret is kept, beside file.
-func SecretFile(file string) string { return strings.TrimSuffix(file, filepath.Ext(file)) + ".secret" }
+// secretFile is where the connection's secret is kept, beside file.
+func secretFile(file string) string { return strings.TrimSuffix(file, filepath.Ext(file)) + ".secret" }
 
 // Load reads the connection from file and its secret from beside it.
 func Load(file string) (Connection, error) {
@@ -102,7 +101,7 @@ func Load(file string) (Connection, error) {
 }
 
 func loadSecret(file string, raw []byte) (string, error) {
-	secret, exists, err := safefile.Read(SecretFile(file))
+	secret, exists, err := safefile.Read(secretFile(file))
 	if err != nil {
 		return "", fmt.Errorf("read cloudflare connection: %w", err)
 	}
@@ -123,25 +122,25 @@ func Save(file string, conn *Connection) error {
 	if err != nil {
 		return fmt.Errorf("save cloudflare connection: %w", err)
 	}
-	err = os.MkdirAll(filepath.Dir(file), safefile.PrivateDir)
-	if err != nil {
-		return fmt.Errorf("save cloudflare connection: %w", err)
-	}
-	err = safefile.Write(SecretFile(file), []byte(conn.Secret+"\n"), safefile.PrivateFile)
-	if err != nil {
-		return fmt.Errorf("save cloudflare connection: %w", err)
-	}
-	err = safefile.Write(file, append(raw, '\n'), safefile.PrivateFile)
+	err = writeFiles(file, append(raw, '\n'), conn.Secret)
 	if err != nil {
 		return fmt.Errorf("save cloudflare connection: %w", err)
 	}
 	return nil
 }
 
+func writeFiles(file string, raw []byte, secret string) error {
+	err := safefile.WritePrivate(secretFile(file), []byte(secret+"\n"))
+	if err != nil {
+		return err
+	}
+	return safefile.WritePrivate(file, raw)
+}
+
 // Forget deletes the connection's files.
 func Forget(file string) error {
 	var failed []error
-	for _, each := range []string{file, SecretFile(file)} {
+	for _, each := range []string{file, secretFile(file)} {
 		err := os.Remove(each)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			failed = append(failed, err)
@@ -270,41 +269,17 @@ func (c *Client) Put(ctx context.Context, page *Page) error {
 	if err != nil {
 		return fmt.Errorf("publish on cloudflare: %w", err)
 	}
-	body, contentType, err := pageForm(meta, page.Shell, page.Content)
+	upload := newForm()
+	upload.add("meta", "", "application/json", meta)
+	upload.add("shell", "shell.html", "text/html", page.Shell)
+	upload.add("content", "content.html", "text/html", page.Content)
+	body, contentType, err := upload.close()
 	if err != nil {
-		return err
+		return fmt.Errorf("publish on cloudflare: %w", err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, uploadTimeout)
 	defer cancel()
 	return c.send(ctx, http.MethodPut, pagePath(page.ID), body, contentType, nil)
-}
-
-func pageForm(meta, shell, content []byte) (*bytes.Buffer, string, error) {
-	var body bytes.Buffer
-	form := multipart.NewWriter(&body)
-	err := form.WriteField("meta", string(meta))
-	if err != nil {
-		return nil, "", fmt.Errorf("publish on cloudflare: %w", err)
-	}
-	for _, file := range []struct {
-		name string
-		data []byte
-	}{{"shell", shell}, {"content", content}} {
-		var part io.Writer
-		part, err = form.CreateFormFile(file.name, file.name+".html")
-		if err != nil {
-			return nil, "", fmt.Errorf("publish on cloudflare: %w", err)
-		}
-		_, err = part.Write(file.data)
-		if err != nil {
-			return nil, "", fmt.Errorf("publish on cloudflare: %w", err)
-		}
-	}
-	err = form.Close()
-	if err != nil {
-		return nil, "", fmt.Errorf("publish on cloudflare: %w", err)
-	}
-	return &body, form.FormDataContentType(), nil
 }
 
 // SetExpiry changes when the page's link stops working; nil means never.

@@ -1,6 +1,6 @@
 import { html, useEffect, useLayoutEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
 import { Markdown, onMenuKeys, QuoteLine, stopClick, useFocusFirstRow, useOneAtATime } from './components.js';
-import { CARD_WIDTH, cardBox, cardRoom, fitCard, resizedCard } from './geometry.js';
+import { CARD_WIDTH, cardBox, cardRoom, centredCard, fitCard, resizedCard } from './geometry.js';
 import { useMeasuredHeight } from './hooks.js';
 import { Icon } from './icons.js';
 import { firstLine } from './markdown.js';
@@ -10,6 +10,7 @@ import {
   bodyOf,
   composerModes,
   isNewSince,
+  isUnanswered,
   laneGroups,
   lastRow,
   messagesOf,
@@ -45,7 +46,7 @@ function useCardBox({ point, scroll, clear, measured }) {
   const [dragged, setDragged] = useState(null);
   const room = roomFor(scroll, clear);
   const size = saved ? fitCard(saved, room, point) : { width: CARD_WIDTH, height: measured };
-  const box = dragged ?? cardBox(point, size, room, side);
+  const box = dragged ?? (point ? cardBox(point, size, room, side) : centredCard(size, room));
   const startOf = (card) => ({ ...box, width: card.offsetWidth, height: card.offsetHeight });
   const settle = (next, from) => {
     keep({ width: next.width, height: next.height });
@@ -168,11 +169,21 @@ function Messages({ thread, view, removal, onReveal }) {
   `;
 }
 
+// The menu opens upwards, as a card's buttons are at its foot, unless it would then start above the screen.
+function useOpensDown(menu) {
+  const [opensDown, setOpensDown] = useState(false);
+  useLayoutEffect(() => {
+    setOpensDown(menu.current.getBoundingClientRect().top < 0);
+  }, [menu]);
+  return opensDown;
+}
+
 function ModeMenu({ modes, current, word, isByKeyboard, onPick }) {
   const menu = useRef();
+  const opensDown = useOpensDown(menu);
   useFocusFirstRow(menu, isByKeyboard);
   return html`
-    <div class="card splitmenu" role="menu" ref=${menu} onKeyDown=${onMenuKeys}>
+    <div class="card splitmenu ${opensDown ? 'down' : ''}" role="menu" ref=${menu} onKeyDown=${onMenuKeys}>
       ${modes.map(
         (
           id,
@@ -307,6 +318,15 @@ function ThreadHead({ thread, number, view, actions, onClose }) {
   `;
 }
 
+function AskAgain({ thread, canAsk, actions }) {
+  return html`
+    <div class="unanswered">
+      <p class="note">The agent stopped before it answered.</p>
+      ${canAsk && html`<button class="btn ghost" onClick=${() => actions.askAgain(thread.id)}>Ask again</button>`}
+    </div>
+  `;
+}
+
 function useNewSince(lastSeen, viewer) {
   const [since] = useState(lastSeen);
   return (comment) => isNewSince(comment, since, viewer);
@@ -325,7 +345,7 @@ function signOff(guest, nameInput) {
   return guest && (typed || guest.name);
 }
 
-function ThreadContent({ thread, number, look, guest, actions, byTap, onClose }) {
+function ThreadContent({ thread, number, look, guest, actions, byTap, isSpotGone, onClose }) {
   const nameInput = useRef();
   const isNew = useNewSince(look.lastSeenOf(thread.id), look.viewer);
   const view = { ...look, isNew };
@@ -334,8 +354,10 @@ function ThreadContent({ thread, number, look, guest, actions, byTap, onClose })
   const isNameNeeded = guest !== undefined && !guest.name;
   return html`
     <${ThreadHead} thread=${thread} number=${number} view=${view} actions=${actions} onClose=${onClose} />
+    ${isSpotGone && html`<p class="note warn spot-gone">Its spot isn’t on the page now</p>`}
     <${QuoteLine} anchor=${thread.anchor} />
     <${Messages} thread=${thread} view=${view} removal=${removal} onReveal=${actions.makePublic} />
+    ${isUnanswered(thread, look) && html`<${AskAgain} thread=${thread} canAsk=${look.viewer === 'owner'} actions=${actions} />`}
     ${
       isOpen &&
       html`<${ReplyBox} modes=${composerModes(look.viewer, thread)} word="Reply" isNew=${false} isFocused=${false}
@@ -346,14 +368,16 @@ function ThreadContent({ thread, number, look, guest, actions, byTap, onClose })
   `;
 }
 
-export function ThreadPop({ thread, number, point, scroll, clear, look, guest, actions, onClose }) {
+// ThreadPop is an open thread's card, beside its pin; point is null when the page can't place the thread.
+export function ThreadPop({ thread, number, point, scroll, clear, look, guest, actions, isSpotGone, onClose }) {
   const [height, popRef] = useMeasuredHeight();
   const card = useCardBox({ point, scroll, clear, measured: height });
   return html`
     <div class="card pop ${card.isSized ? 'sized' : ''} ${card.isDragging ? 'resizing' : ''}" ref=${popRef}
       style=${boxStyle(card.box, card.isSized)} onClick=${stopClick}>
       <${Corner} card=${card} />
-      <${ThreadContent} thread=${thread} number=${number} look=${look} guest=${guest} actions=${actions} byTap=${false} onClose=${onClose} />
+      <${ThreadContent} thread=${thread} number=${number} look=${look} guest=${guest} actions=${actions} byTap=${false}
+        isSpotGone=${isSpotGone} onClose=${onClose} />
     </div>
   `;
 }
@@ -394,7 +418,7 @@ function FoldedLine({ thread, viewer, onUnfold }) {
   return html`<button class="folded-line" onClick=${onUnfold}><b>${authorLabel(latest, viewer)}</b> ${firstLine(bodyOf(latest))}</button>`;
 }
 
-export function Sheet({ open, composer, look, guest, actions, sheet, onClose }) {
+export function Sheet({ open, composer, look, guest, actions, sheet, isSpotGone, onClose }) {
   const isFolded = sheet.isFolded && open !== undefined;
   return html`
     <div class="card sheet ${isFolded ? 'folded' : ''}" onClick=${stopClick}>
@@ -407,7 +431,7 @@ export function Sheet({ open, composer, look, guest, actions, sheet, onClose }) 
         !isFolded &&
         open &&
         html`<${ThreadContent} key=${open.thread.id} thread=${open.thread} number=${open.number} look=${look} guest=${guest}
-          actions=${actions} byTap=${true} onClose=${onClose} />`
+          actions=${actions} byTap=${true} isSpotGone=${isSpotGone} onClose=${onClose} />`
       }
       ${
         !open &&

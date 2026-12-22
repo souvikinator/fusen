@@ -21,6 +21,13 @@ type deletionCase struct {
 	} `json:"expect"`
 }
 
+func (c *deletionCase) plan() (deletion, error) {
+	if c.Viewer == "guest" {
+		return c.Thread.guestDeletion(c.Comment, c.GuestID)
+	}
+	return c.Thread.ownerDeletion(c.Comment), nil
+}
+
 func TestDeletionRulesMatchTheSharedCases(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile("../../test/rules/deletions.json")
@@ -37,7 +44,7 @@ func TestDeletionRulesMatchTheSharedCases(t *testing.T) {
 	}
 	for i := range cases {
 		c := &cases[i]
-		plan, err := c.Thread.planDeletion(c.Comment, c.GuestID, c.Viewer != "guest")
+		plan, err := c.plan()
 		if c.Expect == nil {
 			if err == nil {
 				t.Errorf("%s: allowed, want refused: %+v", c.Name, plan)

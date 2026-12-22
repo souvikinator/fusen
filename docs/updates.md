@@ -68,8 +68,10 @@ has the old Worker.
 3. Download `checksums.txt` and `checksums.txt.sig` and check the signature. Download the
    archive for this OS and architecture, check its sha256 against `checksums.txt`, extract `fusen` into a temporary folder next to the executable, and check that
    `fusen --version` prints the new version.
-4. Keep the old ones: copy the executable to `<executable>.prev` and `state.json` to
-   `state.json.prev`.
+4. Keep the old ones: copy the executable to `<executable>.prev`, link every file of `pages/` into
+   `pages.prev/` (a hard link costs no space, and it is a true snapshot because a `page.json` is only
+   ever replaced by a rename and a version file is never edited), and copy `state.json` to
+   `state.json.prev` if that older file is still there.
 5. Put the new binary in place with one rename over the executable.
 6. Run `<executable> update --finish` (the new binary). It:
    1. stops the running server and waits until its process is gone, because a server that has
@@ -81,18 +83,28 @@ has the old Worker.
       shells to the Worker;
    5. checks that the server reports the new version.
 7. If the finish step fails, the old binary puts back `<executable>.prev`, stops the new server if
-   it runs (it saves its data until it is down), puts back `state.json.prev`, redeploys its own
+   it runs (it saves its data until it is down), puts back `pages.prev/` as `pages/` (and
+   `state.json.prev` if there was one), redeploys its own
    Worker, starts its own server, and says which step failed.
-8. On success, delete the `.prev` files.
+8. On success, delete the `.prev` files and `pages.prev/`.
 
 ## Migrations
 
 Both stores carry a format number and a list of ordered steps. Opening a store runs the steps
 above its number, in one go, then records the new number. A store already current runs nothing.
 
-- **Local** (`~/.fusen/state.json`): field `format`. A file without it is format 1. A file with a
-  newer format than this binary knows is refused with a message to update fusen, because saving
-  it would drop fields this binary doesn't know.
+- **Local** (`~/.fusen/pages/<page-id>/page.json`, one file per page): field `format`. A file with
+  a newer format than this binary knows is refused with a message to update fusen, because saving
+  it would drop fields this binary doesn't know. A file that cannot be read is set aside as
+  `page.json.broken-<time>` and that page is skipped; the other pages load.
+- **Local, older layout** (`~/.fusen/state.json` and `versions/`): all pages in one file, format 1
+  or 2. When `state.json` exists, opening the store reads it, runs the steps, replaces `pages/` with
+  one folder per page, hard-links each version file into its page's `versions/` folder (it never copies: a version whose
+  file is gone from `versions/` is dropped and named in the start-up note, and any other link
+  failure stops the start), renames `state.json` to `state.json.migrated` and removes
+  `state.json.bak`. The old `versions/` folder stays. If an update is rolled back, the old binary
+  gets `state.json` back and reads `versions/` as before; the next start with the new binary
+  migrates again from `state.json`, replacing `pages/`.
 - **Worker** (the Durable Object's SQLite): the `schema` row of the `numbers` table. Steps run
   inside one transaction when the object starts. Step 1 is the schema as it was before versioning,
   written with `IF NOT EXISTS`, so Workers deployed before versioning pick up the number without
@@ -102,7 +114,7 @@ Rules for every step:
 
 - A Worker step only adds: it never removes or renames what the previous release reads. A
   rollback puts the old Worker code back but leaves the tables as the new code made them. A local
-  step may reshape anything, because a rollback puts the old file back.
+  step may reshape anything, because a rollback puts the old data back.
 - Each step has a test that feeds in data in the old shape and checks the new shape.
 
 ## Page shells on the Worker

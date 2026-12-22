@@ -8,9 +8,17 @@ import (
 type step func(d *state)
 
 // To change the saved shape, append a step.
-var steps = []step{upgradeToFormat2}
+var steps = []step{upgradeToFormat2, upgradeToFormat3}
 
-func newState() state { return state{Format: len(steps) + 1} }
+func newState() state {
+	d := state{Format: len(steps) + 1}
+	d.fillMissing()
+	return d
+}
+
+// Format 3 keeps the shape of the data and moves it from state.json to one folder per page, which
+// Open does when it finds state.json; the step only gives the new layout its number.
+func upgradeToFormat3(*state) {}
 
 func upgradeToFormat2(d *state) {
 	for _, comment := range d.Comments {

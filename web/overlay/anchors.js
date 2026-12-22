@@ -127,16 +127,28 @@ export const besideText = (rect, offset) => ({
   y: rect.top + offset.y + scrollY + rect.height / 2 + PIN_OFFSET.y,
 });
 
-const isShown = (hit) => (hit.range ?? hit.element).getClientRects().length > 0;
+const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
 
-function pinPoint(anchor, view, index) {
-  const hit = locateQuote(anchor, index) ?? locateElement(anchor, view.doc);
-  if (!hit || !isShown(hit)) {
-    return null;
-  }
+// checkVisibility also catches content-visibility: hidden, which is how a closed <details> hides its
+// content while keeping its boxes, so getClientRects alone still finds them.
+export const elementOfHit = (hit) => hit.element ?? elementOf(hit.range.startContainer);
+
+const locate = (anchor, view, index) => locateQuote(anchor, index) ?? locateElement(anchor, view.doc);
+
+export function isShown(hit) {
+  return elementOfHit(hit).checkVisibility() && (hit.range ?? hit.element).getClientRects().length > 0;
+}
+
+// What a comment is on, shown or not, so the page can be asked to show it.
+export function hitOf(anchor, viewFor) {
+  const view = viewFor(anchor?.frame);
+  return view ? locate(anchor, view, textIndex(view.doc)) : null;
+}
+
+function pinPoint({ hit, anchor, view }) {
   const offset = view.offset();
   if (hit.range) {
-    return { ...besideText(lastLineRect(hit.range), offset), range: hit.range };
+    return besideText(lastLineRect(hit.range), offset);
   }
   const rect = hit.element.getBoundingClientRect();
   return {
@@ -145,16 +157,34 @@ function pinPoint(anchor, view, index) {
   };
 }
 
+const STUCK = new Set(['fixed', 'sticky']);
+const isStuck = (element) =>
+  element !== null && (STUCK.has(getComputedStyle(element).position) || isStuck(element.parentElement));
+
+// A pin moves against the page as it scrolls when its element, or the frame it is in, sits in a fixed or sticky part.
+// Only those pins are measured again on scroll: a sticky part only moves while it is stuck, and measuring finds that.
+function placeThread(thread, view, index) {
+  const hit = locate(thread.anchor, view, index);
+  if (!hit || !isShown(hit)) {
+    return null;
+  }
+  const placed = { thread, hit, anchor: thread.anchor, view, isMoving: isStuck(view.element ?? elementOfHit(hit)) };
+  return { ...placed, point: pinPoint(placed) };
+}
+
 export function placeThreads(threads, viewFor) {
   const indexes = new Map();
   const indexOf = (doc) => indexes.get(doc) ?? indexes.set(doc, textIndex(doc)).get(doc);
   return threads
     .map((thread) => {
       const view = viewFor(thread.anchor?.frame);
-      return { thread, point: view ? pinPoint(thread.anchor, view, indexOf(view.doc)) : null };
+      return view ? placeThread(thread, view, indexOf(view.doc)) : null;
     })
-    .filter(({ point }) => point !== null);
+    .filter((placed) => placed !== null);
 }
+
+// followScroll measures again the pins that move as the page scrolls, and keeps the others.
+export const followScroll = (placed) => placed.map((pin) => (pin.isMoving ? { ...pin, point: pinPoint(pin) } : pin));
 
 const pieceOf = (node, range) =>
   node.data.slice(

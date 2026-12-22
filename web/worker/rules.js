@@ -98,7 +98,7 @@ export function cleanAnchor(anchor) {
   if (typeof anchor !== 'object' || Array.isArray(anchor)) {
     throw new HttpError(400, 'anchor must be an object of text fields');
   }
-  const clean = { ...anchorText(anchor), ...anchorPoint(anchor) };
+  const clean = { ...anchorText(anchor), ...anchorOpens(anchor), ...anchorPoint(anchor) };
   return Object.keys(clean).length > 0 ? clean : null;
 }
 
@@ -114,6 +114,18 @@ function anchorText(anchor) {
     }
   }
   return clean;
+}
+
+function anchorOpens({ opens }) {
+  if (isAbsent(opens)) {
+    return {};
+  }
+  const isUnfit = (selector) =>
+    typeof selector !== 'string' || selector === '' || runes(selector) > limits.anchorOpens.runes;
+  if (!Array.isArray(opens) || opens.length > limits.anchorOpens.count || opens.some((selector) => isUnfit(selector))) {
+    throw new HttpError(400, 'anchor is too long');
+  }
+  return opens.length > 0 ? { opens } : {};
 }
 
 function anchorPoint({ x, y }) {
@@ -255,15 +267,35 @@ function sharedPart(thread) {
   return isShown ? { ...thread, replies } : null;
 }
 
-const withoutAgent = ({ askId: _askId, sentAt: _sentAt, deliveredAt: _deliveredAt, ...comment }) => ({
-  ...comment,
+// The only fields of a comment a guest receives. Listing them, instead of removing the owner-only
+// ones, keeps a field added later hidden. Keep it equal to guestComment in internal/server/guest_api.go
+// (test/rules/guest-fields.json).
+export const GUEST_FIELDS = [
+  'id',
+  'pageId',
+  'parentId',
+  'author',
+  'body',
+  'anchor',
+  'status',
+  'guestName',
+  'withdrawn',
+  'createdAt',
+  'resolvedAt',
+];
+
+const guestComment = (comment, viewer) => ({
+  ...Object.fromEntries(
+    GUEST_FIELDS.filter((field) => Object.hasOwn(comment, field)).map((field) => [field, comment[field]]),
+  ),
   status: comment.status === 'resolved' ? 'resolved' : 'posted',
+  mine: viewer !== '' && comment.guestId === viewer,
 });
 
-function forGuest(thread, viewer) {
-  const mine = asMine(thread, viewer);
-  return { ...withoutAgent(mine), replies: mine.replies.map((reply) => withoutAgent(reply)) };
-}
+const forGuest = (thread, viewer) => ({
+  ...guestComment(thread, viewer),
+  replies: thread.replies.map((reply) => guestComment(reply, viewer)),
+});
 
 export const forViewer = (threads, viewer, isOwner) =>
   isOwner

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -161,7 +162,7 @@ func (h *harness) open(name, html string) string {
 	var opened struct {
 		Page struct{ ID string } `json:"page"`
 	}
-	status := h.do("POST", "/api/pages", map[string]string{"file": file, "cwd": h.project}, &opened)
+	status := h.do("POST", "/api/pages", map[string]string{"file": file, "cwd": h.project, "session": "s1"}, &opened)
 	if status != http.StatusOK {
 		h.t.Fatalf("open %s: status %d", name, status)
 	}
@@ -266,6 +267,24 @@ func TestSiblingFilesStayInsideThePageFolder(t *testing.T) {
 	}
 }
 
+func TestAPageCanFrameAFileFromItsFolder(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	id := h.open("site/index.html", `<iframe src="inner.html"></iframe>`)
+	h.write("site/inner.html", "<p>inner</p>")
+	base := strings.TrimSuffix(h.contentPath(id), "/")
+
+	status, header, body := h.getContent(base + "/inner.html")
+
+	if status != http.StatusOK || body != "<p>inner</p>" {
+		t.Errorf("inner.html, served as it is with no probe: %d %q", status, body)
+	}
+	policy := header.Get("Content-Security-Policy")
+	if !strings.HasPrefix(policy, "frame-ancestors 'self' ") {
+		t.Errorf("the page, on the content address, must be allowed to frame it: %q", policy)
+	}
+}
+
 func TestRefusesForeignHostsAndUnmarkedWrites(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -308,8 +327,8 @@ func TestBrowsersCantDoWhatOnlyTheCLIMay(t *testing.T) {
 	for _, request := range []struct{ method, path string }{
 		{"POST", "/api/pages"},
 		{"POST", "/api/comments/" + opened.Comment.ID + "/reply"},
-		{"GET", "/api/pending?cwd=/"},
-		{"GET", "/api/wait?cwd=/&timeout=1"},
+		{"GET", "/api/pending?session=s1"},
+		{"GET", "/api/wait?session=s1&timeout=1"},
 		{"POST", "/api/stop"},
 	} {
 		body := map[string]string{"file": secret, "body": "fake agent answer"}
@@ -318,7 +337,7 @@ func TestBrowsersCantDoWhatOnlyTheCLIMay(t *testing.T) {
 			t.Errorf("%s %s without the key: %d", request.method, request.path, status)
 		}
 	}
-	status := h.send("GET", "/api/pending?cwd=/", nil, nil, map[string]string{config.KeyHeader: "wrong"})
+	status := h.send("GET", "/api/pending?session=s1", nil, nil, map[string]string{config.KeyHeader: "wrong"})
 	if status != http.StatusForbidden {
 		t.Errorf("pending with a wrong key: %d", status)
 	}
@@ -348,19 +367,31 @@ func TestOpenRejectsMissingAndRelativeFiles(t *testing.T) {
 	}
 }
 
-func TestDownloadIsTheFileExactlyUnderASafeName(t *testing.T) {
+func TestDownloadIsThePackedCopyUnderASafeName(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
-	content := "<!doctype html><title>Plain</title><p>héllo</p>"
-	id := h.open(`my "odd" ü report.html`, content)
-	status, header, body := h.get("/api/pages/" + id + "/download")
-	if status != http.StatusOK || body != content {
+	h.write("style.css", "p{color:red}")
+	name := `my "odd" ü report.html`
+	id := h.open(name, `<!doctype html><title>Plain</title><link rel="stylesheet" href="style.css"><p>héllo</p>`)
+	var prepared struct{ Checksum, File string }
+	status := h.browser("POST", "/api/pages/"+id+"/publish/preview", nil, &prepared)
+	if status != http.StatusOK || prepared.File != name {
+		t.Fatalf("preview: %d %+v", status, prepared)
+	}
+	status, header, body := h.get("/api/pages/" + id + "/download?checksum=" + url.QueryEscape(prepared.Checksum))
+	if status != http.StatusOK || !strings.Contains(body, `href="data:text/css;base64,cHtjb2xvcjpyZWR9"`) ||
+		!strings.Contains(body, "<p>héllo</p>") {
 		t.Fatalf("download: %d %q", status, body)
 	}
 	want := `attachment; filename="my _odd_ _ report.html"; filename*=UTF-8''my%20%22odd%22%20%C3%BC%20report.html`
 	got := header.Get("Content-Disposition")
 	if got != want {
 		t.Errorf("disposition\n got %s\nwant %s", got, want)
+	}
+	h.write(name, "<p>changed after the preview</p>")
+	status, _, body = h.get("/api/pages/" + id + "/download?checksum=" + url.QueryEscape(prepared.Checksum))
+	if status != http.StatusConflict || !strings.Contains(body, `"code":"stale"`) {
+		t.Errorf("a copy the panel didn't check: %d %s", status, body)
 	}
 	status, _, _ = h.get("/api/pages/p_nope/download")
 	if status != http.StatusNotFound {
@@ -411,7 +442,7 @@ func TestOverviewSaysWhatThePagesListNeeds(t *testing.T) {
 	busy := h.open("busy.html", "<p>2</p>")
 	var mine, answer struct{ Comment store.Comment }
 	h.do("POST", "/api/pages/"+busy+"/comments", map[string]any{"body": "look"}, &mine)
-	h.do("POST", "/api/comments/"+mine.Comment.ID+"/reply", map[string]string{"body": "done"}, &answer)
+	h.do("POST", "/api/comments/"+mine.Comment.ID+"/reply?session=s1", map[string]string{"body": "done"}, &answer)
 
 	var overview struct {
 		Pages []summary `json:"pages"`
@@ -532,7 +563,7 @@ func TestUnknownIDsAreMisses(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	var answer map[string]string
-	status := h.do("POST", "/api/comments/constructor/reply", map[string]string{"body": "hi"}, &answer)
+	status := h.do("POST", "/api/comments/constructor/reply?session=s1", map[string]string{"body": "hi"}, &answer)
 	if status != http.StatusNotFound || !strings.Contains(answer["error"], "No such comment") {
 		t.Errorf("reply to unknown: %d %v", status, answer)
 	}
@@ -557,7 +588,7 @@ func TestPresenceShowsOnThePage(t *testing.T) {
 	}
 	done := make(chan int, 1)
 	go func() {
-		done <- h.do("GET", "/api/wait?session=s6&agent=claude&mode=wake&timeout=30&cwd="+h.project, nil, nil)
+		done <- h.do("GET", "/api/wait?session=s1&agent=claude&timeout=30", nil, nil)
 	}()
 	for deadline := time.Now().Add(3 * time.Second); view().State != "listening"; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -565,7 +596,7 @@ func TestPresenceShowsOnThePage(t *testing.T) {
 		}
 	}
 	got = view()
-	if got.Name != "claude" || got.Label != "Claude Code" || got.Mode != "wake" {
+	if got.Name != "claude" || got.Label != "Claude Code" {
 		t.Errorf("listening view: %+v", got)
 	}
 	h.do("POST", "/api/pages/"+id+"/comments", map[string]any{"body": "tighten this", "ask": true}, nil)
@@ -606,6 +637,28 @@ func TestTabsHearAboutCommentsAndFileChanges(t *testing.T) {
 	if name != eventReload {
 		t.Fatalf("after an edit and opening again got %q", name)
 	}
+}
+
+func TestTabsHearWhenAFileThePageUsesChanges(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.write("parts/style.css", "p { color: red }")
+	id := h.open("styled.html", `<link rel="stylesheet" href="parts/style.css"><img src="chart.png"><p>v1</p>`)
+	base := h.contentPath(id)
+	opened := openTab(t, h.http.Client(), h.http.URL+"/api/pages/"+id+"/socket")
+
+	status, _, _ := h.getContent(base + "parts/style.css")
+	if status != http.StatusOK {
+		t.Fatalf("the stylesheet: status %d", status)
+	}
+	status, _, _ = h.getContent(base + "chart.png")
+	if status != http.StatusNotFound {
+		t.Fatalf("the chart that isn't there yet: status %d", status)
+	}
+	h.write("parts/style.css", "p { color: darkred }")
+	opened.hears(eventReload)
+	h.write("chart.png", "a chart")
+	opened.hears(eventReload)
 }
 
 func TestStopEndsServe(t *testing.T) {
@@ -669,7 +722,7 @@ func TestPrivateQuestionsStayWithTheOwnerUntilMadePublic(t *testing.T) {
 		t.Errorf("a private question: %+v", ask.Comment)
 	}
 	var answer struct{ Comment store.Comment }
-	h.do("POST", "/api/comments/"+ask.Comment.ID+"/reply", map[string]string{"body": "here"}, &answer)
+	h.do("POST", "/api/comments/"+ask.Comment.ID+"/reply?session=s1", map[string]string{"body": "here"}, &answer)
 	if !answer.Comment.Private || answer.Comment.AskID != ask.Comment.ID {
 		t.Errorf("the agent's answer: %+v", answer.Comment)
 	}
@@ -704,6 +757,53 @@ func TestPrivateQuestionsStayWithTheOwnerUntilMadePublic(t *testing.T) {
 	}
 }
 
+func TestOnlyTheSessionThatOpenedAPageRepliesOnIt(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	id := h.open("plan.html", "<p>x</p>")
+	var ask struct{ Comment store.Comment }
+	h.do("POST", "/api/pages/"+id+"/comments", map[string]any{"body": "question", "ask": true}, &ask)
+	reply := "/api/comments/" + ask.Comment.ID + "/reply"
+	replies := func() int {
+		var view struct{ Threads []store.Thread }
+		h.do("GET", "/api/pages/"+id, nil, &view)
+		return len(view.Threads[0].Replies)
+	}
+
+	var refused struct{ Error string }
+	status := h.do("POST", reply+"?session=s2", map[string]string{"body": "mine"}, &refused)
+	if status != http.StatusForbidden || refused.Error != errReplyFromOtherSession.Error() || replies() != 0 {
+		t.Errorf("another session: %d %q, %d replies", status, refused.Error, replies())
+	}
+	refused.Error = ""
+	status = h.do("POST", reply, map[string]string{"body": "mine"}, &refused)
+	if status != http.StatusBadRequest || refused.Error != errReplyWithoutSession.Error() || replies() != 0 {
+		t.Errorf("no session: %d %q, %d replies", status, refused.Error, replies())
+	}
+	status = h.do("POST", reply+"?session=s1", map[string]string{"body": "mine"}, nil)
+	if status != http.StatusOK || replies() != 1 {
+		t.Errorf("the owning session: %d, %d replies", status, replies())
+	}
+}
+
+func TestNoSessionRepliesOnAPageThatHasNone(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	var opened struct {
+		Page struct{ ID string } `json:"page"`
+	}
+	file := h.write("loose.html", "<p>x</p>")
+	h.do("POST", "/api/pages", map[string]string{"file": file, "cwd": h.project}, &opened)
+	var ask struct{ Comment store.Comment }
+	h.do("POST", "/api/pages/"+opened.Page.ID+"/comments", map[string]any{"body": "question", "ask": true}, &ask)
+
+	var refused struct{ Error string }
+	status := h.do("POST", "/api/comments/"+ask.Comment.ID+"/reply?session=s1", map[string]string{"body": "mine"}, &refused)
+	if status != http.StatusForbidden || refused.Error != errReplyFromOtherSession.Error() {
+		t.Errorf("a page nobody owns: %d %q", status, refused.Error)
+	}
+}
+
 func TestTheAgentRepliesToADeletedCommentAndLearnsItIsGone(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -715,7 +815,7 @@ func TestTheAgentRepliesToADeletedCommentAndLearnsItIsGone(t *testing.T) {
 		t.Fatalf("deleting a question the agent has: %d", status)
 	}
 	var refused struct{ Error string }
-	status = h.do("POST", "/api/comments/"+ask.Comment.ID+"/reply", map[string]string{"body": "late"}, &refused)
+	status = h.do("POST", "/api/comments/"+ask.Comment.ID+"/reply?session=s1", map[string]string{"body": "late"}, &refused)
 	want := "No such comment. It may have been deleted on the page, so there's nothing to reply to."
 	if status != http.StatusNotFound || refused.Error != want {
 		t.Errorf("reply to a deleted comment: %d %q", status, refused.Error)

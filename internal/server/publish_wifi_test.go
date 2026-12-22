@@ -7,7 +7,7 @@ import (
 
 func TestQRRowsAreASquareOfModules(t *testing.T) {
 	t.Parallel()
-	rows := qrRows("http://192.168.1.20:4748/s/abc/")
+	rows := qrRows(quietLogger(), "http://192.168.1.20:4748/s/abc/")
 	if len(rows) == 0 {
 		t.Fatal("no QR code for a short link")
 	}
@@ -23,7 +23,7 @@ func TestQRRowsAreASquareOfModules(t *testing.T) {
 
 func TestALinkTooLongForAQRCodeHasNone(t *testing.T) {
 	t.Parallel()
-	rows := qrRows("http://example.com/" + strings.Repeat("x", 4000))
+	rows := qrRows(quietLogger(), "http://example.com/"+strings.Repeat("x", 4000))
 	if rows != nil {
 		t.Errorf("got %d rows for a link no QR code holds", len(rows))
 	}

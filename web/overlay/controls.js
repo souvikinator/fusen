@@ -1,4 +1,4 @@
-import { html, useCallback, useState } from '/_fusen/vendor/htm-preact.js';
+import { html, useCallback, useEffect, useState } from '/_fusen/vendor/htm-preact.js';
 import {
   ChangesPill,
   CommentList,
@@ -11,11 +11,11 @@ import {
   UnpublishedPill,
   useBarDrag,
 } from './bar.js';
-import { SITE } from './api.js';
+import { IS_REPLACED_PHONE, SITE } from './api.js';
 import { useDismissOnPressOutside, useFileChanged, useOverview, usePublishedPrint } from './hooks.js';
 import { PagesPalette } from './palette.js';
-import { SharePanel, useSharing } from './share.js';
-import { agentStatus, barTools, commentHint, menuRows } from './state.js';
+import { SharePanel, stuckPlace, useSharing } from './share.js';
+import { agentStatus, barTools, commentHint, isSpotGone, menuRows } from './state.js';
 import { Sheet } from './thread.js';
 import { RELOAD_TOAST, UpdateCard, UpdateDetails, useUpdate } from './update.js';
 import { ERROR_TOAST_MS, NOBODY } from './util.js';
@@ -67,7 +67,7 @@ function menuControls({ app, owner }) {
 }
 
 function sheetPop(app) {
-  const { ui, dispatch, numbered, look, guest, actions, isPhone } = app;
+  const { ui, dispatch, numbered, look, guest, actions, isPhone, frame } = app;
   const open = numbered.find(({ thread }) => thread.id === ui.openId);
   if (!isPhone || (open === undefined && ui.composer === null)) {
     return null;
@@ -77,17 +77,17 @@ function sheetPop(app) {
     key: 'sheet',
     wide: true,
     content: html`<${Sheet} open=${open} composer=${ui.composer} look=${look} guest=${guest} actions=${actions} sheet=${sheet}
-      onClose=${() => dispatch({ type: 'closePopovers' })} />`,
+      isSpotGone=${open !== undefined && isSpotGone(open.thread, frame.points)} onClose=${() => dispatch({ type: 'closePopovers' })} />`,
   };
 }
 
-function panelPop({ app, owner, isMenuByKey, status }) {
+function panelPop({ app, owner, isMenuByKey }) {
   const { ui, dispatch, data, numbered, look, isUnread, viewer } = app;
   const close = () => dispatch({ type: 'closePanel' });
   const panels = {
     list: () => html`<${CommentList} numbered=${numbered} tab=${ui.listTab} look=${look} isUnread=${isUnread}
       onTab=${(tab) => dispatch({ type: 'listTab', tab })} onGoto=${(id) => dispatch({ type: 'goto', id })} />`,
-    menu: () => html`<${MoreMenu} rows=${menuRows(viewer, { canRelease: status?.canRelease, isDone: data.page?.status === 'done', canUpdate: owner?.canUpdate, hasSite: Boolean(SITE) })}
+    menu: () => html`<${MoreMenu} rows=${menuRows(viewer, { canUpdate: owner?.canUpdate, hasSite: Boolean(SITE) })}
       menu=${menuControls({ app, owner })} isByKeyboard=${isMenuByKey} onClose=${close} />`,
     update: () => owner?.updatePanel,
     updateDetails: () => owner?.detailsPanel,
@@ -106,6 +106,9 @@ function changesPill(frame) {
     onDismiss=${() => frame.post('dismissChanges')} />`;
 }
 
+// A phone whose link a new code replaced says so for as long as it is on the page.
+const REPLACED_PHONE_TOAST = { text: 'This phone link was replaced. Scan the new code to keep owner controls.' };
+
 function notices(app, owner) {
   const { ui, frame, toaster, isPhone } = app;
   const isHinting = ui.mode === 'comment' && ui.composer === null;
@@ -122,6 +125,7 @@ function notices(app, owner) {
     },
     owner?.updateToast && { key: 'update', content: html`<${Toast} toast=${owner.updateToast} />` },
     app.serverVersion.isChanged && { key: 'reload', content: html`<${Toast} toast=${RELOAD_TOAST} />` },
+    IS_REPLACED_PHONE && { key: 'replaced', content: html`<${Toast} toast=${REPLACED_PHONE_TOAST} />` },
   ];
 }
 
@@ -131,10 +135,10 @@ export function Controls({ app, owner }) {
   const drag = useBarDrag(app.spot, app.keepSpot, app.onBox);
   const closePanel = useCallback(() => dispatch({ type: 'closePanel' }), [dispatch]);
   useDismissOnPressOutside(drag.dock, ui.panel !== null, closePanel);
-  const status = viewer === 'guest' ? undefined : agentStatus(data.agent, data.threads);
+  const status = viewer === 'guest' ? undefined : agentStatus(data.agent, data.threads, data.isServerDown);
   const bar = html`<${Toolbar} tools=${barTools(viewer, ui.isFolded)} controls=${toolControls({ app, owner, setMenuByKey })}
     status=${status} isFolded=${ui.isFolded} drag=${drag} onUnfold=${() => dispatch({ type: 'toggleToolbar' })} />`;
-  const pops = [panelPop({ app, owner, isMenuByKey, status }), ...notices(app, owner)];
+  const pops = [panelPop({ app, owner, isMenuByKey }), ...notices(app, owner)];
   return html`<${Dock} drag=${drag} bar=${bar} pops=${pops} cover=${owner?.palette} />`;
 }
 
@@ -178,12 +182,28 @@ function ownerPill({ app, sharing, unpublished, version }) {
     hasMarks=${frame.changes.count > 0} onNext=${() => frame.post('nextChange')} onPublish=${sharing.publishUpdate} />`;
 }
 
+const NO_OVERVIEW = { pages: [], update: null };
+
 const onPageRemoved = ({ id, hereId, reload }) => (id === hereId ? location.reload() : reload());
 
+function usePagesOverview({ page, threads, agent }, isListing, flash) {
+  const { overview, problem, reload } = useOverview();
+  useEffect(() => {
+    void reload();
+  }, [reload, threads.length, agent.state, page?.status, isListing]);
+  useEffect(() => {
+    if (problem) {
+      flash(`Couldn't load the pages: ${problem}`, ERROR_TOAST_MS);
+    }
+  }, [problem, flash]);
+  return { overview: overview ?? NO_OVERVIEW, reload };
+}
+
 export function OwnerControls({ app }) {
-  const { ui, dispatch, data, frame, toaster, actions } = app;
+  const { ui, dispatch, data, frame, toaster } = app;
   const isListing = ui.panel === 'pages';
-  const { pages, update: info, fusenVersion, reload } = useOverview(data, isListing, toaster.flash);
+  const { overview, reload } = usePagesOverview(data, isListing, toaster.flash);
+  const info = overview.update;
   const openDetails = useCallback(() => dispatch({ type: 'openPanel', panel: 'updateDetails' }), [dispatch]);
   const update = useUpdate({
     info,
@@ -197,7 +217,13 @@ export function OwnerControls({ app }) {
   const remember = usePublishedPrint({ version, isChanged, post: frame.post });
   const onPublished = usePublished({ app, remember });
   const onNeedsCheck = useCallback(() => dispatch({ type: 'openPanel', panel: 'share' }), [dispatch]);
-  const sharing = useSharing(ui.panel === 'share', { flash: toaster.flash, onPublished, onNeedsCheck });
+  const sharing = useSharing(ui.panel === 'share', {
+    news: data.sharingNews,
+    loads: frame.loads,
+    flash: toaster.flash,
+    onPublished,
+    onNeedsCheck,
+  });
   const unpublished = unpublishedCount(frame.changes.unpublished, isChanged);
   const close = () => dispatch({ type: 'closePanel' });
   const owner = {
@@ -205,6 +231,7 @@ export function OwnerControls({ app }) {
       isOpen: ui.panel === 'share',
       isLive,
       unpublished,
+      stuck: stuckPlace(sharing.state),
       onClick: () => dispatch({ type: 'togglePanel', panel: 'share' }),
     },
     sharePanel: html`<${SharePanel} sharing=${sharing} unpublished=${unpublished} flash=${toaster.flash} onClose=${close} />`,
@@ -215,7 +242,7 @@ export function OwnerControls({ app }) {
     },
     palette:
       isListing &&
-      html`<${PagesPalette} pages=${pages} fusenVersion=${fusenVersion} hereId=${data.page?.id} room=${app.room} onClose=${close}
+      html`<${PagesPalette} overview=${overview} hereId=${data.page?.id} room=${app.room} onClose=${close}
         onOpen=${(item) => {
           window.open(item.url, '_blank', 'noopener');
           toaster.flash('Opened in a new tab');
@@ -233,8 +260,6 @@ export function OwnerControls({ app }) {
     menu: {
       latest: info?.latest,
       onUpdate: () => dispatch({ type: 'openPanel', panel: 'update' }),
-      onFinish: actions.finish,
-      onReopen: actions.reopenReview,
     },
   };
   return html`<${Controls} app=${app} owner=${owner} />`;

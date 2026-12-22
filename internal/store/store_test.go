@@ -14,8 +14,7 @@ import (
 func newStore(t *testing.T) (s *Store, dir string) {
 	t.Helper()
 	dir = t.TempDir()
-	file := filepath.Join(dir, "state.json")
-	s, err := Open(file, nil)
+	s, err := Open(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,9 +54,24 @@ func mustComment(t *testing.T, s *Store, pageID string, input NewComment) Commen
 	return comment
 }
 
+func TestAStateFileWithAPageStatusStillLoads(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	old := `{"pages": {"p_1": {"id": "p_1", "file": "/x/r.html", "title": "R", "status": "done"}}, "comments": {}}`
+	writeLegacy(t, home, old)
+	s, err := Open(home, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, ok := s.Page("p_1")
+	if !ok || page.Title != "R" {
+		t.Fatalf("page = %+v", page)
+	}
+}
+
 func TestLoadsTheJavaScriptStateFile(t *testing.T) {
 	t.Parallel()
-	file := filepath.Join(t.TempDir(), "state.json")
+	home := t.TempDir()
 	legacy := `{
   "pages": {"p_1a2b3c4d": {"id": "p_1a2b3c4d", "file": "/x/r.html", "cwd": "/x", "session": null,
     "agent": "claude", "title": "R", "status": "review",
@@ -66,11 +80,8 @@ func TestLoadsTheJavaScriptStateFile(t *testing.T) {
     "author": "user", "body": "hi", "anchor": {"quote": "p99"}, "status": "sent",
     "createdAt": "2026-10-30T09:14:00.000Z", "sentAt": "2026-10-30T09:15:00.000Z"}}
 }`
-	err := os.WriteFile(file, []byte(legacy), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := Open(file, nil)
+	writeLegacy(t, home, legacy)
+	s, err := Open(home, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,14 +113,19 @@ func TestSavesPrivatelyAndReloads(t *testing.T) {
 	page := mustOpenPage(t, s, filepath.Join(dir, "a.html"))
 	mustComment(t, s, page.ID, NewComment{Body: "x"})
 
-	info, err := os.Stat(filepath.Join(dir, "state.json"))
+	file := filepath.Join(dir, "pages", page.ID, "page.json")
+	info, err := os.Stat(file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if info.Mode().Perm() != 0o600 {
-		t.Errorf("state file mode = %v, want 0600", info.Mode().Perm())
+		t.Errorf("page file mode = %v, want 0600", info.Mode().Perm())
 	}
-	again, err := Open(filepath.Join(dir, "state.json"), nil)
+	info, err = os.Stat(filepath.Dir(file))
+	if err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("page folder: %v %v", info, err)
+	}
+	again, err := Open(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,105 +135,95 @@ func TestSavesPrivatelyAndReloads(t *testing.T) {
 	}
 }
 
-func TestABrokenStateFileFallsBackToTheBackup(t *testing.T) {
+func TestABrokenPageFileIsSetAsideAndTheOthersLoad(t *testing.T) {
 	t.Parallel()
 	s, dir := newStore(t)
-	file := filepath.Join(dir, "state.json")
 	first := mustOpenPage(t, s, filepath.Join(dir, "a.html"))
-	mustOpenPage(t, s, filepath.Join(dir, "b.html"))
-	err := os.WriteFile(file, []byte(`{"pages": {`), 0o600)
+	second := mustOpenPage(t, s, filepath.Join(dir, "b.html"))
+	broken := filepath.Join(dir, "pages", second.ID, "page.json")
+	err := os.WriteFile(broken, []byte(`{"format": 3, "page": {`), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := Open(file, nil)
+	reopened, err := Open(dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, ok := reopened.Page(first.ID)
 	if !ok || len(reopened.Pages()) != 1 {
-		t.Fatalf("backup not loaded: %+v", reopened.Pages())
+		t.Fatalf("the other page did not load: %+v", reopened.Pages())
 	}
-	if reopened.Recovered() == "" {
-		t.Error("nothing says the state was recovered")
+	if !strings.Contains(reopened.Recovered(), second.ID) {
+		t.Errorf("recovered note = %q", reopened.Recovered())
 	}
-	matches := brokenFiles(t, file)
-	if len(matches) != 1 {
-		t.Errorf("the broken file should be kept aside: %v", matches)
+	aside, err := filepath.Glob(broken + ".broken-*")
+	if err != nil || len(aside) != 1 {
+		t.Errorf("the broken file should be kept aside: %v %v", aside, err)
+	}
+	_, err = os.Stat(broken)
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the broken file is still in place: %v", err)
 	}
 
-	again, err := Open(file, nil)
+	again, err := Open(dir, nil)
 	if err != nil || len(again.Pages()) != 1 || again.Recovered() != "" {
 		t.Fatalf("the start after a recovery: %v, %q", err, again.Recovered())
 	}
-	info, err := os.Stat(file + ".bak")
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Errorf("backup should be private: %v %v", info, err)
-	}
 }
 
-func brokenFiles(t *testing.T, file string) []string {
-	t.Helper()
-	matches, err := filepath.Glob(file + ".broken-*")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return matches
-}
-
-func TestABrokenStateFileAndBackupStartEmpty(t *testing.T) {
+func TestAPageFileInTheWrongFolderIsSetAside(t *testing.T) {
 	t.Parallel()
-	file := filepath.Join(t.TempDir(), "state.json")
-	for _, name := range []string{file, file + ".bak"} {
-		err := os.WriteFile(name, []byte(`{"pages": {`), 0o600)
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	s, err := Open(file, nil)
+	s, dir := newStore(t)
+	page := mustOpenPage(t, s, filepath.Join(dir, "a.html"))
+	other := filepath.Join(dir, "pages", "p_other")
+	err := os.MkdirAll(other, 0o700)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Pages()) != 0 || s.Recovered() == "" {
-		t.Fatalf("pages = %+v, note = %q", s.Pages(), s.Recovered())
+	raw, err := os.ReadFile(filepath.Join(dir, "pages", page.ID, "page.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	main, backup := brokenFiles(t, file), brokenFiles(t, file+".bak")
-	if len(main) != 1 || len(backup) != 1 {
-		t.Errorf("both broken files should be kept aside: %v %v", main, backup)
+	err = os.WriteFile(filepath.Join(other, "page.json"), raw, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reopened.Pages()) != 1 || reopened.Recovered() == "" {
+		t.Fatalf("pages = %+v, note = %q", reopened.Pages(), reopened.Recovered())
 	}
 }
 
-func TestAChangeThatCannotBeSavedIsUndone(t *testing.T) {
+func TestAChangeThatCannotBeSavedIsUndoneForThatPageOnly(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	file := filepath.Join(dir, "state.json")
 	announced := 0
-	s, err := Open(file, func(string) { announced++ })
+	s, err := Open(dir, func(string) { announced++ })
 	if err != nil {
 		t.Fatal(err)
 	}
-	page := mustOpenPage(t, s, filepath.Join(dir, "a.html"))
-	kept := mustComment(t, s, page.ID, NewComment{Body: "kept"})
+	stuck := mustOpenPage(t, s, filepath.Join(dir, "a.html"))
+	fine := mustOpenPage(t, s, filepath.Join(dir, "b.html"))
+	kept := mustComment(t, s, stuck.ID, NewComment{Body: "kept"})
+	mustComment(t, s, stuck.ID, NewComment{Body: "ask", Ask: true})
+	mustComment(t, s, fine.ID, NewComment{Body: "ask", Ask: true})
 	before := announced
 
-	err = os.Remove(file + ".bak")
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = os.MkdirAll(filepath.Join(file+".bak", "in the way"), 0o700)
-	if err != nil {
-		t.Fatal(err)
-	}
+	blockSaving(t, dir, stuck.ID)
 	changed := s.Changed()
-	_, err = s.AddComment(page.ID, NewComment{Body: "lost", Author: AuthorUser})
+	_, err = s.AddComment(stuck.ID, NewComment{Body: "lost", Author: AuthorUser})
 	if err == nil {
 		t.Fatal("a comment that could not be saved was accepted")
 	}
-	err = s.DeleteComment(page.ID, kept.ID)
+	err = s.DeleteComment(stuck.ID, kept.ID)
 	if err == nil {
 		t.Fatal("a delete that could not be saved was accepted")
 	}
-	threads := s.Threads(page.ID)
-	if len(threads) != 1 || threads[0].ID != kept.ID {
+	threads := s.Threads(stuck.ID)
+	if len(threads) != 2 || threads[0].ID != kept.ID {
 		t.Fatalf("threads after the failed saves = %+v", threads)
 	}
 	select {
@@ -229,14 +235,55 @@ func TestAChangeThatCannotBeSavedIsUndone(t *testing.T) {
 		t.Errorf("onChange ran %d more times for changes that did not happen", announced-before)
 	}
 
-	err = os.RemoveAll(file + ".bak")
+	_, _, err = s.TakePending([]string{stuck.ID, fine.ID})
+	if err == nil {
+		t.Fatal("a hand-over that could not be saved everywhere was accepted")
+	}
+	for _, comment := range s.Threads(stuck.ID) {
+		if comment.HandoffID != "" {
+			t.Errorf("the page that failed to save was handed over: %+v", comment)
+		}
+	}
+	handed := s.Threads(fine.ID)[0]
+	if handed.HandoffID == "" {
+		t.Error("the page that saved was undone with the one that did not")
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "pages", fine.ID, "page.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	mustComment(t, s, page.ID, NewComment{Body: "saved"})
-	reopened, err := Open(file, nil)
-	if err != nil || len(reopened.Threads(page.ID)) != 2 {
+	onDisk, err := decodePage(raw, fine.ID)
+	if err != nil || onDisk.Comments[0].HandoffID != handed.HandoffID {
+		t.Errorf("the saved page on disk = %+v (%v), in memory %+v", onDisk, err, handed)
+	}
+
+	unblockSaving(t, dir, stuck.ID)
+	mustComment(t, s, stuck.ID, NewComment{Body: "saved"})
+	reopened, err := Open(dir, nil)
+	if err != nil || len(reopened.Threads(stuck.ID)) != 3 {
 		t.Fatalf("after saving worked again: %v", err)
+	}
+}
+
+// blockSaving puts a folder where a page's file goes, so the page cannot be saved.
+func blockSaving(t *testing.T, home, pageID string) {
+	t.Helper()
+	file := filepath.Join(home, "pages", pageID, "page.json")
+	err := os.Remove(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = os.MkdirAll(filepath.Join(file, "in the way"), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func unblockSaving(t *testing.T, home, pageID string) {
+	t.Helper()
+	err := os.RemoveAll(filepath.Join(home, "pages", pageID, "page.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -246,15 +293,11 @@ func TestReopeningAFileKeepsItsPageAndThreads(t *testing.T) {
 	file := filepath.Join(dir, "a.html")
 	first := mustOpenPage(t, s, file)
 	mustComment(t, s, first.ID, NewComment{Body: "keep me"})
-	_, err := s.SetPageStatus(first.ID, PageDone)
-	if err != nil {
-		t.Fatal(err)
-	}
 	second, err := s.OpenPage(OpenRequest{File: file, Title: "New title"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.ID != first.ID || second.Status != PageReview || second.Title != "New title" {
+	if second.ID != first.ID || second.Title != "New title" {
 		t.Fatalf("reopened = %+v", second)
 	}
 	if len(s.Threads(first.ID)) != 1 {
@@ -262,31 +305,25 @@ func TestReopeningAFileKeepsItsPageAndThreads(t *testing.T) {
 	}
 }
 
-func TestASessionClaimsUnownedPagesUnderItsDirectory(t *testing.T) {
+func TestAPageBelongsToTheSessionThatOpenedItAndNoOtherSessionSeesIt(t *testing.T) {
 	t.Parallel()
 	s, dir := newStore(t)
-	inside := mustOpenPage(t, s, filepath.Join(dir, "project", "a.html"))
-	outside := mustOpenPage(t, s, filepath.Join(t.TempDir(), "b.html"))
+	mine, err := s.OpenPage(OpenRequest{File: filepath.Join(dir, "a.html"), Session: "s1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.OpenPage(OpenRequest{File: filepath.Join(dir, "b.html"), Session: "s2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustOpenPage(t, s, filepath.Join(dir, "c.html"))
 
-	unclaimed := s.UnclaimedPages(filepath.Join(dir, "project"))
-	if len(unclaimed) != 1 || unclaimed[0].ID != inside.ID {
-		t.Fatalf("unclaimed under the directory: %+v", unclaimed)
+	pages := s.PagesOfSession("s1")
+	if len(pages) != 1 || pages[0].ID != mine.ID {
+		t.Fatalf("pages of s1: %+v", pages)
 	}
-	claimed, err := s.ClaimPages("s1", filepath.Join(dir, "project"))
-	if err != nil || len(claimed) != 1 || claimed[0].Session != "s1" {
-		t.Fatalf("claimed: %+v %v", claimed, err)
-	}
-	other, err := s.ClaimPages("s2", filepath.Join(dir, "project"))
-	if err != nil || len(other) != 0 {
-		t.Fatalf("a second session took an owned page: %+v", other)
-	}
-	unclaimed = s.UnclaimedPages(filepath.Join(dir, "project"))
-	if len(unclaimed) != 0 {
-		t.Fatalf("a claimed page still counts as unclaimed: %+v", unclaimed)
-	}
-	page, _ := s.Page(outside.ID)
-	if page.Session != "" {
-		t.Fatal("a page outside the directory was claimed")
+	if len(s.PagesOfSession("s3")) != 0 {
+		t.Fatal("a session got a page it did not open")
 	}
 }
 
@@ -452,7 +489,7 @@ func TestChangesAreAnnouncedAfterTheLockIsReleased(t *testing.T) {
 	t.Parallel()
 	var s *Store
 	var touched []string
-	s, err := Open(filepath.Join(t.TempDir(), "state.json"), func(pageID string) {
+	s, err := Open(t.TempDir(), func(pageID string) {
 		_, _ = s.Page(pageID)
 		touched = append(touched, pageID)
 	})
@@ -475,26 +512,34 @@ func TestVersionsCountUpAndSharesExpire(t *testing.T) {
 	t.Parallel()
 	s, dir := newStore(t)
 	page := mustOpenPage(t, s, filepath.Join(dir, "a.html"))
-	_, err := s.LatestVersion(page.ID)
-	if !errors.Is(err, ErrNoVersion) {
-		t.Fatalf("latest before publishing: %v", err)
+	_, ok := s.LatestVersion(page.ID)
+	if ok {
+		t.Fatal("a page has a latest version before publishing")
 	}
-	_, replaced, err := s.AddVersion(Version{PageID: page.ID, File: "/v1.html", Bytes: 10})
-	if err != nil || len(replaced) != 0 {
-		t.Fatalf("first version: %v %v", replaced, err)
+	first, leftover, err := s.AddVersion(NewVersion{PageID: page.ID, HTML: []byte("<p>one</p>")})
+	if err != nil || leftover != nil {
+		t.Fatalf("first version: %v %v", leftover, err)
 	}
-	_, replaced, err = s.AddVersion(Version{PageID: page.ID, File: "/v2.html", Bytes: 10, Checksum: "ab"})
-	if err != nil || len(replaced) != 1 || replaced[0] != "/v1.html" {
-		t.Fatalf("a new version should replace the old one: %v %v", replaced, err)
+	firstFile := filepath.Join(dir, "pages", page.ID, "versions", first.File)
+	if first.File != filepath.Base(first.File) || readFile(t, firstFile) != "<p>one</p>" || s.VersionFile(first) != firstFile {
+		t.Fatalf("the version file: %+v at %s", first, s.VersionFile(first))
 	}
-	latest, err := s.LatestVersion(page.ID)
-	if err != nil || latest.Number != 2 || latest.File != "/v2.html" || latest.Checksum != "ab" {
-		t.Fatalf("latest = %+v %v", latest, err)
+	_, leftover, err = s.AddVersion(NewVersion{PageID: page.ID, HTML: []byte("<p>two</p>"), Checksum: "ab"})
+	if err != nil || leftover != nil {
+		t.Fatalf("a new version should replace the old one: %v %v", leftover, err)
+	}
+	_, statErr := os.Stat(firstFile)
+	if !errors.Is(statErr, os.ErrNotExist) {
+		t.Errorf("the replaced version file is still there: %v", statErr)
+	}
+	latest, ok := s.LatestVersion(page.ID)
+	if !ok || latest.Number != 2 || readFile(t, s.VersionFile(latest)) != "<p>two</p>" || latest.Checksum != "ab" || latest.Bytes != 10 {
+		t.Fatalf("latest = %+v %v", latest, ok)
 	}
 
 	share := func(token string, expiresAt *Time) Share {
 		t.Helper()
-		made, createErr := s.CreateShare(page.ID, token, "", expiresAt)
+		made, createErr := s.CreateShare(page.ID, token, Origin{}, expiresAt)
 		if createErr != nil {
 			t.Fatal(createErr)
 		}
@@ -556,7 +601,7 @@ func TestPruneSharesForgetsOnlyLinksThatEndedBeforeTheCutoff(t *testing.T) {
 	lately := Time{Time: time.Now().Add(-time.Minute)}
 	share := func(token string, expiresAt *Time) Share {
 		t.Helper()
-		made, err := s.CreateShare(page.ID, token, "", expiresAt)
+		made, err := s.CreateShare(page.ID, token, Origin{}, expiresAt)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -691,7 +736,7 @@ func TestReopenTakesAThreadBackToWhereItWas(t *testing.T) {
 
 func TestOldDraftsLoadAsPrivateNotes(t *testing.T) {
 	t.Parallel()
-	file := filepath.Join(t.TempDir(), "state.json")
+	home := t.TempDir()
 	old := `{
   "pages": {"p_1a2b3c4d": {"id": "p_1a2b3c4d", "file": "/x/r.html", "cwd": "/x", "session": null, "agent": null,
     "title": "R", "status": "review", "createdAt": "2026-10-30T09:13:22.195Z", "updatedAt": "2026-10-30T09:13:22.195Z"}},
@@ -703,11 +748,8 @@ func TestOldDraftsLoadAsPrivateNotes(t *testing.T) {
     "c_00000003": {"id": "c_00000003", "pageId": "p_1a2b3c4d", "parentId": "c_00000002", "author": "agent",
       "body": "ok", "anchor": null, "status": "delivered", "createdAt": "2026-10-30T09:16:00.000Z"}}
 }`
-	err := os.WriteFile(file, []byte(old), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := Open(file, nil)
+	writeLegacy(t, home, old)
+	s, err := Open(home, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
