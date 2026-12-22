@@ -10,7 +10,8 @@ internal/agents/
   drivers.go        the six drivers: Claude Code, Codex, OpenCode, Pi, oh-my-pi, Hermes
   hooks.go          shared by agents with hooks.json-style command hooks (Claude Code, Codex)
   wake.go           Waker: the contract for reaching a session from outside (wake it, watch it)
-  codex.go          Codex's Waker, through its app-server daemon
+  claude.go         what `fusen doctor` checks about the Claude desktop app
+  codex.go          Codex's Waker, through its app-server daemon, and its app's Queue
   codexapp/         a client for Codex's app-server daemon socket, and a fake one for tests
   hermes.go         switches fusen's plugin on in Hermes' config.yaml
   changes.go        ChangeSet: the only way a driver writes files (dry runs, backups, idempotent),
@@ -36,6 +37,8 @@ The plugin, extension and skill are compiled into the binary, so installing need
 | `install`                   | Wires fusen into the agent's config, writing only through `ctx.Changes`, so dry runs, backups and idempotency work. Returns a short note, e.g. "Restart ...".          |
 | `WakeVia` (with `waker`)    | How fusen wakes the agent, in words: `fusen install` prints it ("through Codex's app-server daemon"), so the CLI names no agent.                                       |
 | `waker` (optional)          | For an agent whose sessions fusen can start a turn in from outside (Codex, through its app-server daemon). `background-listen` then follows and wakes it.              |
+| `queue` (optional)          | For sessions fusen can't watch or wake, only queue messages for (the Codex app's); see [The desktop apps](#the-desktop-apps).                                          |
+| `health` (optional)         | What `fusen doctor` says about an installed agent: whether it can be woken, whether it runs fusen's hooks, whether it is new enough.                                   |
 | `UnattendedWhen` (optional) | Tells from a hook's environment that nobody attends the session, so no listener starts and no turn is marked.                                                          |
 
 ## How comments reach a session
@@ -60,6 +63,7 @@ The commands under `fusen hook`:
 | Command             | Who runs it                                                | Job                                                                                  |
 | ------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `listen`            | every agent, when a turn starts                            | Marks the turn started, then waits for comments and hands them over the agent's way. |
+| `resumed`           | Claude Code, when a session is opened again                | Listens like `listen`, but marks no turn, as none runs.                              |
 | `turn-ended`        | every agent, when a turn ends (cleanly, by Esc, or failed) | Tells the server the turn ended.                                                     |
 | `pending-comments`  | Claude Code and Codex, when a typed prompt starts a turn   | Attaches comments that already wait to that prompt. Nothing else.                    |
 | `background-listen` | fusen itself, for Codex; never written into a config       | Codex's listener process. Hidden from `--help`.                                      |
@@ -153,9 +157,34 @@ kills a listener because a newer turn started: the server replaces it, or it is 
 hand-over, and killing it would deliver the comments twice. Listeners are killed only when the
 session is deleted or the agent shuts down.
 
+### The desktop apps
+
+**Claude's** Code tab runs a Claude Code of its own, which reads the same hooks, so the driver works
+there as in the terminal. The app shuts idle sessions down, listener and all, and starts them again
+later, so `SessionStart` (matcher `resume`) runs `fusen hook resumed`. It listens without marking a
+turn: `listen` there would leave the page working, and hold comments for the end of a turn that never
+started. Before Claude Code 2.1.335 there is no `Interrupt` hook, and `fusen doctor` says when the
+app's copy is that old.
+
+**Codex's** app runs its sessions in an app-server of its own that nothing else can connect to. The
+driver spots it by `CODEX_INTERNAL_ORIGINATOR_OVERRIDE=Codex Desktop`, which the app sets and hooks
+inherit, and gives such a session a `Queue` in place of the daemon:
+
+- `background-listen` adds comments with `codex queue`, run from the app-server's own program (the
+  process that runs the hooks). Every Codex server starts a turn with a queued message once its
+  thread is idle.
+- fusen hears of none of these turns. It tells the server the hand-over is `queued`, which then
+  starts no turn and follows no ask, so none is marked unanswered. The listener keeps listening.
+- `turn-ended` also starts a listener, because the one from the turn's start left if no page was open
+  yet.
+- After an interrupted turn (Stop, or the app quitting mid-turn), Codex keeps queued messages until
+  another turn completes.
+- Codex runs no hook nobody trusted. `fusen doctor` asks the daemon (`hooks/list`) about that.
+
 ### Codex
 
-Codex's turns run in its app-server daemon, which fusen can see and wake from outside, and Codex
+A terminal session's turns run in Codex's app-server daemon, which fusen can see and wake from
+outside, and Codex
 runs no hook when a turn is cut short or fails. So `listen` only starts `background-listen`, one
 process that does both jobs through the driver's `Waker.Watch`. The daemon pushes every thread's
 state to every client.

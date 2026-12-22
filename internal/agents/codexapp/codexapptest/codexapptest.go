@@ -32,6 +32,7 @@ type Daemon struct {
 	server  *http.Server
 	mu      sync.Mutex
 	states  map[string]string
+	hooks   []codexapp.Hook
 	turns   []Turn
 	turned  chan struct{}
 	clients map[*websocket.Conn]struct{}
@@ -79,6 +80,13 @@ func StartForTest(t *testing.T) *Daemon {
 // Close stops the daemon and removes its home.
 func (d *Daemon) Close() error {
 	return errors.Join(d.server.Close(), os.RemoveAll(d.Home))
+}
+
+// Hooks sets the hooks the daemon lists.
+func (d *Daemon) Hooks(hooks ...codexapp.Hook) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.hooks = hooks
 }
 
 // Set puts a thread in a codexapp state, and tells every client, as the daemon does.
@@ -195,6 +203,8 @@ func (d *Daemon) answer(req request) (any, error) {
 		default:
 		}
 		return map[string]any{"turn": map[string]string{"status": "inProgress"}}, nil
+	case "hooks/list":
+		return map[string]any{"data": []map[string]any{{"cwd": d.Home, "hooks": d.hooks}}}, nil
 	default:
 		return map[string]any{}, nil
 	}

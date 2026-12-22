@@ -40,6 +40,9 @@ type Query struct {
 	Agent   string
 	// Owner is the agent process asking; 0 when unknown.
 	Owner int
+	// Queued says the agent puts what it is handed in a queue of its own, and fusen hears of none of the session's
+	// turns: a hand-over starts no turn to show, and its asks are not followed to the end of one.
+	Queued bool
 }
 
 const recheck = store.HandoffLease / 4
@@ -108,7 +111,7 @@ func (h *Handoff) Wait(ctx context.Context, q Query, timeout time.Duration) (Res
 			h.finish(q.Session, mine, presence.ReasonGone)
 			return Result{}, err
 		case done:
-			return h.handOver(ctx, q.Session, mine, result)
+			return h.handOver(ctx, q, mine, result)
 		}
 		select {
 		case <-changed:
@@ -126,21 +129,26 @@ func (h *Handoff) Wait(ctx context.Context, q Query, timeout time.Duration) (Res
 	return Result{}, fmt.Errorf("listener went away: %w", ctx.Err())
 }
 
-func (h *Handoff) handOver(ctx context.Context, session string, mine chan struct{}, result Result) (Result, error) {
+func (h *Handoff) handOver(ctx context.Context, q Query, mine chan struct{}, result Result) (Result, error) {
 	if ctx.Err() != nil && result.Handoff != "" {
 		_, releaseErr := h.Release(result.Handoff)
-		h.finish(session, mine, presence.ReasonGone)
+		h.finish(q.Session, mine, presence.ReasonGone)
 		return Result{}, errors.Join(fmt.Errorf("listener went away: %w", ctx.Err()), releaseErr)
 	}
-	h.finish(session, mine, reasonFor(result.Status))
+	h.finish(q.Session, mine, reasonFor(q, result.Status))
 	return result, nil
 }
 
-func reasonFor(status Status) presence.Reason {
-	if status == StatusComments {
+func reasonFor(q Query, status Status) presence.Reason {
+	switch {
+	case status != StatusComments:
+		return presence.ReasonIdle
+	case q.Queued:
+		// No turn starts, and the listener asks again at once, as after a wait that ran out.
+		return presence.ReasonTimeout
+	default:
 		return presence.ReasonComments
 	}
-	return presence.ReasonIdle
 }
 
 // claim makes q the session's listener, or reports false when another live agent process holds it.
@@ -211,7 +219,9 @@ func (h *Handoff) take(q Query, pages []store.Page) (result Result, taken bool, 
 	if err != nil || len(comments) == 0 {
 		return Result{}, false, err
 	}
-	h.lost.handed(q, handoffID, comments)
+	if !q.Queued {
+		h.lost.handed(q, handoffID, comments)
+	}
 	text := formatPending(byID, comments, h.store.Thread, h.pageURL)
 	return Result{Status: StatusComments, Text: text, Handoff: handoffID}, true, nil
 }

@@ -27,16 +27,24 @@ type commandHook struct {
 	Timeout     int    `json:"timeout,omitempty"`
 }
 
-// hookRow is a hook fusen installs on one of an agent's events.
+// hookRow is a hook fusen installs on one of an agent's events. The matcher narrows which of those events run it;
+// rows of one event share it.
 type hookRow struct {
-	event string
-	hook  commandHook
+	event   string
+	matcher string
+	hook    commandHook
+}
+
+// hookGroup is a hooks.json entry: the hooks an event runs when it matches.
+type hookGroup struct {
+	Matcher string        `json:"matcher,omitempty"`
+	Hooks   []commandHook `json:"hooks"`
 }
 
 var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
 
 // hookNames are every hook fusen has installed, so installing again replaces what older versions wrote.
-var hookNames = []string{"listen", "turn-ended", "pending-comments", "stop", "prompt", "ended", "interrupt"}
+var hookNames = []string{"listen", "resumed", "turn-ended", "pending-comments", "stop", "prompt", "ended", "interrupt"}
 
 func hookCommand(executable, event, agent string) string {
 	return shellQuote(executable) + " hook " + event + " --agent " + agent
@@ -54,14 +62,15 @@ func setFusenHooks(settings *object, rows []hookRow) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("hooks: %w", err)
 	}
-	byEvent := map[string][]commandHook{}
+	byEvent := map[string]hookGroup{}
 	var events []string
 	for _, row := range rows {
-		_, seen := byEvent[row.event]
+		group, seen := byEvent[row.event]
 		if !seen {
 			events = append(events, row.event)
 		}
-		byEvent[row.event] = append(byEvent[row.event], row.hook)
+		group.Matcher, group.Hooks = row.matcher, append(group.Hooks, row.hook)
+		byEvent[row.event] = group
 	}
 	found := false
 	for _, event := range events {
@@ -81,7 +90,7 @@ func setFusenHooks(settings *object, rows []hookRow) (bool, error) {
 }
 
 // withFusenHooks drops the event's fusen hooks, whatever version wrote them, and adds installing.
-func withFusenHooks(raw json.RawMessage, installing []commandHook) (groups json.RawMessage, had bool, err error) {
+func withFusenHooks(raw json.RawMessage, installing hookGroup) (groups json.RawMessage, had bool, err error) {
 	var old []object
 	if len(raw) > 0 {
 		err = json.Unmarshal(raw, &old)
@@ -92,7 +101,7 @@ func withFusenHooks(raw json.RawMessage, installing []commandHook) (groups json.
 	kept := make([]any, 0, len(old)+1)
 	for i := range old {
 		group := &old[i]
-		others, dropped, groupErr := othersHooks(group.get("hooks"), installing)
+		others, dropped, groupErr := othersHooks(group.get("hooks"), installing.Hooks)
 		if groupErr != nil {
 			return nil, false, groupErr
 		}
@@ -102,7 +111,7 @@ func withFusenHooks(raw json.RawMessage, installing []commandHook) (groups json.
 			kept = append(kept, group)
 		}
 	}
-	kept = append(kept, map[string][]commandHook{"hooks": installing})
+	kept = append(kept, installing)
 	groups, err = json.Marshal(kept)
 	if err != nil {
 		return nil, false, fmt.Errorf("write hook groups: %w", err)

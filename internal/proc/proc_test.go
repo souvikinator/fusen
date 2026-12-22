@@ -233,3 +233,44 @@ func TestExistsSeesLiveAndKilledProcesses(t *testing.T) {
 		}
 	}
 }
+
+func TestExecutableNamesTheProgramAProcessRuns(t *testing.T) {
+	t.Parallel()
+	got, err := proc.Executable(os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameFile(t, got, want) {
+		t.Errorf("program %q, want %q", got, want)
+	}
+}
+
+func TestExecutableFailsForAProcessThatIsGone(t *testing.T) {
+	t.Parallel()
+	cmd := exec.CommandContext(t.Context(), "true")
+	err := cmd.Run()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := proc.Executable(cmd.Process.Pid)
+	if err == nil {
+		t.Errorf("a process that exited runs %q", got)
+	}
+}
+
+func sameFile(t *testing.T, first, second string) bool {
+	t.Helper()
+	one, err := os.Stat(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	two, err := os.Stat(second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return os.SameFile(one, two)
+}

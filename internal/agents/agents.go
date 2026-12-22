@@ -3,6 +3,7 @@ package agents
 
 import (
 	"cmp"
+	"context"
 	"slices"
 )
 
@@ -18,6 +19,19 @@ const (
 	DeliverByPlugin
 )
 
+// Queue takes text for a session fusen can't watch. The agent keeps it until the session is idle and then starts a
+// turn with it, so handing text over starts no turn by itself, and fusen hears of none of the session's turns.
+type Queue interface {
+	Add(ctx context.Context, session, text string) error
+}
+
+// Health is one thing fusen doctor says about an agent besides whether it is installed.
+type Health struct {
+	OK     bool
+	What   string
+	Advice string
+}
+
 // Driver is one coding agent.
 type Driver struct {
 	Name  string
@@ -32,6 +46,9 @@ type Driver struct {
 	configDir      func(in *InstallContext) string
 	install        func(in *InstallContext, dir string) (note string, err error)
 	waker          func(in *InstallContext) Waker
+	// queue is set for an agent with sessions fusen can only reach through the agent's own queue; see Queue.
+	queue  func(in *InstallContext, owner int) Queue
+	health func(ctx context.Context, in *InstallContext) []Health
 }
 
 // Drivers are the agents fusen supports.
@@ -85,6 +102,23 @@ func (d Driver) Waker(in *InstallContext) Waker {
 		return nil
 	}
 	return d.waker(in)
+}
+
+// Queue returns the queue of a session fusen can't watch, or nil for one it follows: in has the environment of the
+// session's hooks, and owner is the agent process that runs them.
+func (d Driver) Queue(in *InstallContext, owner int) Queue {
+	if d.queue == nil {
+		return nil
+	}
+	return d.queue(in, owner)
+}
+
+// Health reports what fusen doctor should say about the driver's agent, once it is installed.
+func (d Driver) Health(ctx context.Context, in *InstallContext) []Health {
+	if d.health == nil {
+		return nil
+	}
+	return d.health(ctx, in)
 }
 
 // TurnsSurviveQuit reports whether a turn goes on when the agent's own process is killed, because

@@ -29,7 +29,7 @@ func hookListen(ctx context.Context, a *app, query handoff.Query, timeout time.D
 	if driver.Unattended(a.env.Getenv) {
 		return nil
 	}
-	listenWait := cmp.Or(timeout, a.cfg.ListenWait, defaultListenWait)
+	listenWait := a.listenWait(timeout)
 	switch driver.Delivery {
 	case agents.DeliverByExitCode:
 		return hookWake(ctx, a, query, listenWait)
@@ -40,13 +40,34 @@ func hookListen(ctx context.Context, a *app, query handoff.Query, timeout time.D
 	}
 }
 
-// hookWake marks the turn started, then waits for comments and wakes the agent with them: they go
-// to stderr, and the exit code tells the agent to start a turn.
+// hookResumed runs when a session is opened again: the listener died with the old agent process, and no turn runs until
+// somebody types. So it marks none, or waiting comments would wait for the end of a turn that never started. Only an
+// agent woken by exit code runs it.
+func hookResumed(ctx context.Context, a *app, query handoff.Query, timeout time.Duration) error {
+	driver, _ := agents.Named(query.Agent)
+	if driver.Unattended(a.env.Getenv) {
+		return nil
+	}
+	return wakeByExitCode(ctx, a, query, a.listenWait(timeout))
+}
+
+// listenWait is how long a listener waits for comments.
+func (a *app) listenWait(flag time.Duration) time.Duration {
+	return cmp.Or(flag, a.cfg.ListenWait, defaultListenWait)
+}
+
+// hookWake marks the turn started, then waits for comments and wakes the agent with them.
 func hookWake(ctx context.Context, a *app, query handoff.Query, wait time.Duration) error {
 	err := a.reportTurn(ctx, "turn-started", query)
 	if err != nil {
 		return err
 	}
+	return wakeByExitCode(ctx, a, query, wait)
+}
+
+// wakeByExitCode waits for comments and wakes the agent with them: they go to stderr, and the
+// exit code tells the agent to start a turn.
+func wakeByExitCode(ctx context.Context, a *app, query handoff.Query, wait time.Duration) error {
 	result, err := waitForComments(ctx, a.client, query, wait)
 	if err != nil || result.Status != handoff.StatusComments {
 		return err

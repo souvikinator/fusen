@@ -3,7 +3,7 @@ title: Codex
 group: Agents
 weight: 30
 lead: "fusen starts a new turn in your idle Codex session with your comments."
-description: "Use fusen with OpenAI Codex: your comments start a new turn in the idle Codex session through the app-server daemon. A session without the daemon gets them with your next prompt."
+description: "Use fusen with OpenAI Codex, in the terminal or the desktop app: your comments start a new turn in the idle Codex session."
 ---
 
 {{< clip video="agent-codex" alt="Left, the pricing page in the browser: you comment on the $30 price, “Add a line under this price: Includes SSO”, and pick Ask agent. Right, Codex in the terminal, idle: the comment arrives as a new message, Codex edits the file and runs fusen reply. The page reloads with the new line and the answer shows in the thread." caption="You comment in the browser; fusen starts a turn in the idle Codex session, which edits the file and answers. Real recording." >}}
@@ -34,6 +34,22 @@ Codex normally starts the daemon by itself with your first session. But a sessio
 `-c`, `--enable`, `--disable` or `--search`, or with `codex exec`, runs without the daemon. fusen
 can't start a turn in it. Your comments wait, and fusen attaches them to the next prompt you type.
 To keep those settings and the daemon, put them in `~/.codex/config.toml` instead.
+
+## The desktop app
+
+Codex in the ChatGPT desktop app works too, for sessions that run on your computer. After
+`fusen install codex`, trust fusen's hooks in the app under **Settings > Hooks**, then start a new
+session. Codex doesn't run a hook you haven't trusted.
+
+The app doesn't use the daemon, so fusen puts your comments in Codex's own message queue:
+
+- Codex starts on them within about ten seconds, once the session is idle.
+- If you press Stop, or quit the app while Codex is working, the queued comments wait until your
+  next message has been answered.
+- The page shows the agent as listening, not working, while Codex works on your comments.
+- After you quit the app, the page says the agent isn't connected. Send the session a message to
+  connect it again.
+- Cloud tasks run on OpenAI's computers, so fusen can't reach them.
 
 ## Good to know
 
