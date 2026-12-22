@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"time"
 
 	"github.com/souvikinator/fusen/internal/agents/codexapp"
@@ -26,7 +27,18 @@ type codexWaker struct {
 	busyGrace time.Duration
 }
 
-func (w codexWaker) Health(ctx context.Context) Health {
+// codexHealth says whether the app-server daemon can wake terminal sessions and, by asking the daemon, whether Codex
+// runs fusen's hooks: it runs none that nobody has trusted.
+func codexHealth(ctx context.Context, in *InstallContext) []Health {
+	w := codexWaker{home: codexDir(in), version: in.Version}
+	daemon := w.daemonHealth(ctx)
+	if !daemon.OK {
+		return []Health{daemon}
+	}
+	return append([]Health{daemon}, w.hookHealth(ctx)...)
+}
+
+func (w codexWaker) daemonHealth(ctx context.Context) Health {
 	cmd := exec.CommandContext(ctx, "codex", "app-server", "daemon", "version")
 	cmd.Env = append(os.Environ(), "CODEX_HOME="+w.home)
 	output, err := cmd.Output()
@@ -54,6 +66,35 @@ func (w codexWaker) Health(ctx context.Context) Health {
 		}
 	default:
 		return Health{true, "the app-server daemon is running (" + daemon.AppServerVersion + "): comments start a turn in idle sessions", ""}
+	}
+}
+
+// hookHealth says whether Codex will run fusen's hooks. It says nothing when Codex knows of none.
+func (w codexWaker) hookHealth(ctx context.Context) []Health {
+	var hooks []codexapp.Hook
+	err := w.with(ctx, func(conn *codexapp.Conn) (err error) {
+		hooks, err = conn.Hooks()
+		return err
+	})
+	if err != nil {
+		return []Health{{false, "couldn't ask whether fusen's hooks are trusted: " + err.Error(), ""}}
+	}
+	hooks = slices.DeleteFunc(hooks, func(hook codexapp.Hook) bool { return !runsFusenHook(hook.Command) })
+	switch {
+	case len(hooks) == 0:
+		return nil
+	case slices.ContainsFunc(hooks, func(hook codexapp.Hook) bool { return !hook.Trusted() }):
+		return []Health{{
+			false, "fusen's hooks aren't trusted yet, so Codex doesn't run them",
+			"trust them with /hooks in Codex",
+		}}
+	case slices.ContainsFunc(hooks, func(hook codexapp.Hook) bool { return !hook.Enabled }):
+		return []Health{{
+			false, "fusen's hooks are switched off",
+			"switch them on with /hooks in Codex",
+		}}
+	default:
+		return []Health{{true, "fusen's hooks are trusted", ""}}
 	}
 }
 

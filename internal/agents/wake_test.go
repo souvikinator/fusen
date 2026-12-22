@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -114,5 +115,53 @@ func TestCodexWakesASessionWhoseLastTurnFailed(t *testing.T) {
 	err := waker.Wake(context.Background(), thread, "hello")
 	if err != nil || len(daemon.Turns()) != 1 {
 		t.Fatalf("a failed turn leaves the session open for the next one: %v, %+v", err, daemon.Turns())
+	}
+}
+
+func TestCodexHealthSaysWhetherItsHooksAreTrusted(t *testing.T) {
+	t.Parallel()
+	ours := func(status string, enabled bool) codexapp.Hook {
+		return codexapp.Hook{Command: "/opt/bin/fusen hook turn-ended --agent codex", TrustStatus: status, Enabled: enabled}
+	}
+	theirs := codexapp.Hook{Command: "say done", TrustStatus: "untrusted", Enabled: true}
+	cases := []struct {
+		name  string
+		hooks []codexapp.Hook
+		ok    bool
+		says  string
+	}{
+		{"trusted", []codexapp.Hook{ours("trusted", true), theirs}, true, "hooks are trusted"},
+		{"managed", []codexapp.Hook{ours("managed", true)}, true, "hooks are trusted"},
+		{"never trusted", []codexapp.Hook{ours("trusted", true), ours("untrusted", true)}, false, "aren't trusted"},
+		{"changed since", []codexapp.Hook{ours("modified", true)}, false, "aren't trusted"},
+		{"switched off", []codexapp.Hook{ours("trusted", false)}, false, "switched off"},
+		{"none of fusen's", []codexapp.Hook{theirs}, false, ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			daemon := codexapptest.StartForTest(t)
+			daemon.Hooks(c.hooks...)
+
+			got := codexWaker{home: daemon.Home}.hookHealth(context.Background())
+
+			if c.says == "" {
+				if len(got) != 0 {
+					t.Errorf("health = %+v, want none", got)
+				}
+				return
+			}
+			if len(got) != 1 || got[0].OK != c.ok || !strings.Contains(got[0].What, c.says) {
+				t.Errorf("health = %+v", got)
+			}
+		})
+	}
+}
+
+func TestCodexHealthSaysWhenItCannotAskAboutTheHooks(t *testing.T) {
+	t.Parallel()
+	got := codexWaker{home: t.TempDir()}.hookHealth(context.Background())
+	if len(got) != 1 || got[0].OK || !strings.Contains(got[0].What, "couldn't ask") {
+		t.Errorf("health = %+v", got)
 	}
 }

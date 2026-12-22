@@ -14,8 +14,6 @@ type Waker interface {
 	// Watch calls seen with the session's state now and after each change, until seen returns false
 	// or the session closes, which seen gets last.
 	Watch(ctx context.Context, session string, seen func(SessionState) (more bool)) error
-	// Health says whether the Waker can wake sessions at all.
-	Health(ctx context.Context) Health
 }
 
 // SessionState is how a session is doing, as a Waker sees it.
@@ -29,13 +27,6 @@ const (
 	// SessionClosed is gone: the agent quit.
 	SessionClosed
 )
-
-// Health is what fusen doctor reports about a Waker.
-type Health struct {
-	OK     bool
-	What   string
-	Advice string
-}
 
 // Errors for a session a Waker can't wake.
 var (

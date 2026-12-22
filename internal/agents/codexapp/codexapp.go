@@ -155,6 +155,34 @@ func (c *Conn) nextState(thread string) (string, error) {
 	}
 }
 
+// Hook is a hook Codex found in its config, as hooks/list reports it.
+type Hook struct {
+	Command     string `json:"command"`
+	Enabled     bool   `json:"enabled"`
+	TrustStatus string `json:"trustStatus"`
+}
+
+// Trusted reports whether Codex runs the hook: its owner trusted this exact version of it, or it is managed.
+func (h Hook) Trusted() bool { return h.TrustStatus == "trusted" || h.TrustStatus == "managed" }
+
+// Hooks returns the hooks Codex knows of.
+func (c *Conn) Hooks() ([]Hook, error) {
+	var listed struct {
+		Data []struct {
+			Hooks []Hook `json:"hooks"`
+		} `json:"data"`
+	}
+	err := c.call("hooks/list", map[string]any{}, &listed)
+	if err != nil {
+		return nil, err
+	}
+	var hooks []Hook
+	for _, folder := range listed.Data {
+		hooks = append(hooks, folder.Hooks...)
+	}
+	return hooks, nil
+}
+
 // StartTurn sends text as a new user message; in an Active thread it cuts the running turn short.
 func (c *Conn) StartTurn(thread, text string) error {
 	input := []map[string]string{{"type": "text", "text": text}}

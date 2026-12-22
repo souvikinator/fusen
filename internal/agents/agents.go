@@ -3,6 +3,7 @@ package agents
 
 import (
 	"cmp"
+	"context"
 	"slices"
 )
 
@@ -18,6 +19,13 @@ const (
 	DeliverByPlugin
 )
 
+// Health is one thing fusen doctor says about an agent besides whether it is installed.
+type Health struct {
+	OK     bool
+	What   string
+	Advice string
+}
+
 // Driver is one coding agent.
 type Driver struct {
 	Name  string
@@ -32,6 +40,7 @@ type Driver struct {
 	configDir      func(in *InstallContext) string
 	install        func(in *InstallContext, dir string) (note string, err error)
 	waker          func(in *InstallContext) Waker
+	health         func(ctx context.Context, in *InstallContext) []Health
 }
 
 // Drivers are the agents fusen supports.
@@ -85,6 +94,14 @@ func (d Driver) Waker(in *InstallContext) Waker {
 		return nil
 	}
 	return d.waker(in)
+}
+
+// Health reports what fusen doctor should say about the driver's agent, once it is installed.
+func (d Driver) Health(ctx context.Context, in *InstallContext) []Health {
+	if d.health == nil {
+		return nil
+	}
+	return d.health(ctx, in)
 }
 
 // TurnsSurviveQuit reports whether a turn goes on when the agent's own process is killed, because

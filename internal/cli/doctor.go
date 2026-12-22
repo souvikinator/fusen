@@ -188,24 +188,25 @@ func doctorAgents(ctx context.Context, a *app) []check {
 			})
 		}
 		if err == nil && changes.Found {
-			out = append(out, doctorWake(ctx, a, driver)...)
+			out = append(out, doctorHealth(ctx, a, driver)...)
 		}
 	}
 	return out
 }
 
-func doctorWake(ctx context.Context, a *app, driver agents.Driver) []check {
-	waker, ok, err := a.waker(driver.Name)
-	switch {
-	case err != nil:
+func doctorHealth(ctx context.Context, a *app, driver agents.Driver) []check {
+	in, err := a.installContext(true)
+	if err != nil {
 		return []check{{false, driver.Label + ": " + err.Error(), ""}}
-	case !ok:
-		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, doctorTimeout)
 	defer cancel()
-	health := waker.Health(ctx)
-	return []check{{health.OK, driver.Label + ": " + health.What, health.Advice}}
+	health := driver.Health(ctx, in)
+	out := make([]check, 0, len(health))
+	for _, each := range health {
+		out = append(out, check{each.OK, driver.Label + ": " + each.What, each.Advice})
+	}
+	return out
 }
 
 func doctorSharing(ctx context.Context, a *app) []check {

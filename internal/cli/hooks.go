@@ -51,6 +51,7 @@ type hookEvent struct {
 
 var hookEvents = []hookEvent{
 	{"listen", "Mark the turn started, then wait for comments and hand them over the way the agent takes them", false, hookListen},
+	{"resumed", "Listen again for a session that was opened again, marking no turn", false, hookResumed},
 	{"turn-ended", "Tell fusen the agent's turn ended", false, hookTurnEnded},
 	{"pending-comments", "Attach the comments already waiting to the prompt that starts a turn", false, hookPendingComments},
 	{"background-listen", "Codex's listener: follow the session through its daemon, and wake it with comments", true, hookBackgroundListen},
@@ -61,7 +62,7 @@ func hookCmd(ctx context.Context, a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:         "hook",
 		Short:       "Agent hook entry points (hook JSON on stdin)",
-		Long:        "Agent hook entry points (hook JSON on stdin). A failing hook never fails the agent, except `listen` and `turn-ended` for an agent with a plugin, which exit non-zero when fusen refuses them.\n\n`listen` runs when a turn starts. It marks the turn started, then waits for comments and hands them to the agent. One listener per turn; the newest replaces the older. Nobody listens for a run nobody attends.\n\n`turn-ended` runs when a turn ends, cleanly or not. It tells fusen the turn is over, so the listener can hand over waiting comments, or leave when the session owns no page.\n\n`pending-comments` runs when a typed prompt starts a turn, and attaches the comments already waiting to it.\n\nFUSEN_LISTEN_WAIT is the seconds a listener waits to wake an agent with comments.",
+		Long:        "Agent hook entry points (hook JSON on stdin). A failing hook never fails the agent, except `listen` and `turn-ended` for an agent with a plugin, which exit non-zero when fusen refuses them.\n\n`listen` runs when a turn starts. It marks the turn started, then waits for comments and hands them to the agent. One listener per turn; the newest replaces the older. Nobody listens for a run nobody attends.\n\n`resumed` runs when a session is opened again. It listens like `listen`, but marks no turn, as none runs.\n\n`turn-ended` runs when a turn ends, cleanly or not. It tells fusen the turn is over, so the listener can hand over waiting comments, or leave when the session owns no page.\n\n`pending-comments` runs when a typed prompt starts a turn, and attaches the comments already waiting to it.\n\nFUSEN_LISTEN_WAIT is the seconds a listener waits to wake an agent with comments.",
 		Args:        exactly(0),
 		RunE:        needSubcommand,
 		Annotations: map[string]string{failOpenKey: "true"},

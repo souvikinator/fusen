@@ -43,6 +43,14 @@ func (in *InstallContext) plainHook(event, agent string) commandHook {
 	return commandHook{Type: commandHookType, Command: hookCommand(in.Executable, event, agent)}
 }
 
+// wakingHook waits in the background and wakes the agent with its exit code.
+func (in *InstallContext) wakingHook(event, agent string) commandHook {
+	waking := in.plainHook(event, agent)
+	waking.AsyncRewake = true
+	waking.Timeout = int(ListenTimeout.Seconds())
+	return waking
+}
+
 // turnEndedHook tells fusen a turn ended: a signal, so it gets a short timeout.
 func (in *InstallContext) turnEndedHook(agent string) commandHook {
 	ended := in.plainHook("turn-ended", agent)
@@ -57,20 +65,20 @@ var claude = Driver{
 	Delivery:         DeliverByExitCode,
 	// Claude sets it to 0 in print mode (`claude -p`), which waits for its async hooks to exit.
 	UnattendedWhen: func(getenv func(string) string) bool { return getenv("CLAUDE_CODE_SESSION_ATTENDED") == "0" },
+	health:         claudeHealth,
 	configDir:      func(in *InstallContext) string { return in.dir("CLAUDE_CONFIG_DIR", ".claude") },
 	install: func(in *InstallContext, dir string) (string, error) {
-		// The listener wakes the agent by exit code, from the background. Interrupt can't run
-		// background hooks, which is fine: it only signals that the turn ended.
-		listen := in.plainHook("listen", "claude")
-		listen.AsyncRewake = true
-		listen.Timeout = int(ListenTimeout.Seconds())
+		// A listener wakes the agent by exit code, from the background. Interrupt can't run
+		// background hooks, which is fine: it only signals that the turn ended. A session that is
+		// opened again (the desktop app shuts down idle ones) runs no turn, but its listener is gone.
 		ended := in.turnEndedHook("claude")
 		rows := []hookRow{
-			{promptEvent, in.plainHook("pending-comments", "claude")},
-			{promptEvent, listen},
-			{"Stop", ended},
-			{"StopFailure", ended},
-			{"Interrupt", ended},
+			{event: promptEvent, hook: in.plainHook("pending-comments", "claude")},
+			{event: promptEvent, hook: in.wakingHook("listen", "claude")},
+			{event: "SessionStart", matcher: "resume", hook: in.wakingHook("resumed", "claude")},
+			{event: "Stop", hook: ended},
+			{event: "StopFailure", hook: ended},
+			{event: "Interrupt", hook: ended},
 		}
 		err := in.Changes.Hooks(filepath.Join(dir, "settings.json"), rows)
 		if err != nil {
@@ -98,14 +106,15 @@ var codex = Driver{
 	Delivery:         DeliverByWaker,
 	WakeVia:          "Codex's app-server daemon",
 	configDir:        codexDir,
+	health:           codexHealth,
 	waker: func(in *InstallContext) Waker {
 		return codexWaker{home: codexDir(in), version: in.Version, busyGrace: busyGrace}
 	},
 	install: func(in *InstallContext, dir string) (string, error) {
 		rows := []hookRow{
-			{promptEvent, in.plainHook("pending-comments", "codex")},
-			{promptEvent, in.plainHook("listen", "codex")},
-			{"Stop", in.turnEndedHook("codex")},
+			{event: promptEvent, hook: in.plainHook("pending-comments", "codex")},
+			{event: promptEvent, hook: in.plainHook("listen", "codex")},
+			{event: "Stop", hook: in.turnEndedHook("codex")},
 		}
 		err := in.Changes.Hooks(filepath.Join(dir, "hooks.json"), rows)
 		if err != nil {

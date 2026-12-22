@@ -59,9 +59,7 @@ func readJSON(t *testing.T, file string, into any) {
 }
 
 type hookFile struct {
-	Hooks map[string][]struct {
-		Hooks []commandHook `json:"hooks"`
-	} `json:"hooks"`
+	Hooks map[string][]hookGroup `json:"hooks"`
 }
 
 func TestInstallKeepsUserConfigAndIsIdempotent(t *testing.T) {
@@ -345,7 +343,10 @@ func TestClaudeGetsHooksForEveryWayATurnEnds(t *testing.T) {
 	ended := commandHook{Type: "command", Command: "/opt/bin/fusen hook turn-ended --agent claude", Timeout: int(TurnEndTimeout.Seconds())}
 	listen := commandHook{Type: "command", Command: "/opt/bin/fusen hook listen --agent claude", AsyncRewake: true, Timeout: int(ListenTimeout.Seconds())}
 	pending := commandHook{Type: "command", Command: "/opt/bin/fusen hook pending-comments --agent claude"}
+	resumed := listen
+	resumed.Command = "/opt/bin/fusen hook resumed --agent claude"
 	want := map[string][]commandHook{
+		"SessionStart":     {resumed},
 		"Stop":             {ended},
 		"StopFailure":      {ended},
 		"Interrupt":        {ended},
@@ -358,6 +359,12 @@ func TestClaudeGetsHooksForEveryWayATurnEnds(t *testing.T) {
 		if !slices.Equal(got[event], hooks) {
 			t.Errorf("%s hooks = %+v, want %+v", event, got[event], hooks)
 		}
+	}
+	var settings hookFile
+	readJSON(t, filepath.Join(home, ".claude", "settings.json"), &settings)
+	start := settings.Hooks["SessionStart"]
+	if len(start) != 1 || start[0].Matcher != "resume" {
+		t.Errorf("only a session opened again may start a listener: %+v", start)
 	}
 }
 
@@ -394,6 +401,7 @@ func TestInstallingOverEveryOldRowLeavesOnlyTheNewOnes(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	writeFile(t, filepath.Join(home, ".claude", "settings.json"), `{"hooks": {
+	  "SessionStart": [{"matcher": "startup", "hooks": [{"type": "command", "command": "say hello"}]}],
 	  "Stop": [
 	    {"hooks": [{"type": "command", "command": "say done"}]},
 	    {"hooks": [{"type": "command", "command": "/opt/bin/fusen hook stop --agent claude", "asyncRewake": true, "timeout": 86400}]}
@@ -430,10 +438,17 @@ func TestInstallingOverEveryOldRowLeavesOnlyTheNewOnes(t *testing.T) {
 		"StopFailure":      {"/opt/bin/fusen hook turn-ended --agent claude"},
 		"Interrupt":        {"say stopped", "/opt/bin/fusen hook turn-ended --agent claude"},
 		"UserPromptSubmit": {"say typed", "/opt/bin/fusen hook pending-comments --agent claude", "/opt/bin/fusen hook listen --agent claude"},
+		"SessionStart":     {"say hello", "/opt/bin/fusen hook resumed --agent claude"},
 	} {
 		if !slices.Equal(commands(event), want) {
 			t.Errorf("%s = %v, want %v", event, commands(event), want)
 		}
+	}
+	var settings hookFile
+	readJSON(t, filepath.Join(home, ".claude", "settings.json"), &settings)
+	start := settings.Hooks["SessionStart"]
+	if len(start) != 2 || start[0].Matcher != "startup" || start[1].Matcher != "resume" {
+		t.Errorf("the user's matcher must stay with the user's hook: %+v", start)
 	}
 	again, _ := install(t, claude, home, "/opt/bin/fusen", false)
 	if again.Changed != 0 {
