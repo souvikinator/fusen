@@ -1,4 +1,5 @@
-// A Playwright reporter that keeps dist/e2e-status.html: each run updates the cells it ran and keeps the rest.
+// A Playwright reporter that keeps dist/e2e-status.html: each run updates the cells it runs, as it goes, and keeps the
+// rest.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -47,9 +48,12 @@ function evidence(result, key) {
 
 export default class StatusReporter {
   startedAt;
+  total;
   build;
   // What went wrong outside of any case, such as guard.js finding your own files changed.
   problems = [];
+  // The tests that are running now, by their id.
+  running = new Map();
 
   // `tables` are the parts of the page: each has a title and the columns, by project name, whose cases it lists.
   constructor({ tables }) {
@@ -57,14 +61,22 @@ export default class StatusReporter {
     this.rows = fs.existsSync(stored) ? JSON.parse(fs.readFileSync(stored, 'utf8')) : [];
   }
 
-  onBegin() {
+  onBegin(config, suite) {
+    this.total = suite.allTests().length;
     this.startedAt = Date.now();
     // The version alone can't tell two builds with uncommitted changes apart.
     const print = createHash('sha256').update(fs.readFileSync(binary)).digest('hex').slice(0, 6);
     this.build = `${execFileSync(binary, ['--version'], { encoding: 'utf8' }).trim()} (${print})`;
+    this.save({ isOver: false });
+  }
+
+  onTestBegin(test) {
+    this.running.set(test.id, { title: test.title, column: test.parent.project().name });
+    this.save({ isOver: false });
   }
 
   onTestEnd(test, result) {
+    this.running.delete(test.id);
     const column = test.parent.project().name;
     const area = path.basename(test.location.file, '.spec.js');
     let row = this.rows.find((found) => found.area === area && found.title === test.title);
@@ -86,6 +98,7 @@ export default class StatusReporter {
       ...(result.status === 'skipped' && { why: noted('skip') }),
       ...(isFailure && { bug: noted('bug'), ...evidence(result, `${test.id}-${column}`) }),
     };
+    this.save({ isOver: false });
   }
 
   onError(error) {
@@ -93,15 +106,23 @@ export default class StatusReporter {
   }
 
   onEnd() {
+    this.save({ isOver: true });
+  }
+
+  save({ isOver }) {
     const rows = this.rows.toSorted((a, b) => a.area.localeCompare(b.area));
     const run = {
       at: this.startedAt,
       duration: Date.now() - this.startedAt,
       build: this.build,
       problems: this.problems,
+      ...(!isOver && { live: { total: this.total, running: this.running.values().toArray() } }),
     };
     fs.mkdirSync(dist, { recursive: true });
     fs.writeFileSync(stored, JSON.stringify(rows));
-    fs.writeFileSync(path.join(dist, `${grid}.html`), statusPage({ tables: this.tables, rows, run }));
+    // Swapped in whole, since an open page may reload at any moment.
+    const page = path.join(dist, `${grid}.html`);
+    fs.writeFileSync(`${page}.new`, statusPage({ tables: this.tables, rows, run }));
+    fs.renameSync(`${page}.new`, page);
   }
 }
