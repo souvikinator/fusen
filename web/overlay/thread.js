@@ -169,11 +169,21 @@ function Messages({ thread, view, removal, onReveal }) {
   `;
 }
 
+// The menu opens upwards, as a card's buttons are at its foot, unless it would then start above the screen.
+function useOpensDown(menu) {
+  const [opensDown, setOpensDown] = useState(false);
+  useLayoutEffect(() => {
+    setOpensDown(menu.current.getBoundingClientRect().top < 0);
+  }, [menu]);
+  return opensDown;
+}
+
 function ModeMenu({ modes, current, word, isByKeyboard, onPick }) {
   const menu = useRef();
+  const opensDown = useOpensDown(menu);
   useFocusFirstRow(menu, isByKeyboard);
   return html`
-    <div class="card splitmenu" role="menu" ref=${menu} onKeyDown=${onMenuKeys}>
+    <div class="card splitmenu ${opensDown ? 'down' : ''}" role="menu" ref=${menu} onKeyDown=${onMenuKeys}>
       ${modes.map(
         (
           id,

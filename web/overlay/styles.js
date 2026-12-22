@@ -309,6 +309,7 @@ const BASE = `
   .split .caret { width: 28px; padding: 0; justify-content: center; border-radius: 0 8px 8px 0; box-shadow: inset 1px 0 0 rgb(255 255 255 / 28%); }
   .split .btn.ink.caret { box-shadow: inset 1px 0 0 color-mix(in srgb, var(--card) 28%, transparent); }
   .splitmenu { position: absolute; left: 0; bottom: 36px; z-index: 4; width: 290px; padding: 5px; }
+  .splitmenu.down { top: calc(100% + 6px); bottom: auto; }
   .splitmenu button { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 8px 9px; border-radius: 8px; text-align: left; }
   .splitmenu button .ic { margin-top: 2px; color: var(--muted); }
   .splitmenu button span { display: grid; line-height: 1.35; }
@@ -329,6 +330,7 @@ const BASE = `
   .btn:disabled { opacity: .45; }
 
   .sheet { display: flex; flex-direction: column; max-height: var(--avail, 70vh); padding: 4px 14px 14px; border-radius: 18px; overflow: hidden; }
+  .sheet:has(.splitmenu) { overflow: visible; }
   .sheet .msgs { max-height: none; min-height: 0; flex: 1 1 auto; }
   .sheet .thead, .sheet .quote { flex: none; }
   .grab { position: relative; display: block; width: 100%; height: 18px; flex: none; }

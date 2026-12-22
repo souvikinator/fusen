@@ -94,6 +94,25 @@ test('leave a comment and resolve a thread on a phone', async ({ site, page }) =
   await expect(review.pins).toHaveCount(2);
 });
 
+test('the menu of who sees it can be used in full, though it is taller than the sheet', async ({ site, page }) => {
+  const review = await report(site);
+  const arrow = page.getByRole('button', { name: 'Who sees it' });
+  const rows = page.getByRole('menuitemradio');
+  const send = (name) => page.locator('.sheet').getByRole('button', { name, exact: true });
+  await review.tool('Comment (C)').tap();
+  await expect(review.frame.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
+  await review.frame.locator('#first').tap();
+
+  await arrow.tap();
+  await rows.filter({ hasText: 'Ask agent privately' }).tap();
+  await expect(send('Ask privately')).toBeVisible();
+  await arrow.tap();
+  await rows.first().tap();
+
+  await expect(rows).toHaveCount(0);
+  await expect(send('Comment')).toBeVisible();
+});
+
 test('with fusen stopped, a narrow bar shows the red ring alone, inside it', async ({ site, sandbox, page }) => {
   const review = await report(site);
 

@@ -63,6 +63,39 @@ test('leave a comment by clicking the page, and its pin stays with the text', as
   await expect(review.card.locator('.label')).toHaveCount(0);
 });
 
+test('the menu of who sees it stays on screen, wherever its card is', async ({ site, page }) => {
+  site.write('report.html', `${PAGE}<p id="last">The end.</p>`);
+  const review = await site.open('report.html');
+  const menu = page.getByRole('menu').filter({ has: page.getByRole('menuitemradio') });
+  const arrow = review.card.getByRole('button', { name: 'Who sees it' });
+  const opened = async () => {
+    await arrow.click();
+    await expect(menu).toBeVisible();
+    return { menu: await menu.boundingBox(), arrow: await arrow.boundingBox() };
+  };
+  const comment = async (on) => {
+    await review.tool('Comment (C)').click();
+    await expect(review.frame.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
+    await review.frame.locator(on).click();
+    await expect(review.card).toBeVisible();
+  };
+
+  await comment('#title');
+  const high = await opened();
+  expect(high.menu.y).toBeGreaterThanOrEqual(high.arrow.y + high.arrow.height);
+  expect(high.menu.y + high.menu.height).toBeLessThanOrEqual(page.viewportSize().height);
+  await menu.getByRole('menuitemradio', { name: /^Ask agent privately/ }).click();
+  await review.card.getByRole('textbox').fill('From the top');
+  await review.card.getByRole('button', { name: 'Ask privately' }).click();
+  await expect(review.pin(1)).toBeVisible();
+  await expect(review.card).toHaveCount(0);
+
+  await comment('#last');
+  const low = await opened();
+  expect(low.menu.y).toBeGreaterThanOrEqual(0);
+  expect(low.menu.y + low.menu.height).toBeLessThanOrEqual(low.arrow.y);
+});
+
 test('ask about selected text, choosing who sees it with the keyboard', async ({ site, page }) => {
   site.write('report.html', PAGE);
   const review = await site.open('report.html');

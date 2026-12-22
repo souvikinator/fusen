@@ -252,6 +252,39 @@ test('the first message’s trash deletes the whole thread', async ({ site, page
   await expect.poll(async () => Boolean(await review.thread('A thread to delete'))).toBe(false);
 });
 
+test('a page without comments shows newcomers a hint, once', async ({ site, page }) => {
+  const review = await openReport(site);
+  const toast = page.locator('.toast');
+  await expect(toast).toContainText('Press C or pick Comment');
+  await review.leave('The only thread', { mode: 'Comment' });
+  await review.showThread(1);
+  const owner = collaborator(page);
+
+  await owner.askDelete(0);
+  await confirmOf(owner.card).button('Delete thread').click();
+
+  await expect(toast).toHaveText('Thread deleted');
+  await expect(toast).toHaveCount(0);
+  await expect(owner.pins).toHaveCount(0);
+});
+
+test('a page that has comments when it opens never shows the hint for newcomers', async ({ site, page }) => {
+  const review = await openReport(site);
+  await review.leave('Already here', { mode: 'Comment' });
+  const hint = page.getByText('Press C or pick Comment');
+  await review.open();
+  await review.showThread(1);
+  await expect(hint).toHaveCount(0);
+  const owner = collaborator(page);
+
+  await owner.askDelete(0);
+  await confirmOf(owner.card).button('Delete thread').click();
+
+  await expect(page.locator('.toast')).toHaveText('Thread deleted');
+  await expect(page.locator('.toast')).toHaveCount(0);
+  await expect(hint).toHaveCount(0);
+});
+
 test('private messages sit in their own lane, and a delete is confirmed inside it', async ({ site, page, agent }) => {
   const review = await openReport(site);
   await review.leave('For everyone', { mode: 'Comment' });
@@ -295,8 +328,6 @@ test.describe('on a phone', () => {
   test('tapping a message offers Delete under it', async ({ site, sandbox, join }) => {
     const review = await openReport(site);
     await review.leave('Delete me on the phone', { mode: 'Comment' });
-    // With no thread left, the start hint would take the toast's place.
-    await review.leave('Another one', { on: '#second', mode: 'Comment' });
     const { phone, sheet, rows, remove } = await onPhone(join, sandbox, review);
     const row = rows.first();
     const rowact = sheet.locator('.rowact');
@@ -327,8 +358,8 @@ test.describe('on a phone', () => {
     await confirm.button('Delete thread').tap();
 
     await expect(sheet).toHaveCount(0);
-    await expect(phone.getByRole('button', { name: /^Comment \d+$/ })).toHaveCount(1);
-    await expect(phone.locator('.toast')).toContainText('Thread deleted');
+    await expect(phone.getByRole('button', { name: /^Comment \d+$/ })).toHaveCount(0);
+    await expect(phone.locator('.toast')).toHaveText('Thread deleted');
   });
 
   test('a question with answers asks before all of them go, and Escape keeps them', async ({
