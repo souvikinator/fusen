@@ -2,13 +2,15 @@ import {
   anchorFromPoint,
   anchorFromSelection,
   besideText,
+  elementOfHit,
   followScroll,
+  hitOf,
   lastLineRect,
   placeThreads,
-  targetOf,
 } from './anchors.js';
 import { blockKeys, changed, cleanKeys, drift, readBlocks, rememberPage, takeChanges } from './changes.js';
 import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
+import { controlOf, openAgain, opensFor, watchOpen } from './opens.js';
 import { revealElement } from './reveal.js';
 import { FRAME as FRAME_CSS, PAGE as PAGE_CSS } from './styles.js';
 import { surfaceColor, themePlan } from './theme.js';
@@ -107,6 +109,14 @@ function onScroll() {
   });
 }
 
+function onBrowseClick(event) {
+  const control = controlOf(event.target);
+  if (control) {
+    void watchOpen(control);
+  }
+  send('click');
+}
+
 // Only the person's clicks count: a click from script, the page's own or the tab fusen clicks to show
 // a comment, must not close the comment it opened or drop a pin.
 function onClick(event) {
@@ -114,14 +124,14 @@ function onClick(event) {
     return;
   }
   if (state.mode !== 'comment') {
-    send('click');
+    onBrowseClick(event);
     return;
   }
   event.preventDefault();
   event.stopPropagation();
   const view = viewOf(event.currentTarget);
   const offset = view.offset();
-  const anchor = anchorFromPoint(event.target, event.clientX, event.clientY, view);
+  const anchor = { ...anchorFromPoint(event.target, event.clientX, event.clientY, view), ...opensFor(event.target) };
   send('pin', { anchor, x: event.clientX + offset.x + scrollX, y: event.clientY + offset.y + scrollY });
 }
 
@@ -130,10 +140,11 @@ function selectionBubble(view) {
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) {
     return null;
   }
-  const anchor = anchorFromSelection(selection, view);
-  if (!anchor) {
+  const quoted = anchorFromSelection(selection, view);
+  if (!quoted) {
     return null;
   }
+  const anchor = { ...quoted, ...opensFor(selection.getRangeAt(0).startContainer) };
   const offset = view.offset();
   const range = selection.getRangeAt(0);
   const box = range.getBoundingClientRect();
@@ -256,13 +267,15 @@ const handlers = {
     state.openId = isId(id) ? id : null;
     highlight();
   },
-  show({ id }) {
+  // The ways the page itself declares come first, then the controls the person had clicked to see it.
+  async show({ id }) {
     const thread = state.threads.find((candidate) => candidate.id === id);
-    const target = thread ? targetOf(thread.anchor, viewFor) : null;
-    if (!target) {
+    const hit = thread ? hitOf(thread.anchor, viewFor) : null;
+    if (!hit) {
       return;
     }
-    revealElement(target);
+    revealElement(elementOfHit(hit));
+    await openAgain(hit, thread.anchor.opens ?? []);
     place();
   },
   mode({ mode }) {

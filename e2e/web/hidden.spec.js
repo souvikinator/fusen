@@ -106,3 +106,27 @@ test('picking a comment from the list shows its hidden target', async ({ site, p
   await expect(review.card).toContainText('Its spot isn’t on the page now');
   await expect(review.frame.locator('#nameless')).toBeHidden();
 });
+
+test('a comment on a tab that names no panel opens that tab again from the list', async ({ site, page }) => {
+  site.write('tabs.html', TABS);
+  const review = await site.open('tabs.html');
+  const tucked = review.frame.locator('#tucked');
+  await review.frame.getByRole('button', { name: 'Second' }).click();
+  await review.tool('Comment (C)').click();
+  await expect(review.frame.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
+  await tucked.click();
+  await review.card.getByRole('textbox', { name: 'Comment' }).fill('Behind the second tab');
+  await review.card.getByRole('button', { name: 'Comment', exact: true }).click();
+  await expect(review.pins).toHaveCount(1);
+
+  await review.open();
+  await expect(tucked).toBeHidden();
+  await expect(review.pins).toHaveCount(0);
+  await page.getByRole('button', { name: /^Comments, 1 open/ }).click();
+  await page.getByRole('dialog', { name: 'Comments' }).getByRole('button', { name: 'Behind the second tab' }).click();
+
+  await expect(tucked).toBeVisible();
+  await expect(review.pin(1)).toBeVisible();
+  await expect(review.card).toContainText('Behind the second tab');
+  await expect(review.card).not.toContainText('Its spot isn’t on the page now');
+});

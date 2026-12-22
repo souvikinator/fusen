@@ -141,6 +141,14 @@ test('a page posting "pin" gets a comment box only while the Comment tool is on'
   assert.equal(uiReducer({ ...initialUi, mode: 'comment' }, pin).composer, composer);
 });
 
+test('a second "pin" does not move a comment box that is already open', () => {
+  const placing = uiReducer({ ...initialUi, mode: 'comment' }, { type: 'pin', composer });
+  const elsewhere = { anchor: { quote: 'somewhere else' }, x: 1, y: 2 };
+  assert.equal(uiReducer(placing, { type: 'pin', composer: elsewhere }).composer, composer);
+  const closed = uiReducer(placing, { type: 'key', key: 'Escape' });
+  assert.equal(uiReducer(closed, { type: 'pin', composer: elsewhere }).composer, elsewhere);
+});
+
 test('folding the toolbar closes what it opened, and unfolding brings it back', () => {
   const folded = uiReducer({ ...initialUi, panel: 'menu', openId: 'c_1' }, { type: 'toggleToolbar' });
   assert.deepEqual([folded.isFolded, folded.panel, folded.openId], [true, null, null]);

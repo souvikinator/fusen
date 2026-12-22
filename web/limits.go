@@ -17,6 +17,12 @@ type AnchorLimits struct {
 	Frame    int `json:"frame"`
 }
 
+// OpensLimits bound the controls an anchor remembers clicking to show its part of the page.
+type OpensLimits struct {
+	Count int `json:"count"`
+	Runes int `json:"runes"`
+}
+
 // PageLimits are the default limits for one shared page and for each guest on it.
 type PageLimits struct {
 	CommentsPerMinute int `json:"commentsPerMinute"`
@@ -33,6 +39,7 @@ type SharedLimits struct {
 	GuestNameRunes int          `json:"guestNameRunes"`
 	CommentRunes   int          `json:"commentRunes"`
 	Anchor         AnchorLimits `json:"anchor"`
+	AnchorOpens    OpensLimits  `json:"anchorOpens"`
 	Page           PageLimits   `json:"page"`
 }
 

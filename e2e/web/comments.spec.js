@@ -63,6 +63,26 @@ test('leave a comment by clicking the page, and its pin stays with the text', as
   await expect(review.card.locator('.label')).toHaveCount(0);
 });
 
+test('a script on the page cannot move a comment box that is open', async ({ site }) => {
+  site.write(
+    'report.html',
+    `${PAGE}<button onclick="parent.postMessage({ fusen: 'pin', anchor: { quote: 'fake' }, x: 600, y: 500 }, '*')">Fake</button>`,
+  );
+  const review = await site.open('report.html');
+  await review.tool('Comment (C)').click();
+  await expect(review.frame.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
+  await review.frame.locator('#first').click();
+  const box = review.card.getByRole('textbox', { name: 'Comment' });
+  await box.fill('Mine');
+
+  await review.frame.getByRole('button', { name: 'Fake' }).evaluate((button) => button.click());
+  await box.press('Enter');
+
+  await expect(review.pins).toHaveCount(1);
+  const [stored] = await review.threads();
+  expect(stored.anchor.selector).toContain('first');
+});
+
 test('the menu of who sees it stays on screen, wherever its card is', async ({ site, page }) => {
   site.write('report.html', `${PAGE}<p id="last">The end.</p>`);
   const review = await site.open('report.html');

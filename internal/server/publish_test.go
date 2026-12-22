@@ -54,18 +54,38 @@ func (f *fakeGist) Delete(_ context.Context, id string) error {
 	return nil
 }
 
-func freePort(t *testing.T) int {
+// heldPort opens a free port and keeps it open until the guest server takes it, so a test running in
+// parallel can't grab the port in between. Later opens, after the server let go of it, listen afresh.
+func heldPort(t *testing.T) (port int, listen func(context.Context, string) (net.Listener, error)) {
 	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = listener.Close() }()
 	addr, ok := listener.Addr().(*net.TCPAddr)
 	if !ok {
 		t.Fatal("not a TCP address")
 	}
-	return addr.Port
+	held := make(chan net.Listener, 1)
+	held <- listener
+	t.Cleanup(func() {
+		select {
+		case unused := <-held:
+			err := unused.Close()
+			if err != nil {
+				t.Error(err)
+			}
+		default:
+		}
+	})
+	return addr.Port, func(ctx context.Context, address string) (net.Listener, error) {
+		select {
+		case first := <-held:
+			return first, nil
+		default:
+			return (&net.ListenConfig{}).Listen(ctx, "tcp", address)
+		}
+	}
 }
 
 type sharingHarness struct {
@@ -87,13 +107,15 @@ func newSharingHarness(t *testing.T) *sharingHarness {
 func newHarnessWithEnv(t *testing.T, getenv func(string) string) *sharingHarness {
 	t.Helper()
 	fake := &fakeGist{}
-	cfg := config.Config{Port: 4747, GuestPort: freePort(t), ContentPort: 4749, Home: t.TempDir()}
+	guestPort, listenGuests := heldPort(t)
+	cfg := config.Config{Port: 4747, GuestPort: guestPort, ContentPort: 4749, Home: t.TempDir()}
 	logins := login.New(cfg, nil, getenv)
 	s, err := New(Options{Config: cfg, Version: "test", Gist: fake, Logins: logins, Logger: quietLogger()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.guests.address = func() (net.IP, error) { return net.IPv4(127, 0, 0, 1), nil }
+	s.guests.listen = listenGuests
 	h := startHarness(t, s, t.TempDir())
 	t.Cleanup(func() { s.guests.close(context.Background()) })
 	return &sharingHarness{harness: h, gist: fake}
@@ -269,7 +291,10 @@ func TestTheSharedCopyCantActForTheGuest(t *testing.T) {
 	t.Parallel()
 	h := newSharingHarness(t)
 	id := h.open("plan.html", "<p>x</p>")
-	_, out := h.publish(id, targetWifi)
+	status, out := h.publish(id, targetWifi)
+	if status != http.StatusOK {
+		t.Fatalf("publish answered %d: %+v", status, out)
+	}
 	visitor := newGuest(t, out.link())
 	visitor.request("GET", "", nil)
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, out.link()+"api/comments", strings.NewReader(`{"body":"from the page"}`))

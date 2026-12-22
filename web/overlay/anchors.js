@@ -131,19 +131,18 @@ const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.p
 
 // checkVisibility also catches content-visibility: hidden, which is how a closed <details> hides its
 // content while keeping its boxes, so getClientRects alone still finds them.
-const elementOfHit = (hit) => hit.element ?? elementOf(hit.range.startContainer);
+export const elementOfHit = (hit) => hit.element ?? elementOf(hit.range.startContainer);
 
 const locate = (anchor, view, index) => locateQuote(anchor, index) ?? locateElement(anchor, view.doc);
 
-function isShown(hit) {
+export function isShown(hit) {
   return elementOfHit(hit).checkVisibility() && (hit.range ?? hit.element).getClientRects().length > 0;
 }
 
-// The element a comment is on, shown or not, so the page can be asked to show it.
-export function targetOf(anchor, viewFor) {
+// What a comment is on, shown or not, so the page can be asked to show it.
+export function hitOf(anchor, viewFor) {
   const view = viewFor(anchor?.frame);
-  const hit = view ? locate(anchor, view, textIndex(view.doc)) : null;
-  return hit ? elementOfHit(hit) : null;
+  return view ? locate(anchor, view, textIndex(view.doc)) : null;
 }
 
 function pinPoint({ hit, anchor, view }) {
