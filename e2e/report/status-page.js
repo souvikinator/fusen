@@ -36,10 +36,10 @@ function failureHTML({ row, column, cell }) {
     ? `<img alt="The page when it failed" src="data:image/png;base64,${cell.screenshot}">`
     : '';
   const video = cell.video ? `<p><a href="${escape(cell.video)}">Video</a></p>` : '';
-  const terminal = cell.terminal ? `<pre>${escape(cell.terminal)}</pre>` : '';
+  const texts = cell.texts.map(({ name, text }) => `<p>${escape(name)}</p><pre>${escape(text)}</pre>`).join('');
   return `<details id="${anchor(row, column.id)}">
 <summary><b>${escape(column.label)}</b>: ${escape(row)}</summary>
-${bug}<pre>${escape(cell.error)}</pre>${video}${shot}${terminal}
+${bug}<pre>${escape(cell.error)}</pre>${video}${shot}${texts}
 </details>`;
 }
 
@@ -84,7 +84,7 @@ td.old { opacity: .4; }
 details { margin: 8px 0; border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; }
 details:target { border-color: var(--fail); } summary { cursor: pointer; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; } img { max-width: 100%; border: 1px solid var(--line); }
-.bug { color: var(--fail); font-weight: 600; }`;
+.bug { color: var(--fail); font-weight: 600; } .problem { border-left: 3px solid var(--fail); padding: 8px 12px; }`;
 
 export function statusPage({ tables, rows, run }) {
   const columns = tables.flatMap((table) => table.columns);
@@ -95,12 +95,14 @@ export function statusPage({ tables, rows, run }) {
   );
   const failures = cells.filter(({ cell }) => isFailure(cell));
   const passed = cells.filter(({ cell }) => cell.status === 'passed').length;
+  const problems = run.problems.map((problem) => `<pre class="problem">${escape(problem)}</pre>`).join('');
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>fusen test status</title><style>${STYLE}</style></head><body>
 <h1>fusen test status: ${passed} passed, ${failures.length} failed</h1>
 <p class="sub">Last run ${when(run.at)}, ${(run.duration / 60_000).toFixed(1)} min, ${escape(run.build)}.
 ✓ passed · ✕ failed (click it) · – can’t be done with this agent (hover for why) · ✋ by hand · a dot: not run · faded: from an older build.</p>
+${problems && `<h2>The run itself failed</h2>${problems}`}
 ${tables.map((table) => tableHTML({ table, rows, build: run.build })).join('\n')}
 <h2>Failures</h2>
 ${failures.map((failure) => failureHTML(failure)).join('\n') || '<p>None.</p>'}

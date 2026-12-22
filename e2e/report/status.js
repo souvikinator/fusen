@@ -9,31 +9,38 @@ import { binary } from '../lib/sandbox.js';
 import { statusPage } from './status-page.js';
 
 const dist = fileURLToPath(new URL('../../dist/', import.meta.url));
-const stored = path.join(dist, 'e2e-status.json');
-const files = path.join(dist, 'e2e-status-files');
-const TERMINAL_TAIL = 30;
+// Another build has a grid of its own, so trying one never changes what the grid says about this one.
+const grid = process.env.FUSEN_BIN ? 'e2e-status-other-build' : 'e2e-status';
+const stored = path.join(dist, `${grid}.json`);
+const files = path.join(dist, `${grid}-files`);
+const TEXT_TAIL = 30;
+
+const plain = (error) => error?.message && stripVTControlCharacters(error.message);
+
+const tail = (text) =>
+  text
+    .split('\n')
+    .filter((line) => line.trim())
+    .slice(-TEXT_TAIL)
+    .join('\n');
 
 // What a failure needs to be read later: the next run clears Playwright's own output folder.
 function evidence(result, key) {
-  const attached = (test) => result.attachments.find((attachment) => attachment.path && test(attachment));
-  const screenshot = attached((attachment) => attachment.contentType === 'image/png');
-  const video = attached((attachment) => attachment.name === 'video');
-  const terminal = attached((attachment) => attachment.name === 'terminal-0.txt');
-  const kept = { error: stripVTControlCharacters(result.error?.message ?? result.status) };
+  const attached = result.attachments.filter((attachment) => attachment.path);
+  const screenshot = attached.find((attachment) => attachment.contentType === 'image/png');
+  const video = attached.find((attachment) => attachment.name === 'video');
+  // Every terminal, and what the agent and the model said to each other.
+  const texts = attached
+    .filter((attachment) => attachment.contentType === 'text/plain')
+    .map(({ name, path: file }) => ({ name, text: tail(fs.readFileSync(file, 'utf8')) }));
+  const kept = { error: plain(result.error) ?? result.status, texts };
   if (screenshot) {
     kept.screenshot = fs.readFileSync(screenshot.path, 'base64');
   }
   if (video) {
     fs.mkdirSync(files, { recursive: true });
     fs.copyFileSync(video.path, path.join(files, `${key}.webm`));
-    kept.video = `e2e-status-files/${key}.webm`;
-  }
-  if (terminal) {
-    const lines = fs.readFileSync(terminal.path, 'utf8').split('\n');
-    kept.terminal = lines
-      .filter((line) => line.trim())
-      .slice(-TERMINAL_TAIL)
-      .join('\n');
+    kept.video = `${path.basename(files)}/${key}.webm`;
   }
   return kept;
 }
@@ -41,6 +48,8 @@ function evidence(result, key) {
 export default class StatusReporter {
   startedAt;
   build;
+  // What went wrong outside of any case, such as guard.js finding your own files changed.
+  problems = [];
 
   // `tables` are the parts of the page: each has a title and the columns, by project name, whose cases it lists.
   constructor({ tables }) {
@@ -79,11 +88,20 @@ export default class StatusReporter {
     };
   }
 
+  onError(error) {
+    this.problems.push(plain(error) ?? String(error.value));
+  }
+
   onEnd() {
     const rows = this.rows.toSorted((a, b) => a.area.localeCompare(b.area));
-    const run = { at: this.startedAt, duration: Date.now() - this.startedAt, build: this.build };
+    const run = {
+      at: this.startedAt,
+      duration: Date.now() - this.startedAt,
+      build: this.build,
+      problems: this.problems,
+    };
     fs.mkdirSync(dist, { recursive: true });
     fs.writeFileSync(stored, JSON.stringify(rows));
-    fs.writeFileSync(path.join(dist, 'e2e-status.html'), statusPage({ tables: this.tables, rows, run }));
+    fs.writeFileSync(path.join(dist, `${grid}.html`), statusPage({ tables: this.tables, rows, run }));
   }
 }

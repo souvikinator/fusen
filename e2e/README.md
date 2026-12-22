@@ -9,7 +9,7 @@ npx playwright test -c e2e/playwright.config.js --project=claude-terminal -g "As
 ```
 
 Each run updates `dist/e2e-status.html`: the grid of last results, with the error, screenshot, video and terminal of
-every failure. `FUSEN_BIN=path` tests another build, such as the released one. Agents are found on your `PATH`, so put another version's
+every failure. `FUSEN_BIN=path` tests another build, such as the released one, and writes `dist/e2e-status-other-build.html` instead. Agents are found on your `PATH`, so put another version's
 folder first on it to test that one.
 
 - `cases/`: written once, run on every agent and mode. The agent program is real; the model is a fake one.
