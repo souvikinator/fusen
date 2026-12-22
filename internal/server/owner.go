@@ -409,7 +409,7 @@ func handoffQuery(r *http.Request) (handoff.Query, error) {
 	if err != nil || owner < 0 {
 		owner = 0
 	}
-	return handoff.Query{Session: session, Agent: query.Get("agent"), Owner: owner}, nil
+	return handoff.Query{Session: session, Agent: query.Get("agent"), Owner: owner, Queued: query.Get("queued") == "true"}, nil
 }
 
 func (s *Server) confirmHandoff(r *http.Request) (any, error) {

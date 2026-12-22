@@ -1,4 +1,4 @@
-// Package proc starts detached processes and tells when a process has exited.
+// Package proc starts detached processes, tells when a process has exited, and says which program one runs.
 package proc
 
 import (

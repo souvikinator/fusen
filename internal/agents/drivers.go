@@ -104,9 +104,10 @@ var codex = Driver{
 	Label:            "Codex",
 	SessionVariables: []string{"CODEX_SESSION_ID"},
 	Delivery:         DeliverByWaker,
-	WakeVia:          "Codex's app-server daemon",
+	WakeVia:          "Codex's app-server daemon, or Codex's queue in the Codex app",
 	configDir:        codexDir,
 	health:           codexHealth,
+	queue:            codexAppQueue,
 	waker: func(in *InstallContext) Waker {
 		return codexWaker{home: codexDir(in), version: in.Version, busyGrace: busyGrace}
 	},
@@ -132,7 +133,7 @@ var codex = Driver{
 		if hooksTurnedOff.Match(config) {
 			return "Hooks look switched off in " + configFile + " (hooks = false): switch them on, or Codex won't hear your comments. Then restart Codex sessions.", nil
 		}
-		return "Restart Codex sessions to pick up the hooks.", nil
+		return "Restart Codex sessions to pick up the hooks. In the Codex app, trust them in Settings > Hooks, or it won't run them.", nil
 	},
 }
 

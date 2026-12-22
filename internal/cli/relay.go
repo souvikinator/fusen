@@ -1,10 +1,10 @@
 package cli
 
-// Codex's listener. Codex's turns run in its app-server daemon, which fusen can see and wake from
-// outside, so one background process follows the session, reports its turns, and wakes it.
+// Codex's listener. A terminal session's turns run in Codex's app-server daemon, which fusen can see and wake from
+// outside, so one background process follows the session, reports its turns, and wakes it. A session fusen can't
+// follow (the Codex app's) takes comments through the agent's own queue instead.
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -48,6 +48,13 @@ func hookBackgroundListen(ctx context.Context, a *app, query handoff.Query, time
 	if err != nil {
 		return err
 	}
+	queue, err := a.queue(query)
+	if err != nil {
+		return err
+	}
+	if queue != nil {
+		return relayToQueue(ctx, a, queue, query, a.listenWait(timeout))
+	}
 	if !reaches(ctx, waker, query.Session) {
 		return nil // fusen can neither follow nor wake it, so nobody listens, and the page says so
 	}
@@ -59,7 +66,7 @@ func hookBackgroundListen(ctx context.Context, a *app, query handoff.Query, time
 		defer close(followed)
 		end(followSession(listening, a, waker, query, reported))
 	}()
-	relayErr := relayAfter(listening, reported, a, waker, query, cmp.Or(timeout, a.cfg.ListenWait, defaultListenWait))
+	relayErr := relayAfter(listening, reported, a, waker, query, a.listenWait(timeout))
 	end(errRelayed)
 	<-followed
 	cause := context.Cause(listening)
@@ -139,6 +146,32 @@ func relayComments(ctx context.Context, a *app, waker agents.Waker, query handof
 			return errors.Join(err, settleErr)
 		}
 	}
+}
+
+// relayToQueue puts each round of comments in the agent's queue and goes on listening: the agent holds them until
+// the session is idle, and no other listener starts before the turn they make.
+func relayToQueue(ctx context.Context, a *app, queue agents.Queue, query handoff.Query, wait time.Duration) error {
+	for {
+		result, err := waitForComments(ctx, a.client, query, wait)
+		if err != nil || result.Status != handoff.StatusComments {
+			return err
+		}
+		err = queue.Add(ctx, query.Session, result.Text)
+		err = errors.Join(err, settle(ctx, a.client, result, err == nil))
+		if err != nil {
+			return err
+		}
+	}
+}
+
+// queue returns the queue of the session a hook speaks for, or nil for one fusen follows; see agents.Queue.
+func (a *app) queue(query handoff.Query) (agents.Queue, error) {
+	driver, _ := agents.Named(query.Agent)
+	in, err := a.installContext(false)
+	if err != nil {
+		return nil, err
+	}
+	return driver.Queue(in, query.Owner), nil
 }
 
 // detachHook runs `fusen hook <event>` for the session in the background, outliving this hook.

@@ -1,13 +1,15 @@
-// Package codexapp talks JSON-RPC to Codex's app-server daemon over its unix socket.
+// Package codexapp talks JSON-RPC to Codex's app-server: the daemon over its unix socket, or one of its own over stdio.
 package codexapp
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"time"
 
@@ -19,11 +21,10 @@ func Socket(codexHome string) string {
 	return filepath.Join(codexHome, "app-server-control", "app-server-control.sock")
 }
 
-// Conn is one connection to the daemon. It is not safe for concurrent use.
+// Conn is one connection to an app-server. It is not safe for concurrent use.
 type Conn struct {
-	ws      *websocket.Conn
-	unwatch func() bool
-	lastID  int
+	wire   wire
+	lastID int
 }
 
 // Dial connects to the daemon at socket and introduces fusen.
@@ -43,11 +44,39 @@ func Dial(ctx context.Context, socket, version string) (*Conn, error) {
 		_ = raw.Close()
 		return nil, fmt.Errorf("reach the Codex app-server: %w", err)
 	}
-	c := &Conn{ws: ws, unwatch: context.AfterFunc(ctx, func() { _ = ws.Close() })}
-	hello := map[string]any{"clientInfo": map[string]string{"name": "fusen", "version": version}}
-	err = c.call("initialize", hello, nil)
+	daemon := &socketWire{ws: ws, unwatch: context.AfterFunc(ctx, func() { _ = ws.Close() })}
+	return introduce(&Conn{wire: daemon}, version, false)
+}
+
+// Start runs program, a codex, as an app-server of its own that talks over stdio, and introduces fusen. It asks for
+// the experimental methods too, which the queue is one of. Close ends the server.
+func Start(ctx context.Context, program, version string) (*Conn, error) {
+	server := exec.CommandContext(ctx, program, "app-server")
+	requests, err := server.StdinPipe()
+	if err != nil {
+		return nil, fmt.Errorf("start a Codex app-server: %w", err)
+	}
+	replies, err := server.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("start a Codex app-server: %w", err)
+	}
+	child := &childWire{server: server, requests: requests, output: replies, replies: json.NewDecoder(replies)}
+	server.Stderr = &child.complaints
+	err = server.Start()
+	if err != nil {
+		return nil, fmt.Errorf("start a Codex app-server: %w", err)
+	}
+	return introduce(&Conn{wire: child}, version, true)
+}
+
+func introduce(c *Conn, version string, experimental bool) (*Conn, error) {
+	hello := map[string]any{
+		"clientInfo":   map[string]string{"name": "fusen", "version": version},
+		"capabilities": map[string]bool{"experimentalApi": experimental},
+	}
+	err := c.call("initialize", hello, nil)
 	if err == nil {
-		err = websocket.JSON.Send(ws, message{Method: "initialized"})
+		err = c.wire.send(message{Method: "initialized"})
 	}
 	if err != nil {
 		return nil, errors.Join(err, c.Close())
@@ -57,12 +86,19 @@ func Dial(ctx context.Context, socket, version string) (*Conn, error) {
 
 // Close hangs up.
 func (c *Conn) Close() error {
-	c.unwatch()
-	err := c.ws.Close()
+	err := c.wire.close()
 	if err != nil {
 		return fmt.Errorf("hang up on the Codex app-server: %w", err)
 	}
 	return nil
+}
+
+// threadKey names the thread in a request.
+const threadKey = "threadId"
+
+// userText is text as the input of a user message.
+func userText(text string) []map[string]string {
+	return []map[string]string{{"type": "text", "text": text}}
 }
 
 // Thread states, as the daemon reports them.
@@ -81,7 +117,7 @@ func (c *Conn) State(thread string) (string, error) {
 			} `json:"status"`
 		} `json:"thread"`
 	}
-	err := c.call("thread/read", map[string]string{"threadId": thread}, &read)
+	err := c.call("thread/read", map[string]string{threadKey: thread}, &read)
 	if err != nil {
 		return "", err
 	}
@@ -108,7 +144,7 @@ func (c *Conn) Watch(thread string, seen func(state string) (more bool)) error {
 // afterUnload returns the thread's state once it loads again, or NotLoaded if it doesn't within
 // reloadGrace.
 func (c *Conn) afterUnload(thread string) (string, error) {
-	err := c.ws.SetReadDeadline(time.Now().Add(reloadGrace))
+	err := c.wire.setReadDeadline(time.Now().Add(reloadGrace))
 	for err == nil {
 		var state string
 		state, err = c.nextState(thread)
@@ -116,7 +152,7 @@ func (c *Conn) afterUnload(thread string) (string, error) {
 		case errors.Is(err, os.ErrDeadlineExceeded):
 			return NotLoaded, nil
 		case err == nil && state != NotLoaded:
-			err = c.ws.SetReadDeadline(time.Time{})
+			err = c.wire.setReadDeadline(time.Time{})
 			if err == nil {
 				return state, nil
 			}
@@ -129,7 +165,7 @@ func (c *Conn) afterUnload(thread string) (string, error) {
 func (c *Conn) nextState(thread string) (string, error) {
 	for {
 		var pushed notification
-		err := websocket.JSON.Receive(c.ws, &pushed)
+		err := c.wire.receive(&pushed)
 		if err != nil {
 			return "", fmt.Errorf("codex thread %s: %w", thread, err)
 		}
@@ -183,10 +219,16 @@ func (c *Conn) Hooks() ([]Hook, error) {
 	return hooks, nil
 }
 
+// QueueAdd puts text in Codex's queue for the thread. Whichever server holds the thread starts a turn with it once
+// the thread is idle.
+func (c *Conn) QueueAdd(thread, text string) error {
+	added := map[string]any{threadKey: thread, "input": userText(text), "clientUserMessageId": rand.Text()}
+	return c.call("thread/queue/add", added, nil)
+}
+
 // StartTurn sends text as a new user message; in an Active thread it cuts the running turn short.
 func (c *Conn) StartTurn(thread, text string) error {
-	input := []map[string]string{{"type": "text", "text": text}}
-	return c.call("turn/start", map[string]any{"threadId": thread, "input": input}, nil)
+	return c.call("turn/start", map[string]any{threadKey: thread, "input": userText(text)}, nil)
 }
 
 type message struct {
@@ -214,13 +256,13 @@ func (e *Error) Error() string { return fmt.Sprintf("%s (code %d)", e.Message, e
 func (c *Conn) call(method string, params, result any) error {
 	c.lastID++
 	id := c.lastID
-	err := websocket.JSON.Send(c.ws, message{ID: id, Method: method, Params: params})
+	err := c.wire.send(message{ID: id, Method: method, Params: params})
 	if err != nil {
 		return fmt.Errorf("codex %s: %w", method, err)
 	}
 	for {
 		var answer message
-		err = websocket.JSON.Receive(c.ws, &answer)
+		err = c.wire.receive(&answer)
 		if err != nil {
 			return fmt.Errorf("codex %s: %w", method, err)
 		}
