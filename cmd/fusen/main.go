@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -46,6 +47,7 @@ func main() {
 		Executable:       executable,
 		Version:          currentVersion(),
 		Detach:           detach(executable),
+		RunSelf:          runSelf(executable),
 		Site:             site,
 		Clients:          map[string]string{login.Cloudflare.Name: cloudflareClient, login.GitHub.Name: githubClient},
 		ReleaseKey:       releaseKey,
@@ -64,6 +66,16 @@ func detach(executable string) func(dir, logFile string, args ...string) error {
 		err = cmd.Process.Release()
 		if err != nil {
 			return fmt.Errorf("start fusen %v: %w", args, err)
+		}
+		return nil
+	}
+}
+
+func runSelf(executable string) func(ctx context.Context, args ...string) error {
+	return func(ctx context.Context, args ...string) error {
+		output, err := exec.CommandContext(ctx, executable, args...).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("run fusen %v: %w: %s", args, err, bytes.TrimSpace(output))
 		}
 		return nil
 	}

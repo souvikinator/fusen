@@ -46,12 +46,12 @@ The plugin, extension and skill are compiled into the binary, so installing need
 One listener per turn, one signal. It is the same on all six agents.
 
 ```
-turn starts ──────────────► fusen hook listen      marks the turn started, then waits
+turn starts ──────────────► fusen hook listen      starts fusen if it is off, marks the turn started, then waits
 turn ends / Esc / error ──► fusen hook turn-ended  the server marks the turn over, then either
                                                     - hands waiting comments to the listener, or
                                                     - lets the listener go ("idle") if the session owns no page
 comment while listening ──► the listener wakes the agent ──► a new turn ──► a new listener (replaces any older one)
-agent process gone ───────► the page says "isn't connected"
+agent goes on with another session, or its process is gone ──► the page says "isn't connected"
 ```
 
 A **listener** is a process that waits for comments and hands them to the agent. It starts when a
@@ -60,13 +60,15 @@ listener for a session replaces the older one.
 
 The commands under `fusen hook`:
 
-| Command             | Who runs it                                                | Job                                                                                  |
-| ------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `listen`            | every agent, when a turn starts                            | Marks the turn started, then waits for comments and hands them over the agent's way. |
-| `resumed`           | Claude Code, when a session is opened again                | Listens like `listen`, but marks no turn, as none runs.                              |
-| `turn-ended`        | every agent, when a turn ends (cleanly, by Esc, or failed) | Tells the server the turn ended.                                                     |
-| `pending-comments`  | Claude Code and Codex, when a typed prompt starts a turn   | Attaches comments that already wait to that prompt. Nothing else.                    |
-| `background-listen` | fusen itself, for Codex; never written into a config       | Codex's listener process. Hidden from `--help`.                                      |
+| Command             | Who runs it                                                | Job                                                                                                             |
+| ------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `listen`            | every agent, when a turn starts                            | Starts fusen if it is off, marks the turn started, then waits for comments and hands them over the agent's way. |
+| `resumed`           | Claude Code, when a session is opened again                | Listens like `listen`, but marks no turn, as none runs.                                                         |
+| `turn-ended`        | every agent, when a turn ends (cleanly, by Esc, or failed) | Tells the server the turn ended.                                                                                |
+| `session-ended`     | Claude Code, on `/clear` and `/resume`                     | Tells the server the agent left the session, so its listener is let go.                                         |
+| `pending-comments`  | Claude Code and Codex, when a typed prompt starts a turn   | Attaches comments that already wait to that prompt. Nothing else.                                               |
+| `background-listen` | fusen itself, for Codex; never written into a config       | Codex's listener process. Hidden from `--help`.                                                                 |
+| `start-fusen`       | fusen itself, for a listener; never written into a config  | Starts fusen if it is off, then ends. Hidden from `--help`.                                                     |
 
 The driver's `Delivery` says how `listen` hands comments over:
 
@@ -84,7 +86,7 @@ plugin's listener ends with the agent process.
 ### The server's rules
 
 `GET /api/wait` is the listener's long poll. It answers `comments`, `idle` (nothing is under
-review), `superseded` (a newer listener took over), `taken` (another live agent process listens for
+review), `superseded` (a newer listener took over, or the agent left the session), `taken` (another live agent process listens for
 the session) or `timeout`. The server follows three rules:
 
 1. Attaching a listener never ends a turn.
@@ -100,15 +102,22 @@ uses it to attach waiting comments to the prompt that starts a turn.
 
 The listener's wait reconnects in rounds, so `listen` itself marks the turn started, once, before
 its first wait: the server can't do it when a listener attaches. The command keeps retrying if
-fusen goes away mid-wait (a restart, an upgrade), but only if fusen was up when it started. That way
-every open session reconnects on its own after a restart, and a closed one doesn't.
+fusen goes away mid-wait (a restart, an upgrade). That way every open session reconnects on its own
+after a restart, and a closed one doesn't.
+
+Only `listen` starts fusen, and only one that is off: another version that runs is left alone, or two
+versions in use would keep restarting each other. It has to be on before the agent opens its first
+page, as nothing listens again before the next turn. The listener does not start it as its own child
+but through `start-fusen`, which ends at once. A child that stopped would keep its pid until the
+listener ends, hours later, so `fusen stop` would wait for it in vain; and an agent that ends its hooks
+with all their children would take fusen down.
 
 Unlike other hooks, which never fail the agent, `listen` and `turn-ended` for a plugin agent exit
 non-zero with the reason on stderr when fusen refuses them, so the plugin can tell the user. Nothing
-to do, or fusen not running, is exit 0 with no output.
+to do, or a fusen that can't start, is exit 0.
 
 The page treats a session as **working** while a turn runs, **listening** while a listener is
-attached and no turn runs, and **not connected** otherwise, in which case Send is disabled.
+attached and no turn runs, and **not connected** otherwise. The page then keeps what you ask until an agent listens.
 
 ### Which session owns a page
 
@@ -135,12 +144,13 @@ the agent name.
 Every agent sends the same two signals; only who sends them differs. fusen keeps them per agent
 process (`--owner`), so two windows on one session don't mix up their turns.
 
-| Signal                     | Claude Code                                      | Codex                                             | OpenCode, Pi, oh-my-pi, Hermes       |
-| -------------------------- | ------------------------------------------------ | ------------------------------------------------- | ------------------------------------ |
-| A turn started             | `hook listen` (also for turns a hook woke)       | `background-listen`, from the daemon's state      | `hook listen`, spawned by the plugin |
-| It ended                   | `hook turn-ended` (Stop, StopFailure, Interrupt) | `hook turn-ended` (Stop), and `background-listen` | `hook turn-ended`, run by the plugin |
-| It was cut short or failed | `hook turn-ended` (Interrupt, StopFailure)       | `background-listen` (Codex runs no hook for it)   | `hook turn-ended`, run by the plugin |
-| The agent quit             | the listener dies with it                        | `background-listen` sees the session close        | the listener dies with it            |
+| Signal                     | Claude Code                                      | Codex                                             | OpenCode, Pi, oh-my-pi, Hermes                                                   |
+| -------------------------- | ------------------------------------------------ | ------------------------------------------------- | -------------------------------------------------------------------------------- |
+| A turn started             | `hook listen` (also for turns a hook woke)       | `background-listen`, from the daemon's state      | `hook listen`, spawned by the plugin                                             |
+| It ended                   | `hook turn-ended` (Stop, StopFailure, Interrupt) | `hook turn-ended` (Stop), and `background-listen` | `hook turn-ended`, run by the plugin                                             |
+| It was cut short or failed | `hook turn-ended` (Interrupt, StopFailure)       | `background-listen` (Codex runs no hook for it)   | `hook turn-ended`, run by the plugin                                             |
+| The agent quit             | the listener dies with it                        | `background-listen` sees the session close        | the listener dies with it                                                        |
+| It went on to another chat | `hook session-ended` (SessionEnd)                | nothing: the daemon keeps the session open        | the plugin ends the listener, unless the agent keeps the session open (OpenCode) |
 
 Claude Code's UserPromptSubmit runs `pending-comments`, which answers at once, and `listen`, which
 keeps waiting in the background; a background hook survives Esc. Its Interrupt hook can't run
@@ -155,7 +165,11 @@ strictly in the order they happened: `turn-ended` runs only after that turn's li
 finished. So an end never reaches fusen before its start, nor after the next start. A plugin never
 kills a listener because a newer turn started: the server replaces it, or it is finishing a
 hand-over, and killing it would deliver the comments twice. Listeners are killed only when the
-session is deleted or the agent shuts down.
+session is deleted, the agent goes on with another chat, or it shuts down.
+
+Claude Code doesn't wait for its background hook, so there an end can reach fusen before its start,
+above all when `listen` has fusen to start first. Both hooks name the turn (`prompt_id`), and the server
+takes a turn that has already ended for over when its start comes in.
 
 ### The desktop apps
 

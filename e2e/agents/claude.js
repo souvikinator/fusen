@@ -37,6 +37,7 @@ export const claude = {
   listensWhenReopened: true,
   quitCommand: '/exit',
   newChatCommand: '/clear',
+  newChatClosesTheOld: true,
   compactCommand: '/compact',
   hasCompacted: (screen) => screen.includes('Compacted'),
 

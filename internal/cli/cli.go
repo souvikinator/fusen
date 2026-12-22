@@ -31,9 +31,11 @@ type Env struct {
 	Executable       string
 	Version          string
 	Detach           func(dir, logFile string, args ...string) error
-	Site             string
-	Clients          map[string]string
-	ReleaseKey       string
+	// RunSelf runs fusen with args and waits for it to exit.
+	RunSelf    func(ctx context.Context, args ...string) error
+	Site       string
+	Clients    map[string]string
+	ReleaseKey string
 }
 
 type app struct {

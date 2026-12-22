@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/souvikinator/fusen/internal/agents"
 	"github.com/souvikinator/fusen/internal/store"
 )
 
@@ -31,7 +30,6 @@ type lost struct {
 type following struct {
 	handoff   string
 	session   string
-	agent     string
 	owner     int
 	received  bool
 	confirmed bool
@@ -46,7 +44,7 @@ func (l *lost) handed(q Query, handoffID string, asks []store.Comment) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for i := range asks {
-		l.asks[asks[i].ID] = &following{handoff: handoffID, session: q.Session, agent: q.Agent, owner: q.Owner}
+		l.asks[asks[i].ID] = &following{handoff: handoffID, session: q.Session, owner: q.Owner}
 	}
 }
 
@@ -77,16 +75,13 @@ func (l *lost) turnEnded(session string, owner int) error {
 	})
 }
 
-// ownerGone is the end of every ask handed to the process, unless the agent's turns outlive it.
+// ownerGone is the end of every ask handed to the process: it ran the turns, so none goes on without it.
 func (l *lost) ownerGone(session string, owner int) error {
 	return l.update(func() {
 		for id, each := range l.of(session, owner) {
-			driver, known := agents.Named(each.agent)
-			switch {
-			case known && driver.TurnsSurviveQuit():
-			case each.confirmed:
+			if each.confirmed {
 				each.over = true
-			default:
+			} else {
 				delete(l.asks, id)
 			}
 		}

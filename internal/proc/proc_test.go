@@ -77,9 +77,18 @@ func TestStartMakesAPrivateLog(t *testing.T) {
 func TestStartSaysWhatFailed(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	err := proc.Start(exec.CommandContext(t.Context(), "true"), filepath.Join(dir, "nope", "fusen.log"))
+	taken := filepath.Join(dir, "taken")
+	err := os.WriteFile(taken, nil, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = proc.Start(exec.CommandContext(t.Context(), "true"), dir)
 	if err == nil || !strings.Contains(err.Error(), "open log") {
 		t.Errorf("a log that can't be opened: %v", err)
+	}
+	err = proc.Start(exec.CommandContext(t.Context(), "true"), filepath.Join(taken, "fusen.log"))
+	if err == nil || !strings.Contains(err.Error(), "make the log's folder") {
+		t.Errorf("a folder that can't be made: %v", err)
 	}
 	missing := exec.CommandContext(t.Context(), filepath.Join(dir, "no-such-program"))
 	err = proc.Start(missing, filepath.Join(dir, "fusen.log"))
@@ -273,4 +282,16 @@ func sameFile(t *testing.T, first, second string) bool {
 		t.Fatal(err)
 	}
 	return os.SameFile(one, two)
+}
+
+func TestOnlyTheSystemsFirstProcessIsAnAdopter(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root may signal every process, so the first one could be its agent")
+	}
+	for pid, want := range map[int]bool{1: true, os.Getpid(): false, os.Getppid(): false, 0: false, -1: false} {
+		if proc.IsAdopter(pid) != want {
+			t.Errorf("IsAdopter(%d) = %v, want %v", pid, !want, want)
+		}
+	}
 }

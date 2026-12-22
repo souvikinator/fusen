@@ -20,8 +20,8 @@ func deliveryOf(name string) agents.Delivery {
 	return driver.Delivery
 }
 
-// hookListen runs when a turn starts: the agent's listener marks the turn started, then waits for
-// comments and hands them over. Nobody listens for a run nobody attends: its agent waits for the hook
+// hookListen runs when a turn starts: the agent's listener starts fusen if it is off, marks the turn started, then waits
+// for comments and hands them over. Nobody listens for a run nobody attends: its agent waits for the hook
 // to exit before it does. The listener marks the turn itself, once, and fusen does not on attach,
 // because the listener reconnects in rounds and a later round must not start a turn again.
 func hookListen(ctx context.Context, a *app, query handoff.Query, timeout time.Duration) error {
@@ -58,7 +58,11 @@ func (a *app) listenWait(flag time.Duration) time.Duration {
 
 // hookWake marks the turn started, then waits for comments and wakes the agent with them.
 func hookWake(ctx context.Context, a *app, query handoff.Query, wait time.Duration) error {
-	err := a.reportTurn(ctx, "turn-started", query)
+	err := a.startFusen(ctx)
+	if err != nil {
+		return err
+	}
+	err = a.report(ctx, "turn-started", query)
 	if err != nil {
 		return err
 	}
@@ -86,7 +90,11 @@ func wakeByExitCode(ctx context.Context, a *app, query handoff.Query, wait time.
 // hookPlugin marks the turn started, then says so with one line, so the plugin can end the turn
 // strictly after the mark, and then waits for comments.
 func hookPlugin(ctx context.Context, a *app, query handoff.Query, wait time.Duration) error {
-	err := a.reportTurn(ctx, "turn-started", query)
+	err := a.startFusen(ctx)
+	if err != nil {
+		return err // not failClosed: a fusen that can't start must not bother the user with every message
+	}
+	err = a.report(ctx, "turn-started", query)
 	if err != nil {
 		return failClosed(err)
 	}

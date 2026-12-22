@@ -34,15 +34,7 @@ test('a stopped ask says No answer, and Ask again gets one', async ({ world }) =
   await expect.poll(() => review.answers(ask)).toEqual(['finally']);
 });
 
-const killed = {
-  annotation: {
-    type: 'bug',
-    description:
-      'When Codex’s background service is killed, the ask it was working on never says No answer: fusen takes it for a turn that goes on.',
-  },
-};
-
-test('a killed agent leaves the page not connected', killed, async ({ world }) => {
+test('a killed agent leaves the page not connected', async ({ world }) => {
   const chat = await world.startChat();
   const review = await world.openPage(chat);
   const hold = world.hold();

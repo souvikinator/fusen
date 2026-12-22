@@ -44,7 +44,7 @@ type hookGroup struct {
 var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
 
 // hookNames are every hook fusen has installed, so installing again replaces what older versions wrote.
-var hookNames = []string{"listen", "resumed", "turn-ended", "pending-comments", "stop", "prompt", "ended", "interrupt"}
+var hookNames = []string{"listen", "resumed", "turn-ended", "session-ended", "pending-comments", "stop", "prompt", "ended", "interrupt"}
 
 func hookCommand(executable, event, agent string) string {
 	return shellQuote(executable) + " hook " + event + " --agent " + agent

@@ -278,6 +278,7 @@ async function host(agent, file) {
       ended.goStale();
     },
     remove: () => handlers.session_shutdown(),
+    startNewChat: () => handlers.session_switch({}, context('next')),
   };
 }
 
@@ -624,3 +625,22 @@ for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
     assert.ok(await waitUntil(() => !isAlive(first) && !isAlive(second)), 'shutdown ends both');
   });
 }
+
+test('the oh-my-pi extension stops listening for a chat once a new one takes its window', async () => {
+  const { file, pids } = stubbed('omp');
+  const fake = await host('omp', file);
+  fake.startTurn('s1');
+  assert.ok(await waitUntil(() => pids('listen').length === 1));
+  const [listener] = pids('listen');
+  process.kill(listener, 'SIGUSR1');
+  fake.endTurn('s1');
+  assert.ok(await waitUntil(() => pids('turn-ended').length === 1));
+  assert.ok(isAlive(listener));
+
+  fake.startNewChat();
+
+  assert.ok(await waitUntil(() => !isAlive(listener)), 'the old chat has nobody to answer it');
+  fake.startTurn('next');
+  assert.ok(await waitUntil(() => pids('listen').length === 2), 'the new chat gets a listener of its own');
+  fake.remove('next');
+});

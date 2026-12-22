@@ -46,7 +46,8 @@ export async function createSandbox() {
     return made;
   };
   const project = folder('project');
-  const fusenHome = folder('fusen');
+  // Not made here: on a machine where fusen never ran there is none.
+  const fusenHome = path.join(root, 'fusen');
   const bin = folder('bin');
   // A copy, not a link, so every process of this sandbox's fusen can be told from all others by its path.
   const program = path.join(bin, 'fusen');
@@ -88,6 +89,10 @@ export async function createSandbox() {
     await expect(() => fetch(`http://127.0.0.1:${port}/`)).toPass();
   };
   const hooksRunning = () => spawnSync('pgrep', ['-f', `${program} hook`], { encoding: 'utf8' }).stdout.trim();
+  const serversRunning = () =>
+    spawnSync('pgrep', ['-f', `${program} serve`], { encoding: 'utf8' })
+      .stdout.split('\n')
+      .filter(Boolean);
   // Whether a hook holds a connection to this fusen, as a listener does while it waits.
   const isListening = () => {
     const hooks = hooksRunning().replaceAll('\n', ',');
@@ -114,5 +119,19 @@ export async function createSandbox() {
       fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
     }
   };
-  return { root, project, env, folder, fusen, start, api, serve, hooksRunning, isListening, onRemove, remove };
+  return {
+    root,
+    project,
+    env,
+    folder,
+    fusen,
+    start,
+    api,
+    serve,
+    hooksRunning,
+    serversRunning,
+    isListening,
+    onRemove,
+    remove,
+  };
 }

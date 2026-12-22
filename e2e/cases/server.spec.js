@@ -15,19 +15,59 @@ test('after the server restarts, an ask is answered', async ({ world }) => {
 test.describe('on a machine where fusen is not running yet', () => {
   test.use({ serverRunning: false });
 
-  test(
-    'the first page an agent opens is listening',
-    {
-      annotation: {
-        type: 'bug',
-        description:
-          'When fusen is not running yet, the page says Agent isn’t connected until you type again. The released build connects.',
-      },
-    },
-    async ({ world }) => {
-      await world.openPage(await world.startChat());
-    },
-  );
+  test('the first page an agent opens is listening', async ({ world }) => {
+    const review = await world.openPage(await world.startChat());
+    const ask = 'First one? [[say first one]]';
+
+    await review.leave(ask);
+
+    await expect.poll(() => review.answers(ask)).toEqual(['first one']);
+  });
+
+  test('two agents that need fusen at the same moment share one', async ({ world }) => {
+    const [left, right] = [await world.startChat(), await world.startChat()];
+    world.writePage('left');
+    world.writePage('right');
+
+    await Promise.all([
+      left.type('[[run fusen open left.html > left.opened]] [[say left-open]]'),
+      right.type('[[run fusen open right.html > right.opened]] [[say right-open]]'),
+    ]);
+
+    for (const name of ['left', 'right']) {
+      const review = world.reviewOf(await world.written(`${name}.opened`));
+      const ask = `Yours? [[say ${name} here]]`;
+      await review.open();
+      await expect(review.status).toHaveAccessibleName(/^Agent is listening/);
+      await review.leave(ask);
+      await expect.poll(() => review.answers(ask)).toEqual([`${name} here`]);
+    }
+    expect(world.sandbox.serversRunning()).toHaveLength(1);
+  });
+
+  test('a fusen that an agent started stops when told to, comes back with your next message, and outlives the agent', async ({
+    world,
+  }) => {
+    const chat = await world.startChat();
+    const review = await world.openPage(chat);
+    const ask = 'Up again? [[say up again]]';
+
+    await world.sandbox.fusen(['stop']);
+    expect(world.sandbox.serversRunning()).toEqual([]);
+    await expect(review.status).toHaveAccessibleName('fusen isn’t running');
+
+    const hold = world.hold();
+    await chat.type(`[[run ${hold.command}]] [[say hello again]]`);
+    await expect(review.status).toHaveAccessibleName(/^Agent is working/);
+    hold.release();
+    await expect(review.status).toHaveAccessibleName(/^Agent is listening/);
+    await review.leave(ask);
+    await expect.poll(() => review.answers(ask)).toEqual(['up again']);
+
+    await chat.quit();
+    await expect(review.status).toHaveAccessibleName(world.statusOnceQuit);
+    expect(world.sandbox.serversRunning()).toHaveLength(1);
+  });
 });
 
 test('after the server restarts during a turn, the turn ends and an ask is answered', async ({ world }) => {

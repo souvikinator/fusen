@@ -52,11 +52,15 @@ func hookBackgroundListen(ctx context.Context, a *app, query handoff.Query, time
 	if err != nil {
 		return err
 	}
+	if queue == nil && !reaches(ctx, waker, query.Session) {
+		return nil // fusen can neither follow nor wake it, so nobody listens, and the page says so
+	}
+	err = a.startFusen(ctx)
+	if err != nil {
+		return err
+	}
 	if queue != nil {
 		return relayToQueue(ctx, a, queue, query, a.listenWait(timeout))
-	}
-	if !reaches(ctx, waker, query.Session) {
-		return nil // fusen can neither follow nor wake it, so nobody listens, and the page says so
 	}
 	listening, end := context.WithCancelCause(ctx)
 	defer end(nil)
@@ -98,7 +102,7 @@ func followSession(ctx context.Context, a *app, waker agents.Waker, query handof
 	err := waker.Watch(ctx, query.Session, func(state agents.SessionState) bool {
 		running := state == agents.SessionRunning
 		if running != wasRunning {
-			reportErr = a.reportTurn(ctx, turnEvent(running), query)
+			reportErr = a.report(ctx, turnEvent(running), query)
 		}
 		wasRunning = running
 		if isFirst {

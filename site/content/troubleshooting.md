@@ -15,8 +15,8 @@ fusen doctor
 ## The agent isn't connected
 
 **What you see:** the dot at the end of the toolbar is an empty grey ring, or a thread stays on
-`Waits for the agent`. A red ring means fusen itself isn't running: ask your agent to open a page
-again, and see [Logs](#logs).
+`Waits for the agent`. A red ring means fusen itself isn't running: send your agent any
+message, which starts it, and see [Logs](#logs) if that doesn't help.
 
 **Why:** no agent is listening for your comments.
 
@@ -71,4 +71,4 @@ If you use your own OAuth client, see the table in [Check it](../oauth-client/#c
 
 fusen writes its log to `~/.fusen/server.log`.
 
-To restart fusen, run `fusen stop`. It starts again the next time an agent runs `fusen open`.
+To restart fusen, run `fusen stop`. It starts again with the next message you send to an agent.

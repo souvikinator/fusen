@@ -15,27 +15,17 @@ test('two chats in one folder each answer their own page', async ({ world }) => 
   expect([world.read('first.who'), world.read('second.who')]).toEqual([first.session, second.session]);
 });
 
-test(
-  'after starting a new chat in the window, the old page is still answered',
-  {
-    annotation: {
-      type: 'bug',
-      description:
-        'After /clear or /new in the same window the ask reaches the agent, but fusen refuses its reply, so no answer arrives. The released build answers.',
-    },
-  },
-  async ({ world }) => {
-    test.skip(world.agent.newChatClosesTheOld, 'a new chat closes the old one, so its page isn’t connected');
-    const chat = await world.startChat();
-    const review = await world.openPage(chat);
-    const ask = 'Old page? [[say still yes]]';
-    await chat.startNew();
+test('after starting a new chat in the window, the old page is still answered', async ({ world }) => {
+  test.skip(world.agent.newChatClosesTheOld, 'a new chat closes the old one, so its page isn’t connected');
+  const chat = await world.startChat();
+  const review = await world.openPage(chat);
+  const ask = 'Old page? [[say still yes]]';
+  await chat.startNew();
 
-    await review.leave(ask);
+  await review.leave(ask);
 
-    await expect.poll(() => review.answers(ask)).toEqual(['still yes']);
-  },
-);
+  await expect.poll(() => review.answers(ask)).toEqual(['still yes']);
+});
 
 test('when a new chat closes the old one, the old page says it is not connected', async ({ world }) => {
   test.skip(!world.agent.newChatClosesTheOld, 'the old chat stays connected');
@@ -45,6 +35,21 @@ test('when a new chat closes the old one, the old page says it is not connected'
   await chat.startNew();
 
   await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
+});
+
+test('a new chat in the window takes the page over by opening it again', async ({ world }) => {
+  const chat = await world.startChat();
+  const before = await world.openPage(chat);
+  await chat.startNew();
+
+  const review = await world.openPage(chat);
+
+  const ask = `New here? [[run printenv ${world.agent.sessionVariable} > answered.by]] [[say new here]]`;
+  await review.leave(ask);
+  await expect.poll(() => review.answers(ask)).toEqual(['new here']);
+  expect(review.pageId).toBe(before.pageId);
+  expect(review.session).not.toBe(before.session);
+  expect(world.read('answered.by')).toBe(review.session);
 });
 
 test('a headless run that opens a page answers and exits', async ({ world }) => {

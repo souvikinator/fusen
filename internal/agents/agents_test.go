@@ -350,8 +350,11 @@ func TestClaudeGetsHooksForEveryWayATurnEnds(t *testing.T) {
 	pending := commandHook{Type: "command", Command: "/opt/bin/fusen hook pending-comments --agent claude"}
 	resumed := listen
 	resumed.Command = "/opt/bin/fusen hook resumed --agent claude"
+	left := ended
+	left.Command = "/opt/bin/fusen hook session-ended --agent claude"
 	want := map[string][]commandHook{
 		"SessionStart":     {resumed},
+		"SessionEnd":       {left},
 		"Stop":             {ended},
 		"StopFailure":      {ended},
 		"Interrupt":        {ended},
@@ -370,6 +373,10 @@ func TestClaudeGetsHooksForEveryWayATurnEnds(t *testing.T) {
 	start := settings.Hooks["SessionStart"]
 	if len(start) != 1 || start[0].Matcher != "resume" {
 		t.Errorf("only a session opened again may start a listener: %+v", start)
+	}
+	end := settings.Hooks["SessionEnd"]
+	if len(end) != 1 || end[0].Matcher != "clear|resume" {
+		t.Errorf("only a session that Claude goes on without may be ended: %+v", end)
 	}
 }
 
@@ -490,16 +497,6 @@ func TestOnlyClaudeCanTellAHeadlessRunFromItsEnvironment(t *testing.T) {
 		}
 		if driver.Unattended(env("1")) || driver.Unattended(env("")) {
 			t.Errorf("%s: an attended run counts as unattended", driver.Name)
-		}
-	}
-}
-
-func TestOnlyAWakerDriversTurnsSurviveTheAgentProcess(t *testing.T) {
-	t.Parallel()
-	for _, driver := range Drivers {
-		want := driver.Name == "codex"
-		if driver.TurnsSurviveQuit() != want {
-			t.Errorf("%s: TurnsSurviveQuit = %v, want %v", driver.Name, !want, want)
 		}
 	}
 }

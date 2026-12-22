@@ -1,4 +1,7 @@
 // What the page says, and who gets a comment, when agent processes die, double up or are interrupted.
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import path from 'node:path';
 import { agentProcess } from '../lib/agent-processes.js';
 import { isRunning } from '../lib/sandbox.js';
 import { expect, test } from '../lib/web-fixtures.js';
@@ -42,6 +45,24 @@ test('a killed agent stops listening, and its comment waits for the next one', a
   expect(await statusOf(review, 'Did anyone hear that?')).toBe('sent');
   const next = agentProcess(sandbox, SESSION).run('pending-comments');
   await expect.poll(() => next.stdout).toContain('Did anyone hear that?');
+});
+
+test('a hook that starts after its agent died leaves at once', async ({ site, sandbox }) => {
+  const review = await report(site);
+  const program = path.join(sandbox.root, 'bin', 'fusen');
+  // The shell stands for the agent: it is gone before the hook starts, so the system has adopted the hook.
+  const orphan = `(while kill -0 $$; do sleep 0.05; done 2>/dev/null; exec "$0" hook listen --agent claude --session ${SESSION}) &`;
+
+  const agent = spawn('sh', ['-c', orphan, program], {
+    env: sandbox.env,
+    cwd: sandbox.project,
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  // The output closes once nobody holds it any more, and that includes the hook.
+  await once(agent, 'close');
+
+  await expect(review.status).toHaveAccessibleName(GONE);
+  expect(sandbox.hooksRunning()).toBe('');
 });
 
 test('a second process of the same chat neither takes the listener’s place nor its comments', async ({

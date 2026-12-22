@@ -18,10 +18,11 @@ type Status string
 
 // Statuses a request for comments can end with.
 const (
-	StatusComments   Status = "comments"
-	StatusNone       Status = "none"
-	StatusIdle       Status = "idle"
-	StatusTimeout    Status = "timeout"
+	StatusComments Status = "comments"
+	StatusNone     Status = "none"
+	StatusIdle     Status = "idle"
+	StatusTimeout  Status = "timeout"
+	// StatusSuperseded means a newer listener took over, or the agent process left the session.
 	StatusSuperseded Status = "superseded"
 	// StatusTaken means another live agent process already listens for the session.
 	StatusTaken Status = "taken"
@@ -40,6 +41,8 @@ type Query struct {
 	Agent   string
 	// Owner is the agent process asking; 0 when unknown.
 	Owner int
+	// Turn is the agent's own name for the turn that starts or ends, if it gives its turns one.
+	Turn string
 	// Queued says the agent puts what it is handed in a queue of its own, and fusen hears of none of the session's
 	// turns: a hand-over starts no turn to show, and its asks are not followed to the end of one.
 	Queued bool
@@ -58,6 +61,14 @@ type Handoff struct {
 
 	mu        sync.Mutex
 	listeners map[string]listener
+	// ended is the last named turn each agent process ended.
+	ended map[agentProcess]string
+}
+
+// agentProcess is an agent process in one of its sessions.
+type agentProcess struct {
+	session string
+	owner   int
 }
 
 // listener is the open wait for a session and the agent process it belongs to.
@@ -68,7 +79,7 @@ type listener struct {
 
 // New returns a Handoff over st that reports listeners to tracker.
 func New(st *store.Store, tracker *presence.Tracker, pageURL func(pageID string) string) *Handoff {
-	return &Handoff{store: st, presence: tracker, pageURL: pageURL, exists: proc.Exists, lost: newLost(st), listeners: map[string]listener{}}
+	return &Handoff{store: st, presence: tracker, pageURL: pageURL, exists: proc.Exists, lost: newLost(st), listeners: map[string]listener{}, ended: map[agentProcess]string{}}
 }
 
 // Pull returns what is waiting right now, without waiting, even in the middle of a turn: its caller
@@ -245,17 +256,62 @@ func (h *Handoff) Release(handoffID string) (int, error) {
 	return count, nil
 }
 
-// TurnStarted records that the agent process q.Owner started a turn.
-func (h *Handoff) TurnStarted(q Query) {
-	h.presence.TurnStarted(q.Session, q.Agent, q.Owner)
+// TurnStarted records that the agent process q.Owner started a turn. The start of a named turn can come after its end:
+// Claude does not wait for the hook that reports it, which may have fusen to start first. Such a turn is over.
+func (h *Handoff) TurnStarted(q Query) error {
 	h.lost.turnStarted(q.Session, q.Owner)
+	if h.startTurn(q) {
+		return nil
+	}
+	return h.lost.turnEnded(q.Session, q.Owner)
+}
+
+// startTurn shows the turn as running, or reports false when it has already ended.
+func (h *Handoff) startTurn(q Query) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if q.Turn != "" && h.ended[agentProcess{q.Session, q.Owner}] == q.Turn {
+		return false
+	}
+	h.presence.TurnStarted(q.Session, q.Agent, q.Owner)
+	return true
+}
+
+func (h *Handoff) endTurn(q Query) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if q.Turn != "" {
+		h.ended[agentProcess{q.Session, q.Owner}] = q.Turn
+	}
+	h.presence.TurnEnded(q.Session, q.Owner)
 }
 
 // TurnEnded records that the agent process q.Owner's turn ended, and marks the asks that turn got
 // and left without an answer.
 func (h *Handoff) TurnEnded(q Query) error {
-	h.presence.TurnEnded(q.Session, q.Owner)
+	h.endTurn(q)
 	return h.lost.turnEnded(q.Session, q.Owner)
+}
+
+// SessionEnded records that the agent process q.Owner went on with another session. Its listener is let go, as fusen
+// refuses what the agent would now answer to this session's pages, and what it got and left unanswered is marked.
+func (h *Handoff) SessionEnded(q Query) error {
+	h.letGo(q)
+	h.endTurn(q)
+	return h.lost.ownerGone(q.Session, q.Owner)
+}
+
+// letGo ends the session's open wait, unless it belongs to another live agent process.
+func (h *Handoff) letGo(q Query) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	held, ok := h.listeners[q.Session]
+	if !ok || h.heldByAnotherLocked(q) {
+		return
+	}
+	close(held.done)
+	delete(h.listeners, q.Session)
+	h.presence.Detach(q.Session, presence.ReasonGone, held.owner)
 }
 
 // OwnerGone marks the asks an agent process got and left without an answer when it went away.

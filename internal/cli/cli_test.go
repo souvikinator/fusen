@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,6 +26,8 @@ import (
 	"github.com/souvikinator/fusen/internal/server"
 	"github.com/souvikinator/fusen/internal/store"
 )
+
+var errUnexpected = errors.New("unexpected")
 
 type world struct {
 	t          *testing.T
@@ -37,6 +41,8 @@ type world struct {
 	onTerminal bool
 	detached   chan ran
 	parent     int
+	// starter stands for the fusen a hook runs to start fusen; nil when no hook may.
+	starter func() error
 }
 
 func newWorld(t *testing.T) *world {
@@ -142,6 +148,13 @@ func (w *world) runWith(stdin io.Reader, out io.Writer, args ...string) ran {
 		Detach: func(_, _ string, args ...string) error {
 			go func() { w.detached <- w.run("", args...) }()
 			return nil
+		},
+		RunSelf: func(_ context.Context, args ...string) error {
+			if w.starter == nil || !slices.Equal(args, []string{"hook", startFusenEvent}) {
+				w.t.Errorf("a hook ran fusen %v", args)
+				return errUnexpected
+			}
+			return w.starter()
 		},
 	}
 	code := Run(context.Background(), args, env)
@@ -412,7 +425,7 @@ func TestHooksStayOutOfTheWayWhenFusenIsDown(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.shutdown()
-	for _, event := range []string{"listen --agent claude", "listen --agent codex", "listen --agent opencode", "turn-ended --agent claude", "turn-ended", "pending-comments"} {
+	for _, event := range []string{"turn-ended --agent claude", "turn-ended", "pending-comments"} {
 		got := w.hook(strings.Fields(event)[0], "s1", strings.Fields(event)[1:]...)
 		if got.code != 0 || got.out != "" || got.errOut != "" {
 			t.Errorf("%s with fusen down: %+v", event, got)

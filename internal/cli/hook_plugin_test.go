@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/souvikinator/fusen/internal/client"
 )
 
 // lineWriter passes each line the command prints to a channel, so a test sees them as they come.
@@ -167,13 +169,14 @@ func TestAPluginListenerLeavesWhenTheTurnEndsWithNothingUnderReview(t *testing.T
 	}
 }
 
-func TestAPluginListenerSaysNothingWhenFusenIsNotRunning(t *testing.T) {
+func TestAPluginIsNotBotheredWhenFusenCannotStart(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.shutdown()
+	w.starter = func() error { return client.ErrDidNotStart }
 	got := w.run("ok\n", "hook", "listen", "--agent", "opencode", "--session", "s1")
-	if got.code != 0 || got.out != "" || got.errOut != "" {
-		t.Errorf("fusen is not running: %+v", got)
+	if got.code != 0 || got.out != "" || !strings.Contains(got.errOut, client.ErrDidNotStart.Error()) {
+		t.Errorf("a plugin shows a failed hook to the user, so this one must succeed, and say why on stderr: %+v", got)
 	}
 	w.serve(mustListen(t, w.vars["FUSEN_PORT"]))
 }

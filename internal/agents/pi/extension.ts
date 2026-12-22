@@ -22,7 +22,7 @@ function turnOf(context: PiContext): Turn {
 
 interface PiExtensionApi {
   on(
-    event: 'agent_start' | 'agent_settled' | 'agent_end' | 'session_shutdown',
+    event: 'agent_start' | 'agent_settled' | 'agent_end' | 'session_switch' | 'session_shutdown',
     handler: (event: unknown, context: PiContext) => void,
   ): void;
   sendUserMessage(text: string, options?: { deliverAs?: 'steer' | 'followUp' }): Promise<void>;
@@ -202,12 +202,16 @@ export default function fusen(pi: PiExtensionApi): void {
   };
   pi.on('agent_settled', onTurnEnded);
   pi.on('agent_end', onTurnEnded);
-  pi.on('session_shutdown', () => {
+  // The chat on screen is over, or another one took its place: nothing may listen for it any more. oh-my-pi keeps
+  // the extension for the next chat and says session_switch, Pi loads it anew and says session_shutdown.
+  const onSessionLeft = (): void => {
     for (const controller of aborts.values()) {
       controller.abort();
     }
     aborts.clear();
     turns.endAll();
     told.clear();
-  });
+  };
+  pi.on('session_switch', onSessionLeft);
+  pi.on('session_shutdown', onSessionLeft);
 }

@@ -19,8 +19,13 @@ It works the same way in all of them. You comment on the page. The comment arriv
 message in the agent session that opened the page, even if the agent was idle. The agent edits the
 file, the page reloads, and the agent answers under your comment.
 
-fusen starts listening with the first message you send in a session. If you restart an agent, the
-page says it isn't connected until you send it a message. Comments you sent in between arrive then.
+fusen starts, if it isn't running yet, and listens from the first message you send in a session. If
+you restart an agent, the page says it isn't connected until you send it a message. Claude Code is
+the exception: it listens again as soon as you resume the session. Comments you sent in between
+arrive then.
+
+If you start a new chat in the same window (`/clear` or `/new`), the pages of the old one may say the
+agent isn't connected. To go on with a page in the new chat, ask the agent to open it again.
 
 Each agent's page has a video: the page in the browser on one side, the agent in its terminal on
 the other.

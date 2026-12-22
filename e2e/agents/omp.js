@@ -50,6 +50,7 @@ compaction:
   stopKey: 'Escape',
   quitCommand: '/exit',
   newChatCommand: '/new',
+  newChatClosesTheOld: true,
   compactCommand: '/compact',
   hasCompacted: (screen) => screen.includes('Soft compacted'),
 

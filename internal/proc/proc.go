@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -15,8 +16,12 @@ import (
 	"github.com/souvikinator/fusen/internal/safefile"
 )
 
-// Start runs cmd in its own session with its output appended to logFile.
+// Start runs cmd in its own session with its output appended to logFile, whose folder it makes on first use.
 func Start(cmd *exec.Cmd, logFile string) error {
+	err := os.MkdirAll(filepath.Dir(logFile), safefile.PrivateDir)
+	if err != nil {
+		return fmt.Errorf("make the log's folder: %w", err)
+	}
 	log, err := os.OpenFile(logFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, safefile.PrivateFile)
 	if err != nil {
 		return fmt.Errorf("open log: %w", err)
@@ -71,6 +76,14 @@ func gone(pid int, isParent bool) bool {
 		return true
 	}
 	return !Exists(pid)
+}
+
+// IsAdopter reports whether pid, the parent of a process, is not what started it: the system's first process adopts
+// whatever outlives its parent. In a container the agent itself can be the first process. An agent runs as the same
+// user as its hooks, so one that belongs to somebody else is no agent.
+func IsAdopter(pid int) bool {
+	const first = 1
+	return pid == first && errors.Is(unix.Kill(pid, 0), unix.EPERM)
 }
 
 // Exists reports whether a process with this pid exists.

@@ -53,6 +53,7 @@ func (s *Server) ownerHandler() http.Handler {
 	byKey("GET /api/wait", http.HandlerFunc(s.wait))
 	byKey("POST /api/turn-started", api(s.log, s.turnStarted))
 	byKey("POST /api/turn-ended", api(s.log, s.turnEnded))
+	byKey("POST /api/session-ended", api(s.log, s.sessionEnded))
 	byKey("POST /api/handoffs/{handoff}/confirm", api(s.log, s.confirmHandoff))
 	byKey("POST /api/handoffs/{handoff}/release", api(s.log, s.releaseHandoff))
 	byKey("POST /api/stop", api(s.log, s.stop))
@@ -409,7 +410,7 @@ func handoffQuery(r *http.Request) (handoff.Query, error) {
 	if err != nil || owner < 0 {
 		owner = 0
 	}
-	return handoff.Query{Session: session, Agent: query.Get("agent"), Owner: owner, Queued: query.Get("queued") == "true"}, nil
+	return handoff.Query{Session: session, Agent: query.Get("agent"), Owner: owner, Turn: query.Get("turn"), Queued: query.Get("queued") == "true"}, nil
 }
 
 func (s *Server) confirmHandoff(r *http.Request) (any, error) {
@@ -433,7 +434,10 @@ func (s *Server) turnStarted(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.handoff.TurnStarted(query)
+	err = s.handoff.TurnStarted(query)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{"ok": true}, nil
 }
 
@@ -443,6 +447,18 @@ func (s *Server) turnEnded(r *http.Request) (any, error) {
 		return nil, err
 	}
 	err = s.handoff.TurnEnded(query)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func (s *Server) sessionEnded(r *http.Request) (any, error) {
+	query, err := handoffQuery(r)
+	if err != nil {
+		return nil, err
+	}
+	err = s.handoff.SessionEnded(query)
 	if err != nil {
 		return nil, err
 	}

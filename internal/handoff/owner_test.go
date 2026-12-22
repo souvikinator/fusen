@@ -92,6 +92,45 @@ func TestAListenerWhoseOwnerIsDeadIsReplaced(t *testing.T) {
 	}
 }
 
+func TestAnAgentThatLeavesTheSessionStopsListening(t *testing.T) {
+	t.Parallel()
+	f, _ := newOwnedFixture(t, 100)
+	page := f.page(t)
+	waiting := f.waitAsync(ownedQuery(100), time.Minute)
+	eventually(t, func() bool { return f.presence.Of("s1").State == presence.Listening })
+
+	failOn(t, f.handoff.SessionEnded(ownedQuery(100)))
+
+	got := receive(t, waiting)
+	if got.err != nil || got.result.Status != StatusSuperseded {
+		t.Fatalf("the listener got %+v", got)
+	}
+	if f.presence.Of("s1").State != presence.Offline {
+		t.Errorf("state = %s, want offline", f.presence.Of("s1").State)
+	}
+	f.send(t, page.ID, store.NewComment{Body: "for whoever comes back"})
+	handed, err := f.handoff.Pull(ownedQuery(100))
+	if err != nil || handed.Status != StatusComments {
+		t.Errorf("the comment did not wait for the next turn: %+v %v", handed, err)
+	}
+}
+
+func TestASessionLeftInOneWindowStaysConnectedInAnother(t *testing.T) {
+	t.Parallel()
+	f, _ := newOwnedFixture(t, 100, 200)
+	page := f.page(t)
+	waiting := f.waitAsync(ownedQuery(100), time.Minute)
+	eventually(t, func() bool { return f.presence.Of("s1").State == presence.Listening })
+
+	failOn(t, f.handoff.SessionEnded(ownedQuery(200)))
+
+	f.send(t, page.ID, store.NewComment{Body: "still for the first"})
+	got := receive(t, waiting)
+	if got.err != nil || got.result.Status != StatusComments {
+		t.Fatalf("the first window got %+v", got)
+	}
+}
+
 func TestUnknownOwnersReplaceEachOther(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ first, second int }{{0, 0}, {0, 100}, {100, 0}} {

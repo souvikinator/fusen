@@ -55,11 +55,11 @@ func (in *InstallContext) wakingHook(event, agent string) commandHook {
 	return waking
 }
 
-// turnEndedHook tells fusen a turn ended: a signal, so it gets a short timeout.
-func (in *InstallContext) turnEndedHook(agent string) commandHook {
-	ended := in.plainHook("turn-ended", agent)
-	ended.Timeout = int(TurnEndTimeout.Seconds())
-	return ended
+// signalHook only tells fusen that something ended, so it gets a short timeout.
+func (in *InstallContext) signalHook(event, agent string) commandHook {
+	signal := in.plainHook(event, agent)
+	signal.Timeout = int(TurnEndTimeout.Seconds())
+	return signal
 }
 
 var claude = Driver{
@@ -75,11 +75,13 @@ var claude = Driver{
 		// A listener wakes the agent by exit code, from the background. Interrupt can't run
 		// background hooks, which is fine: it only signals that the turn ended. A session that is
 		// opened again (the desktop app shuts down idle ones) runs no turn, but its listener is gone.
-		ended := in.turnEndedHook("claude")
+		// /clear and /resume go on with another session in the same process, and the listener would stay behind.
+		ended := in.signalHook("turn-ended", "claude")
 		rows := []hookRow{
 			{event: promptEvent, hook: in.plainHook("pending-comments", "claude")},
 			{event: promptEvent, hook: in.wakingHook("listen", "claude")},
 			{event: "SessionStart", matcher: "resume", hook: in.wakingHook("resumed", "claude")},
+			{event: "SessionEnd", matcher: "clear|resume", hook: in.signalHook("session-ended", "claude")},
 			{event: "Stop", hook: ended},
 			{event: "StopFailure", hook: ended},
 			{event: "Interrupt", hook: ended},
@@ -119,7 +121,7 @@ var codex = Driver{
 		rows := []hookRow{
 			{event: promptEvent, hook: in.plainHook("pending-comments", "codex")},
 			{event: promptEvent, hook: in.plainHook("listen", "codex")},
-			{event: "Stop", hook: in.turnEndedHook("codex")},
+			{event: "Stop", hook: in.signalHook("turn-ended", "codex")},
 		}
 		err := in.Changes.Hooks(filepath.Join(dir, "hooks.json"), rows)
 		if err != nil {
