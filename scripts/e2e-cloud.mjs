@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { BODIES, ROWS, TRASH, tapToSelect } from './e2e-delete.mjs';
 import {
   checks,
   connect,
@@ -117,6 +116,9 @@ async function didAskPrivately(number, text) {
   await laptop.shell(`q('.pop .hb[aria-label=Close]').click(); return 1`);
   return isInLane;
 }
+const ROWS = `qa('.pop .msg')`;
+const TRASH = (row) => `${ROWS}[${row}].querySelector('.mdel')`;
+const BODIES = `${ROWS}.map((row) => row.querySelector('.body').textContent)`;
 const switchIn = (label) => laptop.shell(`q('button.switch[aria-label="${label}"]').click(); return 1`);
 const press = async (selector) => {
   await waitFor(() => laptop.shell(`return q(${JSON.stringify(selector)})?.disabled === false`), SLOW_MS);
@@ -269,6 +271,55 @@ const phoneLink = await waitFor(async () => {
 check('the phone switch gives a one-time link', /\?phone=/.test(phoneLink ?? ''));
 await laptop.pressKey('Escape');
 const phone = await browser({ width: 390, height: 844, mobile: true });
+const SHEET_ROWS = `qa('.sheet .msg')`;
+const isSame = (a, b) => Math.abs(a - b) < 0.6;
+async function stillEdges(exprs) {
+  const read = () =>
+    phone.shell(
+      `return [${exprs.join(', ')}].map((el) => { const box = el.getBoundingClientRect(); return [box.left, box.right, box.top, box.bottom]; })`,
+    );
+  let last = await read();
+  await waitFor(async () => {
+    const now = await read();
+    const isStill = JSON.stringify(now) === JSON.stringify(last);
+    last = now;
+    return isStill;
+  });
+  return last;
+}
+
+const edges = (expr) =>
+  phone.shell(`const box = (${expr}).getBoundingClientRect(); return [box.left, box.right, box.top, box.bottom]`);
+const tapRow = async (index) => {
+  await phone.shell(
+    `${SHEET_ROWS}[${index}].scrollIntoView({ block: 'center' }); await new Promise((later) => requestAnimationFrame(() => requestAnimationFrame(later))); return 1`,
+  );
+  const [left, , top, bottom] = await edges(`${SHEET_ROWS}[${index}].querySelector('.who')`);
+  await phone.click(left + 40, (top + bottom) / 2);
+};
+
+async function tapToSelect(index) {
+  await tapRow(index);
+  const shown = await waitFor(() => phone.shell(`return !!q('.sheet .msg.selected .rowact')`));
+  const [bodyAt, buttonAt, rowAt] = await stillEdges([
+    `${SHEET_ROWS}[${index}].querySelector('.body')`,
+    `${SHEET_ROWS}[${index}].querySelector('.rowact')`,
+    `${SHEET_ROWS}[${index}]`,
+  ]);
+  const look = await phone.shell(
+    `const button = ${SHEET_ROWS}[${index}].querySelector('.rowact'); const style = getComputedStyle(button); return { color: style.color, red: getComputedStyle(q('.ui')).getPropertyValue('--red-strong').trim(), height: button.getBoundingClientRect().height, background: getComputedStyle(${SHEET_ROWS}[${index}]).backgroundColor }`,
+  );
+  check(
+    'phone: tapping a message selects it and shows a red Delete under its text, in the message column',
+    shown &&
+      isSame(bodyAt[0], buttonAt[0]) &&
+      buttonAt[2] >= bodyAt[3] &&
+      buttonAt[3] <= rowAt[3] &&
+      look.height >= 32 &&
+      look.background !== 'rgba(0, 0, 0, 0)',
+    JSON.stringify({ bodyAt, buttonAt, rowAt, look }),
+  );
+}
 await phone.cdp('Page.navigate', { url: phoneLink });
 await waitFor(() => phone.evalIn(null, `return !!document.querySelector('button')`), SLOW_MS);
 await phone.evalIn(null, `document.querySelector('button').click(); return 1`);
@@ -309,7 +360,7 @@ check(
 );
 await openPin(phone, 3);
 await waitFor(() => phone.shell(`return qa('.sheet .msg').length === 1`), SLOW_MS);
-await tapToSelect({ check, tab: phone, index: 0 });
+await tapToSelect(0);
 await phone.shell(`q('.sheet .msg.selected .rowact').click(); return 1`);
 check(
   'the phone says deleting the first message deletes the thread',
@@ -348,7 +399,7 @@ check(
   'the phone sees the collaborator’s reply',
   await waitFor(() => phone.shell(`return qa('.sheet .msg').length === 3`), SLOW_MS),
 );
-await tapToSelect({ check, tab: phone, index: 2 });
+await tapToSelect(2);
 await phone.shell(`q('.sheet .msg.selected .rowact').click(); return 1`);
 check(
   'the phone asks before deleting one reply, and says what goes',

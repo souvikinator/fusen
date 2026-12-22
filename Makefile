@@ -47,11 +47,12 @@ release:
 install-dev:
 	./scripts/install-dev.sh
 
+# The page and everything around it, clicked through in Chrome, with no agent.
 e2e: FUSEN_SITE_URL = https://fusen.example/
 e2e: build
-	node scripts/e2e-browser.mjs dist/fusen
+	npx playwright test -c e2e/playwright.config.js --project web
 
-# Real agents against a fake model, clicked through in a browser. Needs the agents, tmux and Chrome.
+# The same, then real agents against a fake model. Needs the agents and tmux too.
 e2e-agents: FUSEN_SITE_URL = https://fusen.example/
 e2e-agents: build
 	npx playwright test -c e2e/playwright.config.js
@@ -59,7 +60,7 @@ e2e-agents: build
 e2e-worker:
 	FUSEN_WORKER_E2E=1 go test -count=1 -run TestWorkerOnWrangler ./internal/cloudflare
 
-# CLOUDFLARE_API_TOKEN=... E2E_CF_ACCOUNT=... make e2e-cloud
+# The one check against the real Cloudflare: CLOUDFLARE_API_TOKEN=... E2E_CF_ACCOUNT=... make e2e-cloud
 e2e-cloud: build
 	node scripts/e2e-cloud.mjs dist/fusen
 

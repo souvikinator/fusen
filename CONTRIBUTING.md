@@ -40,14 +40,14 @@ docs/updates.md). In GitHub Actions the first is a repository variable and the s
 
 ```bash
 make check    # Go and Python lint, race tests, and the JavaScript lint, format, types and tests
-make e2e      # the whole review loop in a headless browser, against dist/fusen
+make e2e      # the page's own tests in a headless browser, against dist/fusen
 make fmt      # format the Go and Python code
 ```
 
-CI runs `make check` and `make e2e`. `make e2e` uses ports 4797 to 4799; set `E2E_PORT` to move them. `make e2e-worker` runs the Worker in `wrangler dev`, and
+CI runs `make check` and `make e2e`. `make e2e` needs Chrome. `make e2e-worker` runs the Worker in `wrangler dev`, and
 `make e2e-cloud` deploys a throwaway Worker to a Cloudflare account you name (see the Makefile).
 
-`make e2e-agents` runs the page's own tests, then real agents in a terminal against a fake model, so it costs nothing to
+`make e2e-agents` runs the same tests, then real agents in a terminal against a fake model, so it costs nothing to
 run, and clicks through the page as you would. It needs `tmux`, Chrome and every agent fusen supports. To run one agent,
 use `npx playwright test -c e2e/playwright.config.js --project=claude-terminal`. [Its README](e2e/README.md) has the rest.
 
