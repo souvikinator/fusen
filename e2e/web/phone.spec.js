@@ -70,7 +70,12 @@ test('leave a comment and resolve a thread on a phone', async ({ site, page }) =
   const review = await report(site);
   const sheet = page.locator('.sheet');
 
+  // Starting to comment puts the Comments list away.
+  const list = page.getByRole('dialog', { name: 'Comments' });
+  await page.getByRole('button', { name: /^Comments/ }).tap();
+  await expect(list).toBeVisible();
   await review.tool('Comment (C)').tap();
+  await expect(list).toHaveCount(0);
   await expect(page.getByText('Tap the page to comment')).toBeVisible();
   await expect(review.frame.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
   await review.frame.locator('#title').tap({ position: { x: 30, y: 8 } });
@@ -87,6 +92,19 @@ test('leave a comment and resolve a thread on a phone', async ({ site, page }) =
   await sheet.getByRole('button', { name: 'Resolve' }).tap();
   await expect(sheet).toHaveCount(0);
   await expect(review.pins).toHaveCount(2);
+});
+
+test('with fusen stopped, a narrow bar shows the red ring alone, inside it', async ({ site, sandbox, page }) => {
+  const review = await report(site);
+
+  await sandbox.fusen(['stop']);
+
+  await expect(review.status).toHaveAccessibleName('fusen isn’t running');
+  await expect(review.status.getByText('fusen isn’t running')).toBeHidden();
+  const ring = await review.status.locator('.dot.stopped').boundingBox();
+  const bar = await page.locator('.toolbar').boundingBox();
+  expect(ring.x).toBeGreaterThanOrEqual(bar.x);
+  expect(ring.x + ring.width).toBeLessThanOrEqual(bar.x + bar.width);
 });
 
 test.describe('on a 360 pixel phone', () => {

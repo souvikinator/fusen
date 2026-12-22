@@ -53,3 +53,26 @@ test('comment on text and elements inside frames of the page', async ({ site, pa
   expect(pinned.anchor).toMatchObject({ frame: '#phone', selector: '#note' });
   await expect(phone.locator('html')).not.toHaveAttribute('data-fusen-mode');
 });
+
+test('a frame of a file next to the page loads, and a comment in it gets a pin', async ({ site }) => {
+  site.write('inner.html', '<!doctype html><p id="numbers" style="margin:30px">Rollback numbers for the week.</p>');
+  site.write(
+    'report.html',
+    '<!doctype html><title>Report</title><iframe id="inner" src="inner.html" width="500" height="200"></iframe>',
+  );
+  const review = await site.open('report.html');
+  const numbers = review.frame.frameLocator('#inner').locator('#numbers');
+  await expect(numbers).toHaveText('Rollback numbers for the week.');
+
+  await review.tool('Comment (C)').click();
+  await expect(review.frame.frameLocator('#inner').locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
+  await numbers.click({ position: { x: 20, y: 8 } });
+  await review.send('Which week?', 'Comment');
+
+  await expect(review.pins).toHaveCount(1);
+  const stored = await review.thread('Which week?');
+  expect(stored.anchor).toMatchObject({ frame: '#inner', selector: '#numbers' });
+  const pin = await review.pin(1).boundingBox();
+  const text = await numbers.boundingBox();
+  expect(Math.abs(pin.y - text.y)).toBeLessThan(50);
+});

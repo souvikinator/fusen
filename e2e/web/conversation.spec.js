@@ -102,7 +102,7 @@ test('a private question gets private answers, and one can be made public', asyn
     .toBeLessThan(2);
 });
 
-test('go through the Comments list, and resolve a thread', async ({ site, agent, page }) => {
+test('go through the Comments list, resolve a thread and reopen it', async ({ site, agent, page }) => {
   const { review } = await reportWithTwoComments(site);
   await review.listenTo(agent);
   await expect(review.status.locator('.dot.listening')).toBeVisible();
@@ -122,4 +122,11 @@ test('go through the Comments list, and resolve a thread', async ({ site, agent,
   await list.getByRole('tab', { name: 'Resolved 1' }).click();
   await expect(list.locator('.citem')).toHaveCount(1);
   await expect(list.locator('.citem .mp')).toHaveClass(/resolved/);
+
+  await list.locator('.citem').click();
+  await review.card.getByRole('button', { name: 'Reopen' }).click();
+  await expect(review.pins).toHaveCount(2);
+  await comments.click();
+  await expect(list.getByRole('tab')).toHaveText(['Open 2', 'Resolved 0', 'All 2']);
+  await expect(list.locator('.mp.resolved')).toHaveCount(0);
 });

@@ -1,5 +1,7 @@
 // What people do when a page is shared: the owner in the Share panel, everyone else through the link.
 import { expect, test } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
 
 // A link's token lets anyone in, so it stays out of test reports: a step's title would name the address.
 export async function visit(page, link) {
@@ -13,6 +15,8 @@ export function sharePanel(page) {
   const tool = page.getByRole('button', { name: /^Share(d$| ·|$)/ });
   const panel = page.getByRole('dialog', { name: 'Share' });
   const place = (name) => panel.getByRole('switch', { name, exact: true });
+  // A place's whole row: its switch, what it says about itself and what is under it.
+  const row = (name) => panel.locator('.place').filter({ has: page.getByRole('switch', { name, exact: true }) });
   const confirm = panel.locator('.confirm');
   const version = panel.locator('.sf .ver b');
   const note = panel.locator('.sf .ver small');
@@ -42,7 +46,16 @@ export function sharePanel(page) {
     await expect(link).toBeHidden();
   };
 
-  return { tool, panel, place, confirm, version, note, link, pill, open, close, turnOn, turnOff };
+  return { tool, panel, place, row, confirm, version, note, link, pill, open, close, turnOn, turnOff };
+}
+
+// Learn more leads to `section` of fusen's website. A build without a website has no such link.
+export async function expectLearnMore(row, section) {
+  const website = await row.page().locator('script[data-fusen-page]').getAttribute('data-fusen-site');
+  const links = await row
+    .getByRole('link', { name: 'Learn more' })
+    .evaluateAll((found) => found.map(({ href }) => href));
+  expect(links).toEqual(website ? [new URL(section, website).href] : []);
 }
 
 // Same wifi needs an address on a local network, which a machine may not have.
@@ -104,6 +117,21 @@ export const givenTo = (page) =>
     return response.text();
   });
 
+// Tries the owner's Ask again with what a guest's browser has, and says how each try was answered.
+export const askAgainAsGuest = (page, pageId, commentId) =>
+  page.evaluate(
+    async ([id, comment]) => {
+      const { fusenApi } = globalThis.document.querySelector('script[data-fusen-page]').dataset;
+      const ask = async (api) => {
+        const headers = { 'content-type': 'application/json', 'x-fusen': '1' };
+        const response = await fetch(`${api}/comments/${comment}/ask-again`, { method: 'POST', headers, body: '{}' });
+        return response.status;
+      };
+      return [await ask(fusenApi), await ask(`/api/pages/${id}`)];
+    },
+    [pageId, commentId],
+  );
+
 // Who else the toolbar says is here.
 export function presence(page) {
   const faces = page.getByRole('button', { name: /here: you/ });
@@ -116,4 +144,13 @@ export function presence(page) {
     await expect(list).toBeHidden();
   };
   return { faces, expectPeople };
+}
+
+// For a state no click leads to, such as a link made long ago or elsewhere: changes fusen's own record of a page.
+// Only while fusen is stopped, or it writes over the change.
+export function editRecord(sandbox, pageId, change) {
+  const file = path.join(sandbox.env.FUSEN_HOME, 'pages', pageId, 'page.json');
+  const record = JSON.parse(fs.readFileSync(file, 'utf8'));
+  change(record);
+  fs.writeFileSync(file, JSON.stringify(record));
 }

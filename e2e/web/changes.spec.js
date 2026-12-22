@@ -26,3 +26,29 @@ test('an edit to the file reloads the page and shows what changed', async ({ sit
   await page.getByRole('button', { name: 'Hide the changes' }).click();
   await expect(page.locator('.pill')).toHaveCount(0);
 });
+
+const PARTS = `<!doctype html><title>Parts</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="later.css">
+<h1 id="title">Rollout</h1><p id="first">Latency went up.</p><iframe id="inner" src="inner.html"></iframe>`;
+
+test('it reloads for the files it uses, one that was missing too, and for no other', async ({ site, page }) => {
+  site.write('style.css', 'h1{color:rgb(200, 0, 0)}');
+  site.write('inner.html', '<p>Frame version one</p>');
+  site.write('report.html', PARTS);
+  const review = await site.open('report.html');
+  const heading = review.frame.locator('#title');
+  const framed = review.frame.frameLocator('#inner').locator('p');
+  await expect(heading).toHaveCSS('color', 'rgb(200, 0, 0)');
+  await expect(framed).toHaveText('Frame version one');
+
+  // Absence has nothing to wait for, so this gives fusen, which looks at the files four times a second, a while.
+  const reload = page.waitForEvent('framenavigated', { timeout: 2000 });
+  site.write('notes.log', 'something else happened');
+  await expect(reload).rejects.toThrow('Timeout');
+
+  site.write('style.css', 'h1{color:rgb(0, 128, 0)}');
+  await expect(heading).toHaveCSS('color', 'rgb(0, 128, 0)');
+  site.write('inner.html', '<p>Frame version two</p>');
+  await expect(framed).toHaveText('Frame version two');
+  site.write('later.css', '#first{font-weight:700}');
+  await expect(review.frame.locator('#first')).toHaveCSS('font-weight', '700');
+});

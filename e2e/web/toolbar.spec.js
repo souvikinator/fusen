@@ -155,3 +155,34 @@ test('move the toolbar, by keys and by dragging, and put it back', async ({ site
   await grip.press('Home');
   await expect.poll(place).toEqual(home);
 });
+
+test('the Comments list gives way to comment mode, and in comment mode Escape closes only the list', async ({
+  site,
+  page,
+}) => {
+  const review = await report(site);
+  const comment = review.tool('Comment (C)');
+  const comments = page.getByRole('button', { name: /^Comments/ });
+  const list = page.getByRole('dialog', { name: 'Comments' });
+
+  await comments.click();
+  await expect(list).toBeVisible();
+  await comment.click();
+  await expect(list).toHaveCount(0);
+  await expect(comment).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(comment).toHaveAttribute('aria-pressed', 'false');
+
+  await comments.click();
+  await expect(list).toBeVisible();
+  await page.keyboard.press('c');
+  await expect(list).toHaveCount(0);
+  await expect(comment).toHaveAttribute('aria-pressed', 'true');
+
+  await comments.click();
+  await expect(list).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(comment).toHaveAttribute('aria-pressed', 'true');
+  await expect(review.frame.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
+});

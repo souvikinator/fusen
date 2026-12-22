@@ -1,8 +1,21 @@
 // Sharing through Cloudflare, with fusen's Worker running on this machine.
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, test } from '../lib/local-worker.js';
 import { markedTags, reportPage } from '../lib/page-text.js';
 import { PHONE } from '../lib/share-fixtures.js';
-import { collaborator, givenTo, presence, redacted, sharePanel, visit } from '../lib/sharing.js';
+import {
+  askAgainAsGuest,
+  collaborator,
+  editRecord,
+  expectLearnMore,
+  givenTo,
+  needsWifi,
+  presence,
+  redacted,
+  sharePanel,
+  visit,
+} from '../lib/sharing.js';
 
 // The Worker takes a while to start the first time, and each test then waits for it and fusen to sync.
 test.describe.configure({ mode: 'default' });
@@ -42,22 +55,50 @@ async function arrive(join, link) {
   return collaborator(page);
 }
 
-// The phone link is only shown as a QR code, so it is read from fusen's record. The first page it opens is a button.
-async function openOnPhone({ page, sandbox, review, join }) {
+// The phone link is only shown as a QR code, so it is read from fusen's record.
+async function phoneLink(sandbox, review) {
+  const { targets } = await sandbox.api(`/api/pages/${review.pageId}/sharing`);
+  const { phone: link } = targets.find((target) => target.name === 'cloudflare');
+  expect(redacted(link)).toMatch(/\/s\/…\/\?phone=/);
+  return link;
+}
+
+async function turnPhoneOn({ page, sandbox, review }) {
   const share = sharePanel(page);
   await share.open();
   await share.panel.getByRole('switch', { name: 'On my phone' }).click();
   await expect(share.panel.getByRole('img', { name: 'QR code' })).toBeVisible();
   await share.close();
-  const { targets } = await sandbox.api(`/api/pages/${review.pageId}/sharing`);
-  const { phone: link } = targets.find((target) => target.name === 'cloudflare');
-  expect(redacted(link)).toMatch(/\/s\/…\/\?phone=/);
-  const phone = await join(PHONE);
+  return phoneLink(sandbox, review);
+}
+
+// What scanning the code does. The first page it opens is a button.
+async function scan(phone, link) {
   await phone.evaluate((address) => globalThis.location.assign(address), link);
   await phone.getByRole('button').tap();
+}
+
+async function openOnPhone({ page, sandbox, review, join }) {
+  const link = await turnPhoneOn({ page, sandbox, review });
+  const phone = await join(PHONE);
+  await scan(phone, link);
   await expect(phone.getByRole('button', { name: 'Comment (C)' })).toBeVisible();
   return collaborator(phone);
 }
+
+// A page with one public comment, out on Cloudflare: for tests of the link itself, which need no agent.
+async function shared({ site, page }) {
+  site.write('report.html', reportPage());
+  const review = await site.open('report.html', { title: 'Rollout plan' });
+  await review.leave('Is Monday too soon?', { mode: 'Comment' });
+  const link = await shareOnCloudflare(page);
+  return { review, link };
+}
+
+const answerOf = async (link) => {
+  const response = await fetch(link);
+  return response.status;
+};
 
 async function deleteByTap(phone, row, yes) {
   await phone.rows.nth(row).locator('.who').tap();
@@ -252,10 +293,7 @@ test('a link that expires stops working even with fusen off, and turning Cloudfl
 }) => {
   const { review, link } = await published({ site, page, agent });
   const guest = await arrive(join, link);
-  const answer = async () => {
-    const response = await fetch(link);
-    return response.status;
-  };
+  const answer = () => answerOf(link);
   expect(await answer()).toBe(200);
 
   // As if its time had run out while the laptop was off, when only the Worker can refuse.
@@ -270,8 +308,227 @@ test('a link that expires stops working even with fusen off, and turning Cloudfl
 
   await sandbox.fusen(['open', 'report.html', '--session', 'web', '--title', 'Rollout plan']);
   await review.open();
+  // While the page is on Cloudflare it stays in fusen: removing it would leave a link nobody could take down.
+  const pages = page.getByRole('dialog', { name: 'Pages' });
+  const row = pages.getByRole('option');
+  await page.keyboard.press('p');
+  await row.getByRole('button', { name: 'Remove from fusen' }).click();
+  await expect(row).toContainText('It’s published on Cloudflare. Take it down from Share first.');
+  await expect(row.getByRole('button', { name: 'Remove', exact: true })).toBeDisabled();
+  await row.getByRole('button', { name: 'Cancel' }).click();
+  await page.keyboard.press('Escape');
+
   const share = sharePanel(page);
   await share.open();
   await share.turnOff('Cloudflare');
   await expect.poll(answer).toBe(404);
+  await share.close();
+  await page.keyboard.press('p');
+  await row.getByRole('button', { name: 'Remove from fusen' }).click();
+  await row.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect
+    .poll(async () => {
+      const overview = await sandbox.api('/api/overview');
+      return overview.pages;
+    })
+    .toEqual([]);
+});
+
+test('one Publish update reaches the wifi link and the Cloudflare link, and switches nothing', async ({
+  site,
+  sandbox,
+  page,
+  cloud: _cloud,
+  join,
+}) => {
+  site.write('report.html', reportPage());
+  const review = await site.open('report.html', { title: 'Rollout plan' });
+  await needsWifi(sandbox, review.pageId);
+  const share = sharePanel(page);
+  await share.open();
+  const wifi = await share.turnOn('Same wifi');
+  site.write('report.html', reportPage({ version: 'v2' }));
+  await expect(share.note).toHaveText(/not published$/);
+
+  // Turning on a second place gives it the version the first has, not the edit that nobody published.
+  await share.place('Cloudflare').click();
+  await expect(share.confirm).toContainText('Shares version 1 here.');
+  await share.confirm.getByRole('button', { name: 'Turn on' }).click();
+  await expect(share.place('Cloudflare')).toBeChecked();
+  const cloudLink = await share.row('Cloudflare').getByRole('textbox', { name: 'Link' }).inputValue();
+  const guests = [await arrive(join, wifi), await arrive(join, cloudLink)];
+  for (const guest of guests) {
+    await expect(guest.content.locator('h1')).toHaveText('Latency RCA v1');
+  }
+
+  await share.panel.getByRole('button', { name: 'Publish update' }).click();
+
+  await expect(share.version).toHaveText('Version 2');
+  await expect(share.note).toHaveText('Up to date');
+  for (const guest of guests) {
+    await expect(guest.content.locator('h1')).toHaveText('Latency RCA v2');
+  }
+  await expect(share.place('Same wifi')).toBeChecked();
+  await expect(share.place('Cloudflare')).toBeChecked();
+  await expect(share.place('GitHub gist')).not.toBeChecked();
+});
+
+test('a new phone code shuts out the old phone, and a code opens on one device only', async ({
+  site,
+  sandbox,
+  page,
+  cloud: _cloud,
+  join,
+}) => {
+  const { review } = await shared({ site, page });
+  const old = await openOnPhone({ page, sandbox, review, join });
+  await expect(statusOf(old.page)).toBeVisible();
+  const oldLink = await phoneLink(sandbox, review);
+
+  const second = await join(PHONE);
+  await scan(second, oldLink);
+  await expect(second.locator('body')).toContainText('This phone link was already opened on another device.');
+  await expect(second.getByRole('button', { name: 'Comment (C)' })).toHaveCount(0);
+
+  const share = sharePanel(page);
+  await share.open();
+  await share.panel.getByRole('button', { name: 'New code' }).click();
+
+  await expect(toastOf(old.page)).toContainText(
+    'This phone link was replaced. Scan the new code to keep owner controls.',
+  );
+  // It carries on as anyone on the link would, without the owner's controls.
+  await expect(statusOf(old.page)).toHaveCount(0);
+  await expect(old.pins).toHaveCount(1);
+  await expect.poll(() => phoneLink(sandbox, review)).not.toBe(oldLink);
+  const next = await join(PHONE);
+  await scan(next, await phoneLink(sandbox, review));
+  await expect(statusOf(next)).toBeVisible();
+});
+
+test('an ask with no answer: the owner’s phone says so, and a collaborator can’t ask again', async ({
+  site,
+  sandbox,
+  page,
+  cloud: _cloud,
+  join,
+  agent,
+}) => {
+  site.write('report.html', reportPage());
+  const review = await site.open('report.html', { title: 'Rollout plan' });
+  const turn = await review.listenTo(agent);
+  await review.leave('Is Monday too soon?');
+  await turn.handedOver;
+  await agent.startDeafTurn();
+  await agent.endTurn();
+  await expect(review.pin(1)).toHaveClass(/noanswer/);
+  await review.showThread(1);
+  await expect(review.card.getByRole('button', { name: 'Ask again' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  const link = await shareOnCloudflare(page);
+
+  const phone = await openOnPhone({ page, sandbox, review, join });
+
+  await expect(phone.page.getByRole('button', { name: 'Comment 1', exact: true })).toHaveClass(/noanswer/);
+  await phone.openThread(1);
+  await expect(phone.card.locator('.label')).toHaveText('No answer');
+  await expect(phone.card).toContainText('The agent stopped before it answered.');
+  await expect(phone.card.getByRole('button', { name: 'Ask again' })).toHaveCount(0);
+
+  const guest = await arrive(join, link);
+  const thread = await review.thread('Is Monday too soon?');
+  await guest.openThread(1);
+  await expect(guest.card).not.toContainText(/No answer|The agent stopped/);
+  expect(await askAgainAsGuest(guest.page, review.pageId, thread.id)).toEqual([404, 404]);
+  expect(await review.thread('Is Monday too soon?')).toEqual(thread);
+});
+
+test('a page the Worker lost gets a red dot, and off and on puts it up again', async ({ site, page, cloud, join }) => {
+  const { review, link } = await shared({ site, page });
+  const share = sharePanel(page);
+  const lost = await cloud.owner('DELETE', `/pages/${review.pageId}`);
+  expect(lost.ok).toBe(true);
+  // fusen finds out when it next has something to tell the Worker.
+  await review.post({ body: 'Anyone?', anchor: { selector: '#end' } });
+
+  await expect(share.tool).toHaveAccessibleName('Share · the Cloudflare link doesn’t work');
+  await expect(share.tool.locator('.stuck')).toBeVisible();
+  await share.open();
+  const row = share.row('Cloudflare');
+  await expect(row).toContainText('The link doesn’t work');
+  await expect(row.locator('.note.warn')).toContainText('Your Worker no longer has this page.');
+  await expectLearnMore(row, 'troubleshooting/#a-cloudflare-link-has-a-problem');
+
+  await share.turnOff('Cloudflare');
+  const again = await share.turnOn('Cloudflare');
+
+  await expect(share.tool.locator('.stuck')).toHaveCount(0);
+  expect(again === link, 'the link is a new one').toBe(false);
+  const guest = await arrive(join, again);
+  await expect(guest.pins).toHaveCount(2);
+});
+
+test('a Worker whose secret changed is named in Share, until fusen has the right one again', async ({
+  site,
+  sandbox,
+  page,
+  cloud: _cloud,
+}) => {
+  const { review } = await shared({ site, page });
+  const file = path.join(sandbox.env.FUSEN_HOME, 'cloudflare.secret');
+  const secret = fs.readFileSync(file, 'utf8');
+  const warnings = async () => {
+    const { targets } = await sandbox.api(`/api/pages/${review.pageId}/sharing`);
+    return targets.find((target) => target.name === 'cloudflare').warnings.length;
+  };
+  const share = sharePanel(page);
+  const row = share.row('Cloudflare');
+
+  await sandbox.fusen(['stop']);
+  fs.writeFileSync(file, 'another-secret\n');
+  await sandbox.serve();
+  await expect.poll(warnings).toBe(1);
+  await review.open();
+  await share.open();
+  await expect(row.locator('.note.warn')).toContainText("Guests' comments can't reach you.");
+
+  await sandbox.fusen(['stop']);
+  fs.writeFileSync(file, secret);
+  await sandbox.serve();
+  await review.open();
+  await share.open();
+  await expect(share.place('Cloudflare')).toBeChecked();
+  await expect(row.getByRole('textbox', { name: 'Link' })).toBeVisible();
+  await expect(row.locator('.note.warn')).toHaveCount(0);
+});
+
+test('a link that ran out is simply off, and turning it on brings it back', async ({
+  site,
+  sandbox,
+  page,
+  cloud,
+  join,
+}) => {
+  const { review, link } = await shared({ site, page });
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString();
+  await sandbox.fusen(['stop']);
+  editRecord(sandbox, review.pageId, (record) => {
+    record.cloudflare.expiresAt = yesterday;
+  });
+  const expired = await cloud.owner('PATCH', `/pages/${review.pageId}`, { expiresAt: yesterday });
+  expect(expired.ok).toBe(true);
+  expect(await answerOf(link)).not.toBe(200);
+  await sandbox.serve();
+  await review.open();
+  const share = sharePanel(page);
+
+  await expect(share.tool.locator('.stuck')).toHaveCount(0);
+  await share.open();
+  await expect(share.place('Cloudflare')).not.toBeChecked();
+  await expect(share.row('Cloudflare').locator('.warn')).toHaveCount(0);
+  const again = await share.turnOn('Cloudflare');
+
+  expect(again === link, 'the same link as before').toBe(true);
+  const guest = await arrive(join, again);
+  await expect(guest.pins).toHaveCount(1);
 });

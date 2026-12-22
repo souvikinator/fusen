@@ -1,9 +1,11 @@
 // Sharing on the same wifi: the owner in the Share panel, and others who open the link.
 import fs from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { markedTags, reportPage } from '../lib/page-text.js';
 import { expect, PHONE, test } from '../lib/share-fixtures.js';
-import { collaborator, givenTo, needsWifi, presence, redacted, sharePanel, visit } from '../lib/sharing.js';
+import { reviewPage } from '../lib/review-page.js';
+import { collaborator, editRecord, givenTo, needsWifi, presence, redacted, sharePanel, visit } from '../lib/sharing.js';
 
 async function openReport(site, sandbox, text = reportPage()) {
   site.write('report.html', text);
@@ -144,15 +146,22 @@ test('turning wifi off takes the link away, and on again shares the published ve
   await expect(share.note).toHaveText(/not published$/);
 });
 
-test('a page with a secret needs a tick before it goes out, and says what was left out', async ({
-  site,
-  sandbox,
-  page,
-}) => {
+test('a page with a secret needs a tick before it goes out, as a link or a file', async ({ site, sandbox, page }) => {
   const leaky = `<link rel="stylesheet" href="missing.css"><p id="first">token sk-${'a1B2'.repeat(10)}</p>`;
   await openReport(site, sandbox, leaky);
   const share = sharePanel(page);
   await share.open();
+
+  await share.panel.getByRole('button', { name: 'Download the HTML' }).click();
+
+  const download = share.confirm.getByRole('button', { name: 'Download' });
+  await expect(share.confirm).toContainText('contains secrets');
+  await expect(download).toBeDisabled();
+  await share.confirm.getByRole('checkbox').check();
+  const saved = page.waitForEvent('download');
+  await download.click();
+  const file = await saved;
+  expect(file.suggestedFilename()).toBe('report.html');
 
   await share.place('Same wifi').click();
 
@@ -162,6 +171,146 @@ test('a page with a secret needs a tick before it goes out, and says what was le
   await share.confirm.getByRole('checkbox').check();
   await turnOn.click();
   await expect(page.locator('.toast')).toContainText('Same wifi is on with version 1 · 1 reference left out');
+});
+
+// What the page needs from the folder around it: a style sheet, a picture and a page in a frame.
+const NEARBY =
+  '<link rel="stylesheet" href="style.css"><img alt="chart" src="chart.svg"><iframe id="inner" src="inner.html"></iframe>';
+
+const localReferences = (copy) =>
+  copy
+    .locator('[src], link[href]')
+    .evaluateAll((found) =>
+      found
+        .map((element) => element.getAttribute('src') ?? element.getAttribute('href'))
+        .filter((address) => !/^(data:|about:|https?:|#)/.test(address)),
+    );
+
+test('a page that changes with Turn on open goes out as it now is, complete in the link and the file', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  site.write('style.css', 'h1{color:rgb(200, 0, 0)}');
+  site.write(
+    'chart.svg',
+    '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20"/></svg>',
+  );
+  site.write('inner.html', '<p>Only in the frame</p>');
+  const review = await openReport(site, sandbox, reportPage({ extra: NEARBY }));
+  const share = sharePanel(page);
+  await share.open();
+  await share.place('Same wifi').click();
+  await expect(share.confirm).toContainText('Shares version 1 here.');
+
+  const lookedAgain = page.waitForResponse((response) => response.url().endsWith('/publish/preview'));
+  site.write('report.html', reportPage({ version: 'v2', extra: NEARBY }));
+  await lookedAgain;
+  await expect(review.frame.locator('h1')).toHaveText('Latency RCA v2');
+  await share.confirm.getByRole('button', { name: 'Turn on' }).click();
+
+  await expect(share.place('Same wifi')).toBeChecked();
+  await expect(page.getByText('The page changed since you looked.')).toHaveCount(0);
+  const link = await share.link.inputValue();
+  const saved = page.waitForEvent('download');
+  await share.panel.getByRole('button', { name: 'Download the HTML' }).click();
+  const download = await saved;
+  const copy = path.join(sandbox.folder('elsewhere'), 'copy.html');
+  await download.saveAs(copy);
+
+  const guest = collaborator(await join());
+  await visit(guest.page, link);
+  const file = await join();
+  await file.goto(pathToFileURL(copy).href);
+  for (const shown of [guest.content, file]) {
+    await expect(shown.locator('h1')).toHaveText('Latency RCA v2');
+    await expect(shown.locator('h1')).toHaveCSS('color', 'rgb(200, 0, 0)');
+    await expect(shown.locator('img')).toHaveJSProperty('naturalWidth', 40);
+    // Blank: not the page that was there, and no error page either.
+    await expect(shown.frameLocator('#inner').locator('body')).toHaveText('');
+  }
+  expect(await localReferences(file)).toEqual([]);
+});
+
+test('a wifi link made on another network is paused until it is shared on this one', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  const review = await openReport(site, sandbox);
+  await shareOnWifi(page);
+  await sandbox.fusen(['stop']);
+  editRecord(sandbox, review.pageId, (record) => {
+    record.shares[0].network = '203.0.113.0/24';
+  });
+  await sandbox.serve();
+  await review.open();
+  const share = sharePanel(page);
+
+  await expect(share.tool).toHaveAccessibleName('Share · Same wifi is paused');
+  await expect(share.tool.locator('.stuck')).toBeVisible();
+  await share.open();
+  await expect(share.panel).toContainText('Paused: made on another network');
+  await expect(share.panel).toContainText('It works again when you’re back on that network.');
+  await expect(share.link).toBeHidden();
+  await share.panel.getByRole('button', { name: 'Share on this network' }).click();
+  await expect(share.confirm).toContainText('Makes a link for this network, with version 1.');
+  await share.confirm.getByRole('button', { name: 'Turn on' }).click();
+
+  await expect(share.link).toHaveValue(/\/s\//);
+  await expect(share.tool).toHaveAccessibleName('Shared');
+  await expect(share.tool.locator('.stuck')).toHaveCount(0);
+  const guest = collaborator(await join());
+  await visit(guest.page, await share.link.inputValue());
+  await expect(guest.content.locator('h1')).toHaveText('Latency RCA v1');
+});
+
+test('two guests and two owner tabs see each other’s comments, replies and resolves live', async ({
+  site,
+  sandbox,
+  page,
+  context,
+  join,
+}) => {
+  const review = await openReport(site, sandbox);
+  const link = await shareOnWifi(page);
+  const secondTab = await context.newPage();
+  const tab = reviewPage({ page: secondTab, sandbox, pageId: review.pageId });
+  await tab.open();
+  const ana = collaborator(await join());
+  const bo = collaborator(await join());
+  await visit(ana.page, link);
+  await visit(bo.page, link);
+  const everyone = [review.pins, tab.pins, ana.pins, bo.pins];
+  const counts = async (number) => {
+    for (const pins of everyone) {
+      await expect(pins).toHaveCount(number);
+    }
+  };
+
+  await ana.comment('Ana asks', { on: '#first', name: 'Ana' });
+  await counts(1);
+  await bo.comment('Bo asks', { on: '#second', name: 'Bo' });
+  await counts(2);
+  await tab.showThread(1);
+  await bo.openThread(1);
+  await bo.reply('Bo answers Ana');
+
+  await expect(tab.card.locator('.msg .body')).toHaveText(['Ana asks', 'Bo answers Ana']);
+  await ana.openThread(1);
+  await expect(ana.bodies).toHaveText(['Ana asks', 'Bo answers Ana']);
+  await review.showThread(1);
+  await expect(review.card.locator('.msg .body')).toHaveText(['Ana asks', 'Bo answers Ana']);
+
+  await review.card.getByRole('button', { name: 'Resolve' }).click();
+  // An open card keeps its pin, so the others see it change there and lose the pin once they close it.
+  await expect(tab.card.getByRole('button', { name: 'Reopen' })).toBeVisible();
+  for (const viewer of [secondTab, ana.page, bo.page]) {
+    await viewer.keyboard.press('Escape');
+  }
+  await counts(1);
 });
 
 test('a guest sees the page and the public comments, never what is private', async ({

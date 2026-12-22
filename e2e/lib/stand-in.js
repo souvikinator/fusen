@@ -16,6 +16,9 @@ export function standInAgent(sandbox, session) {
     return { handedOver };
   };
 
+  // A turn that nobody waits behind: its listener gives up at once, so what is asked next stays with fusen.
+  const startDeafTurn = () => sandbox.fusen([...hook('listen'), '--timeout', '1ms']);
+
   const reply = (threadId, text) => sandbox.fusen(['reply', threadId, text], { FUSEN_SESSION: session });
-  return { startTurn, endTurn, reply };
+  return { startTurn, startDeafTurn, endTurn, reply };
 }

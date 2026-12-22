@@ -111,3 +111,100 @@ test('ask about selected text, choosing who sees it with the keyboard', async ({
   await expect(review.card.locator('.label')).toHaveText('Waits for the agent');
   await expect(review.card.getByRole('button', { name: 'Delete message' })).toHaveCount(1);
 });
+
+const STUCK = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sticky</title>
+<style>body{margin:0;font:16px/1.5 sans-serif} header,h2{position:sticky;margin:0;background:#eee}
+header{top:0;height:60px} h2{top:60px} section p{height:500px;margin:0} #line{margin:20px} .tall{height:2000px}
+#fix{position:fixed;left:200px;top:420px}</style>
+<header id="banner">Banner</header>
+<section><h2 id="head">Section heading</h2><p>Long section.</p></section>
+<p id="line">A line like any other.</p><div class="tall"></div><button id="fix">Fixed button</button>`;
+
+const SPOTS = ['#banner', '#head', '#fix', '#line'];
+
+// How far pin `number` is from what it is pinned to.
+async function offsetOf(review, number) {
+  const pin = await review.pin(number).boundingBox();
+  const target = await review.frame.locator(SPOTS[number - 1]).boundingBox();
+  return [Math.round(pin.x - target.x), Math.round(pin.y - target.y)];
+}
+
+const scrollPageTo = (review, top) =>
+  review.frame.locator('html').evaluate((_html, y) => globalThis.scrollTo(0, y), top);
+
+test('pins on sticky and fixed parts stay on them while scrolling, after a reload and on a narrow screen', async ({
+  site,
+  page,
+}) => {
+  site.write('sticky.html', STUCK);
+  const review = await site.open('sticky.html');
+  for (const selector of SPOTS) {
+    await review.post({ body: selector, anchor: { selector, x: 0.2, y: 0.5 } });
+  }
+  await expect(review.pins).toHaveCount(SPOTS.length);
+  const measure = () => Array.fromAsync([1, 2, 3, 4], (number) => offsetOf(review, number));
+  const atTop = await measure();
+  // Each of these pins is as far from its target as in `places`, on screen or not.
+  const stays = async (numbers, places) => {
+    for (const number of numbers) {
+      await expect.poll(() => offsetOf(review, number), `pin ${number}`).toEqual(places[number - 1]);
+    }
+  };
+  const top = async (selector) => {
+    const box = await review.frame.locator(selector).boundingBox();
+    return box.y;
+  };
+
+  await scrollPageTo(review, 40);
+  await stays([1, 2, 3, 4], atTop);
+  // Far enough for the heading to leave with its section, and its pin with it.
+  await scrollPageTo(review, 900);
+  await expect.poll(() => top('#head')).toBeLessThan(0);
+  await stays([1, 2, 3], atTop);
+  await review.open();
+  await scrollPageTo(review, 900);
+  await stays([1, 2, 3], atTop);
+  // Narrower, every target has another width, so the pins' places are measured afresh before scrolling again. Until the
+  // heading's pin has moved across, and is as far down on it as before, the pins haven't caught up yet.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await scrollPageTo(review, 0);
+  const [, down] = atTop[1];
+  await expect
+    .poll(async () => {
+      const [x, y] = await offsetOf(review, 2);
+      return x < 100 && y === down;
+    })
+    .toBe(true);
+  const narrow = await measure();
+  await scrollPageTo(review, 200);
+  await stays([1, 2, 3], narrow);
+});
+
+test('threads on one spot have their pins side by side, each opening its own', async ({ site }) => {
+  site.write('report.html', PAGE);
+  const review = await site.open('report.html');
+  const spot = { selector: '#first', x: 0.1, y: 0.5 };
+  for (const body of ['First here', 'Second here', 'Third here']) {
+    await review.post({ body, anchor: spot });
+  }
+  await review.post({ body: 'Elsewhere', anchor: { selector: '#title', x: 0.1, y: 0.5 } });
+  await expect(review.pins).toHaveCount(4);
+  const places = () => Array.fromAsync([1, 2, 3, 4], (number) => review.pin(number).boundingBox());
+  const eachOpensItsOwn = async () => {
+    for (const [index, body] of ['First here', 'Second here', 'Third here'].entries()) {
+      await review.showThread(index + 1);
+      await expect(review.card.locator('.msg .body')).toHaveText([body]);
+    }
+  };
+
+  const [first, second, third, other] = await places();
+  expect([second.y, third.y]).toEqual([first.y, first.y]);
+  expect(second.x).toBeGreaterThanOrEqual(first.x + first.width);
+  expect(third.x).toBeGreaterThanOrEqual(second.x + second.width);
+  expect(other.x).toBe(first.x);
+  await eachOpensItsOwn();
+  await review.open();
+  await expect(review.pins).toHaveCount(4);
+  await expect.poll(places).toEqual([first, second, third, other]);
+  await eachOpensItsOwn();
+});
