@@ -41,7 +41,7 @@ function createWorld({ sandbox, agent, version, env, model, page, chats }) {
   const startChat = async (session, command = agent.command(session)) => {
     // What a closed window started can go on for a moment, and keep the chat to itself.
     await expect.poll(() => Boolean(session) && Boolean(agent.isHeld?.(env, session))).toBe(false);
-    const chat = chats.open({ agent, command, env });
+    const chat = chats.open({ agent, session, command, env });
     await chat.ready();
     return chat;
   };

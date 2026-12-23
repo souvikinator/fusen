@@ -1,6 +1,9 @@
 import { expect, test } from '../lib/fixtures.js';
 
+const UNFOLLOWED = 'fusen can’t follow its turns; the queue cases cover it';
+
 test('after a stopped typed turn, an ask is still answered', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   const chat = await world.startChat();
   const review = await world.openPage(chat);
   const ask = 'Still there? [[say still here]]';
@@ -16,6 +19,7 @@ test('after a stopped typed turn, an ask is still answered', async ({ world }) =
 });
 
 test('a stopped ask says No answer, and Ask again gets one', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   test.skip(world.agent.hidesPageTurns, 'its window doesn’t show a turn from the page, so it can’t be stopped there');
   const chat = await world.startChat();
   const review = await world.openPage(chat);
@@ -35,6 +39,7 @@ test('a stopped ask says No answer, and Ask again gets one', async ({ world }) =
 });
 
 test('a killed agent leaves the page not connected', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   const chat = await world.startChat();
   const review = await world.openPage(chat);
   const hold = world.hold();
@@ -69,6 +74,7 @@ test('an agent opened again on the same chat answers asks again', async ({ world
 });
 
 test('after a stopped ask, the next ask is answered and the first says No answer', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   test.skip(world.agent.hidesPageTurns, 'its window doesn’t show a turn from the page, so it can’t be stopped there');
   const chat = await world.startChat();
   const review = await world.openPage(chat);
@@ -89,6 +95,7 @@ test('after a stopped ask, the next ask is answered and the first says No answer
 });
 
 test('after stopping the very turn that opened the page, an ask is answered', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   const chat = await world.startChat();
   world.writePage('pricing');
   const ask = 'Opened it? [[say opened it]]';
@@ -104,6 +111,7 @@ test('after stopping the very turn that opened the page, an ask is answered', as
 });
 
 test('an ask left during a typed turn that is then stopped is still answered', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   const chat = await world.startChat();
   const review = await world.openPage(chat);
   const ask = 'Queued? [[say got it]]';
@@ -121,6 +129,7 @@ test('an ask left during a typed turn that is then stopped is still answered', a
 });
 
 test('Ask again during a typed turn is answered after it', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   test.skip(world.agent.hidesPageTurns, 'its window doesn’t show a turn from the page, so it can’t be stopped there');
   const chat = await world.startChat();
   const review = await world.openPage(chat);

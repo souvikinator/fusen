@@ -1,5 +1,6 @@
 import { expect, test } from '../lib/fixtures.js';
 
+const UNFOLLOWED = 'fusen can’t follow its turns; the queue cases cover it';
 const NO_HEADLESS = 'it always has a window';
 
 test('a headless run of an open chat exits, and the window still gets the next ask', async ({ world }) => {
@@ -50,6 +51,7 @@ test('with two windows on one chat, an ask is answered once', async ({ world }) 
 });
 
 test('closing the window during an answer leaves No answer and a page not connected', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   test.skip(world.agent.turnsSurviveClose, 'its turns go on after the window closes, and the answer still arrives');
   const chat = await world.startChat();
   const review = await world.openPage(chat);
@@ -93,6 +95,7 @@ test('after quitting an idle chat, the page says whether the agent still listens
 });
 
 test('Ask again while the window is closed is answered when the chat opens again', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   test.skip(world.agent.turnsSurviveClose, 'it answers without its window, so nothing waits for that');
   const chat = await world.startChat();
   const review = await world.openPage(chat);
@@ -133,6 +136,7 @@ test('an ask left while the window is closed is answered when the chat opens aga
 });
 
 test('quitting the agent while it works on an ask leaves No answer and a page not connected', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   test.skip(world.agent.turnsSurviveClose, 'its turns go on after you quit, and the answer still arrives');
   const chat = await world.startChat();
   const review = await world.openPage(chat);
