@@ -157,6 +157,7 @@ const BASE = `
   .citem .top .label { margin-left: auto; height: 18px; font-size: 11px; }
   .citem p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .citem.unread p { font-weight: 600; }
+  .citem small { grid-column: 2; color: var(--muted); font-size: 12px; }
   .lhead { padding: 8px 8px 2px; color: var(--muted); font-size: 11.5px; font-weight: 600; }
   .empty { margin: 0; padding: 18px 12px; color: var(--muted); text-align: center; }
 

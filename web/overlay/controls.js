@@ -15,7 +15,7 @@ import { IS_REPLACED_PHONE, SITE } from './api.js';
 import { useDismissOnPressOutside, useFileChanged, useOverview, usePublishedPrint } from './hooks.js';
 import { PagesPalette } from './palette.js';
 import { SharePanel, stuckPlace, useSharing } from './share.js';
-import { agentStatus, barTools, commentHint, isSpotGone, menuRows } from './state.js';
+import { agentStatus, barTools, commentHint, menuRows, spotNote } from './state.js';
 import { Sheet } from './thread.js';
 import { RELOAD_TOAST, UpdateCard, UpdateDetails, useUpdate } from './update.js';
 import { ERROR_TOAST_MS, NOBODY } from './util.js';
@@ -77,15 +77,15 @@ function sheetPop(app) {
     key: 'sheet',
     wide: true,
     content: html`<${Sheet} open=${open} composer=${ui.composer} look=${look} guest=${guest} actions=${actions} sheet=${sheet}
-      isSpotGone=${open !== undefined && isSpotGone(open.thread, frame.points)} onClose=${() => dispatch({ type: 'closePopovers' })} />`,
+      spotNote=${open === undefined ? '' : spotNote(open.thread, frame.spots)} onClose=${() => dispatch({ type: 'closePopovers' })} />`,
   };
 }
 
 function panelPop({ app, owner, isMenuByKey }) {
-  const { ui, dispatch, data, numbered, look, isUnread, viewer } = app;
+  const { ui, dispatch, data, numbered, look, isUnread, viewer, frame } = app;
   const close = () => dispatch({ type: 'closePanel' });
   const panels = {
-    list: () => html`<${CommentList} numbered=${numbered} tab=${ui.listTab} look=${look} isUnread=${isUnread}
+    list: () => html`<${CommentList} numbered=${numbered} tab=${ui.listTab} look=${look} isUnread=${isUnread} spots=${frame.spots}
       onTab=${(tab) => dispatch({ type: 'listTab', tab })} onGoto=${(id) => dispatch({ type: 'goto', id })} />`,
     menu: () => html`<${MoreMenu} rows=${menuRows(viewer, { canUpdate: owner?.canUpdate, hasSite: Boolean(SITE) })}
       menu=${menuControls({ app, owner })} isByKeyboard=${isMenuByKey} onClose=${close} />`,

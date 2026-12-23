@@ -100,6 +100,7 @@ export function reviewPage({ page, sandbox, pageId }) {
   const scrolledTo = () => frame.locator('body').evaluate(() => globalThis.scrollY);
 
   return {
+    page,
     pageId,
     open,
     leave,

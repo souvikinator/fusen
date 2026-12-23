@@ -8,11 +8,13 @@ import {
   authorLabel,
   bodyOf,
   hereText,
+  isSpotGone,
   listOf,
   messagesOf,
   personName,
   pinTone,
   placeOf,
+  SPOT_GONE,
   threadState,
 } from './state.js';
 import { Avatar } from './thread.js';
@@ -365,7 +367,7 @@ const EMPTY = {
   all: 'No comments yet. Press C, then click the page.',
 };
 
-function ListRow({ item, look, isUnread, onGoto }) {
+function ListRow({ item, look, isUnread, isGone, onGoto }) {
   const { thread, number } = item;
   const messages = messagesOf(thread);
   const latest = messages.at(-1);
@@ -379,14 +381,16 @@ function ListRow({ item, look, isUnread, onGoto }) {
         ${state && html`<span class="label ${state.tone}">${state.text}</span>`}
       </span>
       <p>${firstLine(bodyOf(latest))}</p>
+      ${isGone && html`<small>${SPOT_GONE}</small>`}
     </button>
   `;
 }
 
-export function CommentList({ numbered, tab, look, isUnread, onTab, onGoto }) {
+export function CommentList({ numbered, tab, look, isUnread, spots, onTab, onGoto }) {
   const { counts, fresh, earlier } = listOf(numbered, { tab, isNew: isUnread });
   const row = (item, isNew) =>
-    html`<${ListRow} key=${item.thread.id} item=${item} look=${look} isUnread=${isNew} onGoto=${onGoto} />`;
+    html`<${ListRow} key=${item.thread.id} item=${item} look=${look} isUnread=${isNew}
+      isGone=${isSpotGone(item.thread, spots)} onGoto=${onGoto} />`;
   return html`
     <div class="card listpop" role="dialog" aria-label="Comments">
       <div class="tabs" role="tablist">

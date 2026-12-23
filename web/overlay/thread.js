@@ -345,7 +345,7 @@ function signOff(guest, nameInput) {
   return guest && (typed || guest.name);
 }
 
-function ThreadContent({ thread, number, look, guest, actions, byTap, isSpotGone, onClose }) {
+function ThreadContent({ thread, number, look, guest, actions, byTap, spotNote, onClose }) {
   const nameInput = useRef();
   const isNew = useNewSince(look.lastSeenOf(thread.id), look.viewer);
   const view = { ...look, isNew };
@@ -354,7 +354,7 @@ function ThreadContent({ thread, number, look, guest, actions, byTap, isSpotGone
   const isNameNeeded = guest !== undefined && !guest.name;
   return html`
     <${ThreadHead} thread=${thread} number=${number} view=${view} actions=${actions} onClose=${onClose} />
-    ${isSpotGone && html`<p class="note warn spot-gone">Its spot isn’t on the page now</p>`}
+    ${spotNote !== '' && html`<p class="note warn spot-gone">${spotNote}</p>`}
     <${QuoteLine} anchor=${thread.anchor} />
     <${Messages} thread=${thread} view=${view} removal=${removal} onReveal=${actions.makePublic} />
     ${isUnanswered(thread, look) && html`<${AskAgain} thread=${thread} canAsk=${look.viewer === 'owner'} actions=${actions} />`}
@@ -369,7 +369,7 @@ function ThreadContent({ thread, number, look, guest, actions, byTap, isSpotGone
 }
 
 // ThreadPop is an open thread's card, beside its pin; point is null when the page can't place the thread.
-export function ThreadPop({ thread, number, point, scroll, clear, look, guest, actions, isSpotGone, onClose }) {
+export function ThreadPop({ thread, number, point, scroll, clear, look, guest, actions, spotNote, onClose }) {
   const [height, popRef] = useMeasuredHeight();
   const card = useCardBox({ point, scroll, clear, measured: height });
   return html`
@@ -377,7 +377,7 @@ export function ThreadPop({ thread, number, point, scroll, clear, look, guest, a
       style=${boxStyle(card.box, card.isSized)} onClick=${stopClick}>
       <${Corner} card=${card} />
       <${ThreadContent} thread=${thread} number=${number} look=${look} guest=${guest} actions=${actions} byTap=${false}
-        isSpotGone=${isSpotGone} onClose=${onClose} />
+        spotNote=${spotNote} onClose=${onClose} />
     </div>
   `;
 }
@@ -418,7 +418,7 @@ function FoldedLine({ thread, viewer, onUnfold }) {
   return html`<button class="folded-line" onClick=${onUnfold}><b>${authorLabel(latest, viewer)}</b> ${firstLine(bodyOf(latest))}</button>`;
 }
 
-export function Sheet({ open, composer, look, guest, actions, sheet, isSpotGone, onClose }) {
+export function Sheet({ open, composer, look, guest, actions, sheet, spotNote, onClose }) {
   const isFolded = sheet.isFolded && open !== undefined;
   return html`
     <div class="card sheet ${isFolded ? 'folded' : ''}" onClick=${stopClick}>
@@ -431,7 +431,7 @@ export function Sheet({ open, composer, look, guest, actions, sheet, isSpotGone,
         !isFolded &&
         open &&
         html`<${ThreadContent} key=${open.thread.id} thread=${open.thread} number=${open.number} look=${look} guest=${guest}
-          actions=${actions} byTap=${true} isSpotGone=${isSpotGone} onClose=${onClose} />`
+          actions=${actions} byTap=${true} spotNote=${spotNote} onClose=${onClose} />`
       }
       ${
         !open &&

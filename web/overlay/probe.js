@@ -42,6 +42,7 @@ const state = {
   openId: null,
   mode: 'browse',
   placed: [],
+  gone: [],
   changes: [],
   edited: null,
   position: -1,
@@ -58,16 +59,18 @@ function send(type, data = {}) {
   }
 }
 
-// The points of the threads placed, and the ids of those looked for and not found, so the shell can open them anyway.
+// The points of the threads placed, and the ids of those looked for and not placed, so the shell can open them anyway.
+// gone are the ones among them whose spot was removed from the page, rather than hidden on it.
 function sendPoints() {
   const points = state.placed.map(({ thread, point }) => ({ id: thread.id, x: point.x, y: point.y }));
   const placed = new Set(state.placed.map(({ thread }) => thread.id));
   const missing = state.threads.filter((thread) => !placed.has(thread.id)).map((thread) => thread.id);
-  send('points', { points, missing, scroll: { x: scrollX, y: scrollY } });
+  const gone = state.gone.map((thread) => thread.id);
+  send('points', { points, missing, gone, scroll: { x: scrollX, y: scrollY } });
 }
 
 function place() {
-  state.placed = placeThreads(state.threads, viewFor);
+  Object.assign(state, placeThreads(state.threads, viewFor));
   sendPoints();
   highlight();
 }
