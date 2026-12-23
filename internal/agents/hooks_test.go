@@ -1,8 +1,12 @@
 package agents
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -33,6 +37,29 @@ func TestShellQuoteSurvivesTheShell(t *testing.T) {
 	}
 }
 
+func TestAHooksParentIsWhateverStartedItsShell(t *testing.T) {
+	t.Parallel()
+	// The hook's program is a shell, which runs the file named hook: its first argument.
+	dir := t.TempDir()
+	program := filepath.Join(dir, "fusen")
+	err := os.Symlink("/bin/sh", program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "hook"), "echo $PPID\n")
+	// With a command left to run after the hook, every shell stays as its parent unless the hook replaces it.
+	agent := exec.CommandContext(t.Context(), "sh", "-c", hookCommand(program, "listen", "claude")+"\n:")
+	agent.Dir = dir
+	output, err := agent.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	parent := strings.TrimSpace(string(output))
+	if parent != strconv.Itoa(os.Getpid()) {
+		t.Errorf("the hook's parent is %s, want this process, %d", parent, os.Getpid())
+	}
+}
+
 func TestAQuotedHookIsStillRecognisedAsFusens(t *testing.T) {
 	t.Parallel()
 	commands := []string{
@@ -40,6 +67,7 @@ func TestAQuotedHookIsStillRecognisedAsFusens(t *testing.T) {
 		`"/Users/a b/fusen" hook stop --agent claude`,
 		hookCommand("/usr/local/bin/fusen", "pending-comments", "codex"),
 		hookCommand("/usr/local/bin/fusen", "listen", "claude"),
+		"/usr/local/bin/fusen hook listen --agent claude",
 		"/usr/local/bin/fusen hook prompt",
 		"/usr/local/bin/fusen hook interrupt",
 		"/usr/local/bin/fusen hook ended",
@@ -58,6 +86,8 @@ func TestAHookThatOnlyMentionsFusenIsNotFusens(t *testing.T) {
 	commands := []string{
 		"say done",
 		"echo fusen hook stop",
+		"exec say fusen hook stop",
+		"exec",
 		"fusen hook stop; say done",
 		"fusen hook stop && say done",
 		"/usr/local/bin/fusen-helper hook stop",

@@ -24,3 +24,13 @@ func Executable(pid int) (string, error) {
 	}
 	return string(path), nil
 }
+
+// isZombie is false for a process the system tells nothing about.
+func isZombie(pid int) bool {
+	info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
+	if err != nil {
+		return false
+	}
+	const zombie = 5 // SZOMB in sys/proc.h
+	return info.Proc.P_stat == zombie
+}

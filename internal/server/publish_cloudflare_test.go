@@ -271,7 +271,7 @@ func TestPublishingOnCloudflare(t *testing.T) {
 		t.Errorf("meta: %+v", page.meta)
 	}
 	if !strings.Contains(page.shell, `data-fusen-role="guest"`) || !strings.Contains(page.shell, `data-fusen-api="/s/`+token+`/api"`) ||
-		!strings.Contains(page.shell, `src="/s/`+token+`/content?v=1"`) || strings.Contains(page.shell, "allow-same-origin") {
+		!strings.Contains(page.shell, `src="/s/`+token+`/content"`) || strings.Contains(page.shell, "allow-same-origin") {
 		t.Errorf("shell:\n%s", page.shell)
 	}
 	if !strings.Contains(page.content, "<h1>Plan</h1>") || !strings.Contains(page.content, `data-fusen-shell="`+worker.url+`"`) {

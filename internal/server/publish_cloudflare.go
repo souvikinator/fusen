@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -111,7 +110,6 @@ func (t cloudflareTarget) upload(ctx context.Context, job *publishJob) (func() e
 	record.RenderedBy = t.s.version
 	base := "/s/" + record.Token
 	shell := t.s.guestShell(&job.page, base)
-	shell.Frame = base + "/content?v=" + strconv.Itoa(job.number)
 	page := &cloudflare.Page{
 		ID:            job.page.ID,
 		Token:         record.Token,

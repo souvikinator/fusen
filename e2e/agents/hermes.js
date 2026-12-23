@@ -174,5 +174,7 @@ export const hermesTui = {
   column: 'Hermes TUI',
   command: (session) => ['hermes', '--tui', ...resumed(session)],
   isReady: (screen) => screen.includes('─ ready │'),
+  // After /new the old chat stays at its prompt for a moment, and still gets what is typed then.
+  hasStartedNew: (screen) => screen.includes('new session started'),
   isWorking: (screen) => screen.includes('Ctrl+C to interrupt'),
 };

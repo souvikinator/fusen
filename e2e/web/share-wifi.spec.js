@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import jsQR from 'jsqr';
 import { markedTags, reportPage } from '../lib/page-text.js';
 import { expect, PHONE, test } from '../lib/share-fixtures.js';
 import { reviewPage } from '../lib/review-page.js';
@@ -68,15 +69,17 @@ test('turning wifi on asks first, then gives a link, its QR code and how long it
   await qrButton.click();
   await expect(qrButton).toHaveAttribute('aria-pressed', 'true');
   // What a phone's camera would read from the picture.
-  const scanned = await qr.evaluate(async (svg) => {
+  const side = 400;
+  const pixels = await qr.evaluate(async (svg, size) => {
     const image = new globalThis.Image();
     image.src = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
     await image.decode();
-    const canvas = Object.assign(globalThis.document.createElement('canvas'), { width: 400, height: 400 });
-    canvas.getContext('2d').drawImage(image, 0, 0, 400, 400);
-    const found = await new globalThis.BarcodeDetector({ formats: ['qr_code'] }).detect(canvas);
-    return found[0]?.rawValue ?? '';
-  });
+    const canvas = Object.assign(globalThis.document.createElement('canvas'), { width: size, height: size });
+    const context2d = canvas.getContext('2d');
+    context2d.drawImage(image, 0, 0, size, size);
+    return [...context2d.getImageData(0, 0, size, size).data];
+  }, side);
+  const scanned = jsQR(Uint8ClampedArray.from(pixels), side, side)?.data;
   expect(scanned === (await share.link.inputValue()), 'the QR code reads as the link').toBe(true);
   await qrButton.click();
   await expect(qr).toBeHidden();

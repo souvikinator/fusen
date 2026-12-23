@@ -71,14 +71,10 @@ func TestWorkerOnWrangler(t *testing.T) {
 	if header.Get("Referrer-Policy") != "no-referrer" {
 		t.Errorf("guest answers must not leak the link: %v", header)
 	}
-	got, gotHeader, served := ana.do("GET", "content?v=1", nil, nil)
+	got, gotHeader, served := ana.do("GET", "content", nil, nil)
 	if got != http.StatusOK || served != content ||
-		!strings.HasPrefix(gotHeader.Get("Content-Security-Policy"), "sandbox") || !strings.Contains(gotHeader.Get("Cache-Control"), "immutable") {
+		!strings.HasPrefix(gotHeader.Get("Content-Security-Policy"), "sandbox") || gotHeader.Get("Cache-Control") != "no-store" {
 		t.Fatalf("content: %d %v, %d bytes of %d", got, gotHeader, len(served), len(content))
-	}
-	_, gotHeader, _ = ana.do("GET", "content", nil, nil)
-	if gotHeader.Get("Cache-Control") != "no-store" {
-		t.Errorf("content asked for without its version may change: %v", gotHeader)
 	}
 
 	nudges := make(chan struct{}, 8)

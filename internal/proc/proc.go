@@ -50,7 +50,6 @@ func watchPid(ctx context.Context, pid int, every time.Duration) (context.Contex
 	if pid <= 1 {
 		return ctx, cancel
 	}
-	isParent := os.Getppid() == pid
 	go func() {
 		ticker := time.NewTicker(every)
 		defer ticker.Stop()
@@ -59,7 +58,7 @@ func watchPid(ctx context.Context, pid int, every time.Duration) (context.Contex
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if gone(pid, isParent) {
+				if !Exists(pid) {
 					cancel()
 					return
 				}
@@ -67,15 +66,6 @@ func watchPid(ctx context.Context, pid int, every time.Duration) (context.Contex
 		}
 	}()
 	return ctx, cancel
-}
-
-// gone reports whether pid has exited. A killed parent can linger as a
-// zombie that kill still finds, but its children are re-parented at once.
-func gone(pid int, isParent bool) bool {
-	if isParent && os.Getppid() != pid {
-		return true
-	}
-	return !Exists(pid)
 }
 
 // IsAdopter reports whether pid, the parent of a process, is not what started it: the system's first process adopts
@@ -86,7 +76,8 @@ func IsAdopter(pid int) bool {
 	return pid == first && errors.Is(unix.Kill(pid, 0), unix.EPERM)
 }
 
-// Exists reports whether a process with this pid exists.
+// Exists reports whether a process with this pid exists. One that has exited doesn't, though the system lists it as a
+// zombie until its parent takes note, which may be never.
 func Exists(pid int) bool {
-	return pid > 0 && !errors.Is(unix.Kill(pid, 0), unix.ESRCH)
+	return pid > 0 && !errors.Is(unix.Kill(pid, 0), unix.ESRCH) && !isZombie(pid)
 }

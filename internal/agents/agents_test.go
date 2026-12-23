@@ -102,7 +102,7 @@ func TestInstallKeepsUserConfigAndIsIdempotent(t *testing.T) {
 		t.Fatalf("Stop groups = %+v", stop)
 	}
 	ended := stop[1].Hooks[0]
-	if ended.Command != `'/opt/fusen bin/fusen' hook turn-ended --agent claude` || ended.AsyncRewake {
+	if ended.Command != `exec '/opt/fusen bin/fusen' hook turn-ended --agent claude` || ended.AsyncRewake {
 		t.Errorf("claude stop hook = %+v", ended)
 	}
 	_, statErr := os.Stat(settings + ".bak")
@@ -306,7 +306,7 @@ func TestInstallingTwiceUnderAnyNameAddsOneHook(t *testing.T) {
 	var settings hookFile
 	readJSON(t, filepath.Join(home, ".claude", "settings.json"), &settings)
 	stop := settings.Hooks["Stop"]
-	if len(stop) != 1 || stop[0].Hooks[0].Command != "/opt/bin/tg hook turn-ended --agent claude" {
+	if len(stop) != 1 || stop[0].Hooks[0].Command != "exec /opt/bin/tg hook turn-ended --agent claude" {
 		t.Errorf("Stop hooks = %+v", stop)
 	}
 }
@@ -345,13 +345,13 @@ func TestClaudeGetsHooksForEveryWayATurnEnds(t *testing.T) {
 	home := t.TempDir()
 	install(t, claude, home, "/opt/bin/fusen", false)
 	got := claudeHooks(t, home)
-	ended := commandHook{Type: "command", Command: "/opt/bin/fusen hook turn-ended --agent claude", Timeout: int(TurnEndTimeout.Seconds())}
-	listen := commandHook{Type: "command", Command: "/opt/bin/fusen hook listen --agent claude", AsyncRewake: true, Timeout: int(ListenTimeout.Seconds())}
-	pending := commandHook{Type: "command", Command: "/opt/bin/fusen hook pending-comments --agent claude"}
+	ended := commandHook{Type: "command", Command: "exec /opt/bin/fusen hook turn-ended --agent claude", Timeout: int(TurnEndTimeout.Seconds())}
+	listen := commandHook{Type: "command", Command: "exec /opt/bin/fusen hook listen --agent claude", AsyncRewake: true, Timeout: int(ListenTimeout.Seconds())}
+	pending := commandHook{Type: "command", Command: "exec /opt/bin/fusen hook pending-comments --agent claude"}
 	resumed := listen
-	resumed.Command = "/opt/bin/fusen hook resumed --agent claude"
+	resumed.Command = "exec /opt/bin/fusen hook resumed --agent claude"
 	left := ended
-	left.Command = "/opt/bin/fusen hook session-ended --agent claude"
+	left.Command = "exec /opt/bin/fusen hook session-ended --agent claude"
 	want := map[string][]commandHook{
 		"SessionStart":     {resumed},
 		"SessionEnd":       {left},
@@ -393,10 +393,10 @@ func TestCodexGetsExactlyTheStopAndPromptHooks(t *testing.T) {
 		}
 	}
 	want := map[string][]commandHook{
-		"Stop": {{Type: "command", Command: "/opt/bin/fusen hook turn-ended --agent codex", Timeout: int(TurnEndTimeout.Seconds())}},
+		"Stop": {{Type: "command", Command: "exec /opt/bin/fusen hook turn-ended --agent codex", Timeout: int(TurnEndTimeout.Seconds())}},
 		"UserPromptSubmit": {
-			{Type: "command", Command: "/opt/bin/fusen hook pending-comments --agent codex"},
-			{Type: "command", Command: "/opt/bin/fusen hook listen --agent codex"},
+			{Type: "command", Command: "exec /opt/bin/fusen hook pending-comments --agent codex"},
+			{Type: "command", Command: "exec /opt/bin/fusen hook listen --agent codex"},
 		},
 	}
 	if len(got) != len(want) {
@@ -446,11 +446,11 @@ func TestInstallingOverEveryOldRowLeavesOnlyTheNewOnes(t *testing.T) {
 		return out
 	}
 	for event, want := range map[string][]string{
-		"Stop":             {"say done", "/opt/bin/fusen hook turn-ended --agent claude"},
-		"StopFailure":      {"/opt/bin/fusen hook turn-ended --agent claude"},
-		"Interrupt":        {"say stopped", "/opt/bin/fusen hook turn-ended --agent claude"},
-		"UserPromptSubmit": {"say typed", "/opt/bin/fusen hook pending-comments --agent claude", "/opt/bin/fusen hook listen --agent claude"},
-		"SessionStart":     {"say hello", "/opt/bin/fusen hook resumed --agent claude"},
+		"Stop":             {"say done", "exec /opt/bin/fusen hook turn-ended --agent claude"},
+		"StopFailure":      {"exec /opt/bin/fusen hook turn-ended --agent claude"},
+		"Interrupt":        {"say stopped", "exec /opt/bin/fusen hook turn-ended --agent claude"},
+		"UserPromptSubmit": {"say typed", "exec /opt/bin/fusen hook pending-comments --agent claude", "exec /opt/bin/fusen hook listen --agent claude"},
+		"SessionStart":     {"say hello", "exec /opt/bin/fusen hook resumed --agent claude"},
 	} {
 		if !slices.Equal(commands(event), want) {
 			t.Errorf("%s = %v, want %v", event, commands(event), want)

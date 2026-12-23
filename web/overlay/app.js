@@ -186,11 +186,8 @@ function useBase() {
   const [ui, dispatch] = useReducer(uiReducer, initialUi, startUi);
   const frame = useFrame(dispatch);
   const toaster = useToast();
-  const { showVersion, reloadPage } = frame;
-  const onNewVersion = useCallback(
-    (version) => (IS_ON_LINK ? showVersion(version) : reloadPage()),
-    [showVersion, reloadPage],
-  );
+  const { showNewVersion, reloadPage } = frame;
+  const onNewVersion = IS_ON_LINK ? showNewVersion : reloadPage;
   const guestName = useGuestName();
   const serverVersion = useServerVersion();
   const data = usePageData({
