@@ -3,6 +3,7 @@ package snapshot
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -43,6 +44,7 @@ const (
 	srcAttr  = "src"
 	hrefAttr = "href"
 	cssType  = "text/css"
+	oggType  = "audio/ogg"
 )
 
 var inlinable = map[string][]string{
@@ -59,6 +61,9 @@ var inlinable = map[string][]string{
 // frameTags show another page inside this one. A shared copy can't carry a page from the folder, so such a frame is
 // left empty: its address would load the share host's own page instead.
 var frameTags = []string{"iframe", "frame"}
+
+// srcsetTags offer the browser several files for one picture, to choose from by screen.
+var srcsetTags = []string{"img", "source"}
 
 var addresses = map[string][]string{
 	"a":      {hrefAttr},
@@ -163,7 +168,7 @@ func (b *builder) inlineTag(token *html.Token) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if value != "" && value != attr.Val {
+		if value != attr.Val {
 			attr.Val = value
 			changed = true
 		}
@@ -171,12 +176,14 @@ func (b *builder) inlineTag(token *html.Token) (bool, error) {
 	return changed, nil
 }
 
-// packedValue is what an attribute of tag becomes in the shared copy; "" keeps it as it is. attrs are the tag's
-// attributes whose files get packed in.
+// packedValue is what an attribute of tag is in the shared copy. attrs are the tag's attributes whose files get packed in.
 func (b *builder) packedValue(tag string, attrs []string, attr *html.Attribute) (string, error) {
 	switch {
 	case slices.Contains(attrs, attr.Key):
-		return b.dataURL(attr.Val, "")
+		packed, err := b.dataURL(attr.Val, "")
+		return cmp.Or(packed, attr.Val), err
+	case attr.Key == "srcset" && slices.Contains(srcsetTags, tag):
+		return b.packedSrcset(attr.Val)
 	case attr.Key == srcAttr && slices.Contains(frameTags, tag):
 		return emptyFrame(attr.Val), nil
 	case attr.Key == "style" && strings.Contains(attr.Val, "url("):
@@ -184,7 +191,7 @@ func (b *builder) packedValue(tag string, attrs []string, attr *html.Attribute) 
 		return string(css), err
 	default:
 		b.noteAddress(tag, attr)
-		return "", nil
+		return attr.Val, nil
 	}
 }
 
@@ -198,10 +205,6 @@ func emptyFrame(src string) string {
 }
 
 func (b *builder) noteAddress(tag string, attr *html.Attribute) {
-	if attr.Key == "srcset" && attr.Val != "" {
-		b.skip(fmt.Sprintf("srcset on <%s>: viewers get the src image instead", tag))
-		return
-	}
 	if !slices.Contains(addresses[tag], attr.Key) {
 		return
 	}
@@ -273,6 +276,10 @@ func isStylesheet(ref string) bool {
 }
 
 func (b *builder) dataURL(ref, dir string) (string, error) {
+	if isRooted(ref) {
+		b.skip(ref + ": starts with /, which isn't the page's folder; use a path relative to the page")
+		return "", nil
+	}
 	rel, ok := localPath(ref)
 	if !ok {
 		return "", nil
@@ -340,13 +347,23 @@ func (b *builder) read(rel string) ([]byte, error) {
 	return data, nil
 }
 
+// sitePath is the path in ref when ref names no other site.
+func sitePath(ref string) string {
+	parsed, err := url.Parse(strings.TrimSpace(ref))
+	if err != nil || parsed.Scheme != "" || parsed.Host != "" {
+		return ""
+	}
+	return parsed.Path
+}
+
+func isRooted(ref string) bool { return strings.HasPrefix(sitePath(ref), "/") }
+
 func localPath(ref string) (string, bool) {
-	ref = strings.TrimSpace(ref)
-	parsed, err := url.Parse(ref)
-	if err != nil || parsed.Scheme != "" || parsed.Host != "" || parsed.Path == "" || strings.HasPrefix(parsed.Path, "/") {
+	file := sitePath(ref)
+	if file == "" || strings.HasPrefix(file, "/") {
 		return "", false
 	}
-	clean := path.Clean(parsed.Path)
+	clean := path.Clean(file)
 	if clean == "." {
 		return "", false
 	}
@@ -368,8 +385,11 @@ var mediaTypes = map[string]string{
 	".json": "application/json", ".txt": "text/plain", ".csv": "text/csv", ".pdf": "application/pdf",
 	".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 	".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif", ".ico": "image/x-icon",
-	".mp4": "video/mp4", ".webm": "video/webm", ".mp3": "audio/mpeg", ".wav": "audio/wav",
-	".woff": "font/woff", ".woff2": "font/woff2",
+	".bmp": "image/bmp", ".apng": "image/apng",
+	".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".ogv": "video/ogg", ".mov": "video/quicktime",
+	".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".aac": "audio/aac", ".flac": "audio/flac",
+	".ogg": oggType, ".oga": oggType, ".opus": oggType,
+	".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf",
 }
 
 // MediaType is a file's media type, going by its name.

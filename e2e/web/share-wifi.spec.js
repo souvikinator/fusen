@@ -233,6 +233,40 @@ test('a page that changes with Turn on open goes out as it now is, complete in t
   expect(await localReferences(file)).toEqual([]);
 });
 
+const square = (side) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${side}" height="${side}"><rect width="${side}" height="${side}"/></svg>`;
+
+// Pictures that offer the browser a choice, by how sharp the screen is and by its colours, and a sound.
+const MEDIA = `<img id="sharp" alt="" src="plain.svg" srcset="plain.svg 1x, sharp.svg 2x">
+<img id="gap" alt="" src="plain.svg" srcset="missing.svg 2x">
+<picture><source media="(prefers-color-scheme: dark)" srcset="night.svg"><img id="night" alt="" src="plain.svg"></picture>
+<audio id="beep" src="beep.m4a" controls></audio>`;
+
+test('people who open the link get the pictures made for their screen, and sound that plays', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  // How wide each picture is says which file it is; a sharp one counts half on a sharp screen.
+  site.write('plain.svg', square(10));
+  site.write('sharp.svg', square(60));
+  site.write('night.svg', square(50));
+  site.write('beep.m4a', fs.readFileSync(new URL('files/beep.m4a', import.meta.url)));
+  await openReport(site, sandbox, reportPage({ extra: MEDIA }));
+  const link = await shareOnWifi(page);
+
+  const guest = collaborator(await join({ deviceScaleFactor: 2, colorScheme: 'dark' }));
+  await visit(guest.page, link);
+
+  const { content } = guest;
+  await expect(content.locator('#sharp')).toHaveJSProperty('naturalWidth', 30);
+  await expect(content.locator('#gap')).toHaveJSProperty('naturalWidth', 10);
+  await expect(content.locator('#night')).toHaveJSProperty('naturalWidth', 50);
+  const beep = content.locator('#beep');
+  await expect.poll(() => beep.evaluate((audio) => audio.error?.message ?? audio.duration)).toBeCloseTo(0.3, 1);
+});
+
 test('a wifi link made on another network is paused until it is shared on this one', async ({
   site,
   sandbox,
