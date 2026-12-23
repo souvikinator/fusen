@@ -17,7 +17,8 @@ export function usePageData({ onNewVersion, onServerBack, onServerVersion, flash
   const [data, setData] = useState(
     () => SHIPPED_VIEW ?? { page: null, threads: [], people: [], agent: { state: 'offline' } },
   );
-  const [isServerDown, setServerDown] = useState(false);
+  // Why the server is lost, 'stopped' or 'updating', or null while it isn't.
+  const [serverLost, setServerLost] = useState(null);
   // sharingNews counts the server's word that a place the page is shared to works differently now.
   const [sharingNews, setSharingNews] = useState(0);
   const latest = useRef(0);
@@ -54,9 +55,9 @@ export function usePageData({ onNewVersion, onServerBack, onServerVersion, flash
     const onBusy = (reason) => flash(reason, ERROR_TOAST_MS);
     const onSharing = () => setSharingNews((count) => count + 1);
     const onFailed = (error) => flash(`Couldn't load the latest comments: ${error.message}`, ERROR_TOAST_MS);
-    const onDown = () => setServerDown(true);
+    const onDown = (why) => setServerLost(why);
     const onUp = async () => {
-      setServerDown(false);
+      setServerLost(null);
       // Nothing watched the page's files while the server was away, and a restarted server no longer knows which files
       // the page uses: loading the page again shows it as it is now, and tells the server.
       onServerBack();
@@ -83,7 +84,7 @@ export function usePageData({ onNewVersion, onServerBack, onServerVersion, flash
     );
   }, [reload, flash, onNewVersion, onServerBack, onServerVersion, name]);
 
-  return { ...data, isServerDown, sharingNews, reload };
+  return { ...data, serverLost, sharingNews, reload };
 }
 
 // Resolves to false when the change could not be loaded, so Live tells it again.

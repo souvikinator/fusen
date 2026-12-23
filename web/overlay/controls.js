@@ -17,7 +17,7 @@ import { PagesPalette } from './palette.js';
 import { SharePanel, stuckPlace, useSharing } from './share.js';
 import { agentStatus, barTools, commentHint, menuRows, spotNote } from './state.js';
 import { Sheet } from './thread.js';
-import { RELOAD_TOAST, UpdateCard, UpdateDetails, useUpdate } from './update.js';
+import { UpdateCard, UpdateDetails, updateToastOf, useUpdate } from './update.js';
 import { ERROR_TOAST_MS, NOBODY } from './util.js';
 
 function toolControls({ app, owner, setMenuByKey }) {
@@ -110,9 +110,14 @@ function changesPill(frame) {
 const REPLACED_PHONE_TOAST = { text: 'This phone link was replaced. Scan the new code to keep owner controls.' };
 
 function notices(app, owner) {
-  const { ui, frame, toaster, isPhone } = app;
+  const { ui, frame, toaster, isPhone, data, serverVersion } = app;
   const isHinting = ui.mode === 'comment' && ui.composer === null;
   const pill = owner ? owner.pill : changesPill(frame);
+  const updateToast = updateToastOf({
+    own: owner?.updateToast,
+    isReplaced: serverVersion.isChanged,
+    serverLost: data.serverLost,
+  });
   return [
     isHinting && {
       key: 'hint',
@@ -123,8 +128,7 @@ function notices(app, owner) {
       key: `toast:${toaster.toast.key}`,
       content: html`<${Toast} toast=${toaster.toast} onDone=${toaster.dismiss} />`,
     },
-    owner?.updateToast && { key: 'update', content: html`<${Toast} toast=${owner.updateToast} />` },
-    app.serverVersion.isChanged && { key: 'reload', content: html`<${Toast} toast=${RELOAD_TOAST} />` },
+    updateToast && { key: 'update', content: html`<${Toast} toast=${updateToast} />` },
     IS_REPLACED_PHONE && { key: 'replaced', content: html`<${Toast} toast=${REPLACED_PHONE_TOAST} />` },
   ];
 }
@@ -135,7 +139,7 @@ export function Controls({ app, owner }) {
   const drag = useBarDrag(app.spot, app.keepSpot, app.onBox);
   const closePanel = useCallback(() => dispatch({ type: 'closePanel' }), [dispatch]);
   useDismissOnPressOutside(drag.dock, ui.panel !== null, closePanel);
-  const status = viewer === 'guest' ? undefined : agentStatus(data.agent, data.threads, data.isServerDown);
+  const status = viewer === 'guest' ? undefined : agentStatus(data.agent, data.threads, data.serverLost);
   const bar = html`<${Toolbar} tools=${barTools(viewer, ui.isFolded)} controls=${toolControls({ app, owner, setMenuByKey })}
     status=${status} isFolded=${ui.isFolded} drag=${drag} onUnfold=${() => dispatch({ type: 'toggleToolbar' })} />`;
   const pops = [panelPop({ app, owner, isMenuByKey }), ...notices(app, owner)];

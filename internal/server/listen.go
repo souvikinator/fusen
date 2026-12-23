@@ -68,12 +68,18 @@ func (s *Server) Serve(ctx context.Context, ownerListener, contentListener net.L
 		"content", "http://"+contentListener.Addr().String(), "version", s.version)
 
 	var err error
+	goodbye := uint16(socketStopped)
 	select {
 	case err = <-served:
 		err = fmt.Errorf("serve: %w", err)
 	case <-ctx.Done():
 	case <-s.stopping:
+		if s.isUpdating {
+			goodbye = socketUpdating
+		}
 	}
+	// Before anything else ends: agents hanging up and guests leaving would each be news for the open pages.
+	s.hub.leave(goodbye, shutdownGrace)
 	cancel()
 	var wg sync.WaitGroup
 	for _, srv := range []*http.Server{owner, content} {

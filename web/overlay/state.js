@@ -404,10 +404,12 @@ export const markedBy = (plan) => (plan.withdraw === null ? plan.remove : [plan.
 
 const AGENT_TEXT = { listening: 'Agent is listening', working: 'Agent is working', offline: 'Agent isn’t connected' };
 
+const LOST_TEXT = { stopped: 'fusen isn’t running', updating: 'fusen is updating' };
+
 // The agent state is the server's word, so while the page has lost the server it says so instead.
-export function agentStatus(agent, threads, isServerDown) {
-  if (isServerDown) {
-    return { state: 'stopped', isWorking: false, tip: 'fusen isn’t running' };
+export function agentStatus(agent, threads, serverLost = null) {
+  if (serverLost !== null) {
+    return { state: serverLost, isWorking: false, tip: LOST_TEXT[serverLost] };
   }
   const busy = workingOn(threads, agent.state).length;
   const isWorking = agent.state === 'working';
@@ -446,6 +448,21 @@ export function menuRows(viewer, { canUpdate = false, hasSite = false }) {
 export function heardVersion(first, heard) {
   const known = first ?? heard;
   return { first: known, isNew: heard !== known };
+}
+
+// The one thing to say about updates: that one failed, else that fusen is back as another version, else that it is
+// updating, by name in the tab the update was started from.
+export function updateNews({ own, isReplaced, serverLost }) {
+  if (own?.tone === 'bad') {
+    return 'own';
+  }
+  if (isReplaced && serverLost === null) {
+    return 'updated';
+  }
+  if (own) {
+    return 'own';
+  }
+  return serverLost === 'updating' ? 'updating' : null;
 }
 
 export function updateOutcome(update, from) {

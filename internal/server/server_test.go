@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -661,37 +662,81 @@ func TestTabsHearWhenAFileThePageUsesChanges(t *testing.T) {
 	opened.hears(eventReload)
 }
 
-func TestStopEndsServe(t *testing.T) {
+func TestStopEndsServeAndTellsOpenTabsWhy(t *testing.T) {
 	t.Parallel()
-	cfg := config.Config{Port: 4747, GuestPort: 0, ContentPort: 4749, Home: t.TempDir()}
-	s, err := New(Options{Config: cfg, Version: "test", Logger: quietLogger()})
+	for name, test := range map[string]struct {
+		body string
+		code int
+	}{
+		"for good":                        {"", socketStopped},
+		"for good, said so":               {`{"updating": false}`, socketStopped},
+		"to come back as another version": {`{"updating": true}`, socketUpdating},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			testStop(t, test.body, test.code)
+		})
+	}
+}
+
+func testStop(t *testing.T, body string, code int) {
+	t.Helper()
+	home := t.TempDir()
+	s, err := New(Options{Config: config.Config{Port: 4747, GuestPort: 0, ContentPort: 4749, Home: home}, Version: "test", Logger: quietLogger()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	file := filepath.Join(home, "plan.html")
+	err = os.WriteFile(file, []byte("<p>x</p>"), 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
-	content, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	listen := func() net.Listener {
+		listener, listenErr := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if listenErr != nil {
+			t.Fatal(listenErr)
+		}
+		return listener
 	}
+	owner, content := listen(), listen()
 	served := make(chan error, 1)
 	go func() { served <- s.Serve(t.Context(), owner, content) }()
+	base := "http://" + owner.Addr().String()
+	post := func(path, body string, out any) {
+		req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodPost, base+path, strings.NewReader(body))
+		if reqErr != nil {
+			t.Fatal(reqErr)
+		}
+		req.Header.Set("X-Fusen", "1")
+		req.Header.Set(config.KeyHeader, s.key)
+		resp, reqErr := http.DefaultClient.Do(req)
+		if reqErr != nil {
+			t.Fatal(reqErr)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		reqErr = json.NewDecoder(resp.Body).Decode(out)
+		if reqErr != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d, %v", path, resp.StatusCode, reqErr)
+		}
+	}
+	var opened struct {
+		Page struct {
+			ID string `json:"id"`
+		} `json:"page"`
+	}
+	post("/api/pages", `{"file": `+strconv.Quote(file)+`, "session": "s1", "cwd": `+strconv.Quote(home)+`}`, &opened)
+	socket := base + "/api/pages/" + opened.Page.ID + "/socket"
+	open, err := dialTab(t, http.DefaultClient, socket, ownOrigin(t, socket))
+	if err != nil {
+		t.Fatal(err)
+	}
+	open.next()
 
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+owner.Addr().String()+"/api/stop", http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("X-Fusen", "1")
-	req.Header.Set(config.KeyHeader, s.key)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("stop: %d", resp.StatusCode)
+	post("/api/stop", body, &struct{}{})
+
+	got, _ := closeOf(t, open)
+	if got != code {
+		t.Errorf("the open tab was closed with %d, want %d", got, code)
 	}
 	select {
 	case err := <-served:

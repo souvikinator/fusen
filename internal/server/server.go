@@ -41,6 +41,8 @@ type Server struct {
 	key          string
 	stopping     chan struct{}
 	stopRequests sync.Once
+	// isUpdating is set before stopping is closed: fusen stops to come back as another version.
+	isUpdating bool
 
 	store    *store.Store
 	presence *presence.Tracker

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -110,6 +112,51 @@ func TestStopWaitsUntilTheProcessIsGone(t *testing.T) {
 	err = syscall.Kill(pid, 0)
 	if !errors.Is(err, syscall.ESRCH) {
 		t.Errorf("Stop returned while the process still ran: %v", err)
+	}
+}
+
+func TestARestartForAnotherVersionSaysItIsUpdating(t *testing.T) {
+	t.Parallel()
+	const gone = `{"pid": 2147483646, "version": "v1"}`
+	for name, test := range map[string]struct {
+		stop func(c *Client) error
+		want string
+	}{
+		"a plain stop": {func(c *Client) error {
+			_, err := c.Stop(t.Context())
+			return err
+		}, `{"updating":false}`},
+		"a stop to update": {func(c *Client) error {
+			_, err := c.StopToUpdate(t.Context())
+			return err
+		}, `{"updating":true}`},
+		"another version taking over": {func(c *Client) error {
+			err := c.EnsureRunning(t.Context(), "/nonexistent/fusen", "v2")
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}, `{"updating":true}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			asked := make(chan string, 1)
+			fake := newFusen(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/stop" {
+					body, _ := io.ReadAll(r.Body)
+					asked <- strings.TrimSpace(string(body))
+				}
+				_, _ = w.Write([]byte(gone))
+			})
+			err := test.stop(New(fake.cfg))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := <-asked
+			if got != test.want {
+				t.Errorf("asked with %s, want %s", got, test.want)
+			}
+		})
 	}
 }
 
