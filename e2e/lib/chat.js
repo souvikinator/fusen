@@ -57,6 +57,9 @@ function chatIn(terminal, agent) {
   };
   const startNew = async () => {
     await command(agent.newChatCommand);
+    if (agent.hasStartedNew) {
+      await onScreen(agent.hasStartedNew, 'a new chat is started');
+    }
     await ready();
   };
 
