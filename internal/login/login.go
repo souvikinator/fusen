@@ -6,16 +6,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"html"
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/endpoints"
 
 	"github.com/souvikinator/fusen/internal/token"
+	"github.com/souvikinator/fusen/web"
 )
 
 // Flow is how a service logs the owner in.
@@ -197,13 +198,7 @@ func (s Service) browser(ctx context.Context, clientID string, prompt Prompt) (*
 	mux := http.NewServeMux()
 	mux.HandleFunc(back.Path, func(w http.ResponseWriter, r *http.Request) {
 		answer := readCallback(r, state)
-		message := "Logged in to " + s.Label + ". You can close this tab."
-		if answer.err != nil {
-			message = "fusen couldn't log in: " + answer.err.Error()
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = fmt.Fprintf(w, "<!doctype html><title>fusen</title><p style=\"font:16px system-ui;margin:3em\">%s</p>",
-			html.EscapeString(message))
+		s.showResult(w, answer.err)
 		select {
 		case answers <- answer:
 		default:
@@ -234,6 +229,33 @@ func (s Service) browser(ctx context.Context, clientID string, prompt Prompt) (*
 			return nil, fmt.Errorf("trade the code for a token: %w", err)
 		}
 		return tok, nil
+	}
+}
+
+// showResult sends the browser its page whole before it returns: the login, and the server with it, may end as soon as
+// it has the answer.
+func (s Service) showResult(w http.ResponseWriter, result error) {
+	page := s.callbackPage(result)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Content-Length", strconv.Itoa(len(page)))
+	if result != nil {
+		w.WriteHeader(http.StatusBadRequest)
+	}
+	_, _ = w.Write(page)
+	_ = http.NewResponseController(w).Flush() // Fails only when the browser is gone, and then nobody waits for the page.
+}
+
+// callbackPage is what the browser shows once the service sends it back. It words each outcome itself: the text the
+// request carried never reaches the page.
+func (s Service) callbackPage(err error) []byte {
+	again := " To try again, run fusen connect " + s.Name + " in your terminal."
+	switch {
+	case err == nil:
+		return web.Notice("", "Logged in to "+s.Label, "You can close this tab. fusen finishes the setup in your terminal.")
+	case errors.Is(err, errDenied):
+		return web.Notice("", "Couldn't log in to "+s.Label, s.Label+" didn't give fusen access."+again)
+	default:
+		return web.Notice("", "Couldn't log in to "+s.Label, "This link belongs to an earlier login."+again)
 	}
 }
 

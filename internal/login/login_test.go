@@ -1,13 +1,16 @@
 package login
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -260,52 +263,80 @@ func TestBrowserLoginStopsBeforeTheBrowserWhenTheServiceRefusesTheRequest(t *tes
 	}
 }
 
-func TestTheCallbackPageShowsARefusalAsText(t *testing.T) {
+// shown is what a browser got from the callback address.
+type shown struct {
+	status int
+	page   string
+	err    error
+}
+
+func fetchPage(address string) shown {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, address, http.NoBody)
+	if err != nil {
+		return shown{err: err}
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return shown{err: err}
+	}
+	page, err := io.ReadAll(resp.Body)
+	return shown{status: resp.StatusCode, page: string(page), err: errors.Join(err, resp.Body.Close())}
+}
+
+func TestTheBrowserShowsHowTheLoginWent(t *testing.T) {
 	t.Parallel()
-	service := browserService(t, (&fakeAuthServer{}).serve(t).URL)
-	var page, kind string
-	prompt := Prompt{
-		Printf: func(string, ...any) {},
-		Open: func(address string) {
-			asked, err := url.Parse(address)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			answer := url.Values{
-				"error":             {`"><img src=x onerror=alert(1)>`},
-				"error_description": {"</p><script>alert(1)</script>"},
-				"state":             {asked.Query().Get("state")},
-			}
-			back := asked.Query().Get("redirect_uri") + "?" + answer.Encode()
-			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, back, http.NoBody)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			resp, err := http.DefaultClient.Do(req)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			body, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Error(err)
-			}
-			err = resp.Body.Close()
-			if err != nil {
-				t.Error(err)
-			}
-			page, kind = string(body), resp.Header.Get("Content-Type")
+	markup := url.Values{"error": {`"><img src=x onerror=alert(1)>`}, "error_description": {"</p><script>alert(1)</script>"}}
+	cases := map[string]struct {
+		answer        url.Values
+		state         string
+		ends          error
+		status        int
+		heading, line string
+	}{
+		"logged in": {
+			answer: url.Values{"code": {"the-code"}}, status: http.StatusOK,
+			heading: "Logged in to Cloudflare", line: "You can close this tab.",
+		},
+		"refused, with markup in the reason": {
+			answer: markup, ends: errDenied, status: http.StatusBadRequest,
+			heading: "Couldn't log in to Cloudflare", line: "Cloudflare didn't give fusen access. To try again, run fusen connect cloudflare",
+		},
+		"an answer to another login": {
+			answer: url.Values{"code": {"the-code"}}, state: "someone-else", ends: errState, status: http.StatusBadRequest,
+			heading: "Couldn't log in to Cloudflare", line: "This link belongs to an earlier login. To try again, run fusen connect cloudflare",
 		},
 	}
-	_, err := service.Login(context.Background(), "client-1", prompt)
-	if !errors.Is(err, errDenied) {
-		t.Errorf("err = %v", err)
-	}
-	if !strings.HasPrefix(kind, "text/html") || strings.Contains(page, "<img") || strings.Contains(page, "<script") ||
-		!strings.Contains(page, "&lt;img src=x onerror=alert(1)&gt; &lt;/p&gt;&lt;script&gt;") {
-		t.Errorf("the callback page (%s) carries the refusal as markup:\n%s", kind, page)
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			service := browserService(t, (&fakeAuthServer{}).serve(t).URL)
+			got := make(chan shown, 1)
+			prompt := Prompt{Printf: func(string, ...any) {}, Open: func(address string) {
+				asked, err := url.Parse(address)
+				if err != nil {
+					t.Error(err)
+				}
+				query := maps.Clone(c.answer)
+				query.Set("state", cmp.Or(c.state, asked.Query().Get("state")))
+				// Like a real browser, it loads the page while the login goes on, and may end.
+				go func() { got <- fetchPage(service.Redirect + "?" + query.Encode()) }()
+			}}
+			_, err := service.Login(context.Background(), "client-1", prompt)
+			if !errors.Is(err, c.ends) {
+				t.Fatalf("the login ended with %v, not %v", err, c.ends)
+			}
+			result := <-got
+			if result.err != nil || result.status != c.status || !strings.HasSuffix(strings.TrimSpace(result.page), "</html>") {
+				t.Fatalf("the page didn't arrive whole: status %d, %v\n%s", result.status, result.err, result.page)
+			}
+			text := html.UnescapeString(result.page)
+			if !strings.Contains(text, "<h1>"+c.heading+"</h1>") || !strings.Contains(text, c.line) {
+				t.Errorf("the page doesn't say %q and %q:\n%s", c.heading, c.line, result.page)
+			}
+			if strings.Contains(text, "alert(1)") || strings.Contains(text, "See how fusen works") || strings.Contains(text, "{{") {
+				t.Errorf("the page has the request's text, fusen's pitch or an empty slot:\n%s", result.page)
+			}
+		})
 	}
 }
 
