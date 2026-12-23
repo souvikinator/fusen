@@ -102,6 +102,36 @@ test('open a page from the home page', async ({ site, sandbox, page }) => {
   await expect(review.tool('Comment (C)')).toBeVisible();
 });
 
+test('the home page says when fusen stops, keeps its list, and clears up when fusen is back', async ({
+  site,
+  sandbox,
+  page,
+}) => {
+  // The home page asks for its list again every ten seconds.
+  test.slow();
+  await twoPages(site);
+  const pages = page.getByRole('region', { name: 'Pages' });
+  const search = pages.getByRole('combobox', { name: 'Search pages' });
+  const lost = page.getByRole('alert');
+  await page.goto(`http://fusen.localhost:${sandbox.env.FUSEN_PORT}/`);
+  await expect(pages.getByRole('option')).toHaveCount(2);
+  await search.fill('Latency');
+  await expect(pages.getByRole('option')).toHaveCount(1);
+  await expect(lost).toHaveCount(0);
+
+  await sandbox.fusen(['stop']);
+
+  await expect(lost).toHaveText('fusen isn’t running. Run fusen open to start it again.', { timeout: 20_000 });
+  await expect(lost.locator('code')).toHaveText('fusen open');
+  await expect(search).toHaveValue('Latency');
+  await expect(pages.getByRole('option')).toHaveCount(1);
+
+  await sandbox.serve();
+
+  await expect(lost).toHaveCount(0, { timeout: 20_000 });
+  await expect(pages.getByRole('option')).toHaveCount(1);
+});
+
 test('the website is linked from the ⋯ menu, Pages and the home page', async ({ site, sandbox, page }) => {
   site.write('report.html', PAGE);
   const review = await site.open('report.html');
