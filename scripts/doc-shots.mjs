@@ -3,7 +3,17 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { connect, driverFor, finisher, listen, sleep, startChrome, throwawayFusen, waitFor } from './e2e-lib.mjs';
+import {
+  connect,
+  driverFor,
+  finisher,
+  listen,
+  pageLink,
+  sleep,
+  startChrome,
+  throwawayFusen,
+  waitFor,
+} from './e2e-lib.mjs';
 
 const BIN = path.resolve(process.argv[2] ?? 'dist/fusen');
 const OUT = path.resolve('site/static/img');
@@ -34,7 +44,7 @@ function openPage({ folder, file, title, session }) {
     cwd,
     encoding: 'utf8',
   });
-  return said.match(new RegExp(String.raw`http://127\.0\.0\.1:${PORT}/p/p_[0-9a-f]+/`))[0];
+  return said.match(pageLink(PORT))[0];
 }
 
 for (const page of OTHER_PAGES) {
