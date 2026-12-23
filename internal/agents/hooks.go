@@ -83,7 +83,7 @@ func setFusenHooks(settings *object, rows []hookRow) (bool, error) {
 		found = found || had
 		hooks.set(event, groups)
 	}
-	raw, err := json.Marshal(hooks)
+	raw, err := marshal(hooks)
 	if err != nil {
 		return false, fmt.Errorf("hooks: %w", err)
 	}
@@ -114,7 +114,7 @@ func withFusenHooks(raw json.RawMessage, installing hookGroup) (groups json.RawM
 		}
 	}
 	kept = append(kept, installing)
-	groups, err = json.Marshal(kept)
+	groups, err = marshal(kept)
 	if err != nil {
 		return nil, false, fmt.Errorf("write hook groups: %w", err)
 	}
@@ -133,7 +133,7 @@ func othersHooks(raw json.RawMessage, installing []commandHook) (others json.Raw
 	if len(kept) == 0 {
 		return nil, len(hooks) > 0, nil
 	}
-	others, err = json.Marshal(kept)
+	others, err = marshal(kept)
 	if err != nil {
 		return nil, false, fmt.Errorf("write hooks: %w", err)
 	}

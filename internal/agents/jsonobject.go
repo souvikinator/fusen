@@ -49,7 +49,7 @@ func (o *object) MarshalJSON() ([]byte, error) {
 		if i > 0 {
 			out.WriteByte(',')
 		}
-		key, err := json.Marshal(m.Key)
+		key, err := marshal(m.Key)
 		if err != nil {
 			return nil, fmt.Errorf("write key: %w", err)
 		}
@@ -59,6 +59,19 @@ func (o *object) MarshalJSON() ([]byte, error) {
 	}
 	out.WriteByte('}')
 	return out.Bytes(), nil
+}
+
+// marshal writes value as JSON for a file people read. json.Marshal is for JSON inside HTML: it turns the && of a hook's
+// command into \u0026\u0026.
+func marshal(value any) ([]byte, error) {
+	var out bytes.Buffer
+	encoder := json.NewEncoder(&out)
+	encoder.SetEscapeHTML(false)
+	err := encoder.Encode(value)
+	if err != nil {
+		return nil, fmt.Errorf("encode JSON: %w", err)
+	}
+	return bytes.TrimSuffix(out.Bytes(), []byte("\n")), nil
 }
 
 func (o *object) get(key string) json.RawMessage {

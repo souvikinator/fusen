@@ -380,6 +380,38 @@ func TestClaudeGetsHooksForEveryWayATurnEnds(t *testing.T) {
 	}
 }
 
+func TestInstallLeavesOtherSettingsAsTheyWereWritten(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	file := filepath.Join(home, ".claude", "settings.json")
+	theirs := []string{
+		`"env": {`,
+		`"R&D": "<on>"`,
+		`"command": "make lint && say <done>"`,
+	}
+	err := os.MkdirAll(filepath.Dir(file), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := `{` + theirs[0] + theirs[1] + `}, "hooks": {"Stop": [{"hooks": [{"type": "command", ` + theirs[2] + `}]}]}}`
+	err = os.WriteFile(file, []byte(settings), 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	install(t, claude, home, "/opt/bin/fusen", false)
+
+	after, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range theirs {
+		if !strings.Contains(string(after), line) {
+			t.Errorf("%s is gone from the settings:\n%s", line, after)
+		}
+	}
+}
+
 func TestCodexGetsExactlyTheStopAndPromptHooks(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
