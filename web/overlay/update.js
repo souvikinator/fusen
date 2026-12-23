@@ -83,7 +83,7 @@ function useWatch(run, { onEnded, onLost }) {
   }, [run, onEnded, onLost]);
 }
 
-export function useUpdate({ info, isReplaced, flash, onDetails }) {
+export function useUpdate({ info, isReplaced, serverLost, flash, onDetails }) {
   const [run, setRun] = useState(null);
   const [failure, setFailure] = useState(null);
   const onEnded = useCallback(
@@ -105,7 +105,8 @@ export function useUpdate({ info, isReplaced, flash, onDetails }) {
     },
     [flash],
   );
-  useWatch(run, { onEnded, onLost });
+  // A fusen that didn't come back is asked again once the tab reaches it.
+  useWatch(serverLost === 'stopped' ? null : run, { onEnded, onLost });
 
   const start = useCallback(async () => {
     try {

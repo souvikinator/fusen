@@ -212,6 +212,7 @@ export function OwnerControls({ app }) {
   const update = useUpdate({
     info,
     isReplaced: app.serverVersion.isChanged,
+    serverLost: data.serverLost,
     flash: toaster.flash,
     onDetails: openDetails,
   });
