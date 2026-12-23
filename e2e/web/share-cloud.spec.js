@@ -197,6 +197,32 @@ test('comments, replies and published updates travel between the owner and a col
   await expect(gone).toContainText('I do, from the runbook.');
 });
 
+test('a collaborator who leaves the page and comes back sees the version published last', async ({
+  site,
+  page,
+  cloud: _cloud,
+  join,
+}) => {
+  const { link } = await shared({ site, page });
+  const guest = await arrive(join, link);
+  const heading = guest.content.locator('h1');
+  const publish = async (version) => {
+    site.write('report.html', reportPage({ version }));
+    await sharePanel(page).pill.getByRole('button', { name: 'Publish', exact: true }).click();
+    await expect(sharePanel(page).pill).toBeHidden();
+  };
+  await publish('v2');
+  await expect(heading).toHaveText('Latency RCA v2');
+
+  // An update that arrives on the open page is no step in the browser's history: Back leaves the page.
+  await guest.page.goBack();
+  expect(guest.page.url()).toBe('about:blank');
+  await publish('v3');
+  await guest.page.goForward();
+
+  await expect(heading).toHaveText('Latency RCA v3');
+});
+
 test('the owner’s phone has owner rights: private messages, and deleting what a collaborator wrote', async ({
   site,
   sandbox,

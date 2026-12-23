@@ -20,13 +20,8 @@ const NO_CHANGES = { count: 0, position: -1, isUpdate: false, unpublished: null 
 
 const tell = (type, data = {}) => frameElement.contentWindow?.postMessage({ fusen: type, ...data }, target);
 
-const loadAfresh = () => frameElement.setAttribute('src', frameElement.getAttribute('src'));
-
-function withVersion(version) {
-  const url = new URL(frameElement.getAttribute('src'), location.href);
-  url.searchParams.set('v', String(version));
-  return `${url.pathname}${url.search}`;
-}
+// Replaces what the frame shows. Setting its src would add a step to the browser's history, which Back then undoes.
+const loadAfresh = () => frameElement.contentWindow.location.replace(frameElement.src);
 
 const heard = (shell) => ({
   ready: (message) => {
@@ -206,13 +201,10 @@ export function useFrame(dispatch) {
     }
   }, [post, isReadyNow]);
 
-  const showVersion = useCallback(
-    async (version) => {
-      toMark.current = await pageKeys();
-      frameElement.setAttribute('src', withVersion(version));
-    },
-    [pageKeys],
-  );
+  const showNewVersion = useCallback(async () => {
+    toMark.current = await pageKeys();
+    loadAfresh();
+  }, [pageKeys]);
 
   return {
     isReady: status === 'ready',
@@ -225,7 +217,7 @@ export function useFrame(dispatch) {
     post,
     pageKeys,
     reloadPage,
-    showVersion,
+    showNewVersion,
     goBack: loadAfresh,
   };
 }

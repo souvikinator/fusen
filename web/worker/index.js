@@ -59,7 +59,6 @@ const OWNER = 'owner';
 const guestsOf = (pageId) => `page:${pageId}`;
 const GONE = refusedCode(404);
 const ON_COMMENT = new Set(['public', 'delete']);
-const KEEP = 'private, max-age=31536000, immutable';
 
 export default {
   fetch(request, env) {
@@ -478,8 +477,7 @@ export class Pages extends DurableObject {
         return url.searchParams.has('phone') ? phonePage() : this.shell(page, viewer);
       }
       case 'GET /content': {
-        const isThisVersion = url.searchParams.get('v') === String(page.version);
-        return this.file(page, 'content', page.content_policy, isThisVersion ? KEEP : 'no-store');
+        return this.file(page, 'content', page.content_policy);
       }
       case 'GET /api': {
         return json(200, this.view(page, viewer, await this.keyOf(page, viewer)));
@@ -571,7 +569,7 @@ export class Pages extends DurableObject {
           body.append(`<script type="application/json" id="fusen-view">${view}</script>`, { html: true });
         },
       })
-      .transform(this.file(page, 'shell', page.shell_policy, 'no-store'));
+      .transform(this.file(page, 'shell', page.shell_policy));
     if (viewer === '') {
       response.headers.append('set-cookie', cookieHeader(await newCookie(this.secret)));
     }
@@ -628,13 +626,14 @@ export class Pages extends DurableObject {
     );
   }
 
-  file(page, name, policy, caching) {
+  // Never kept by the browser: going back to the page, or opening its tab again, would show the version from then.
+  file(page, name, policy) {
     const parts = this.rows('SELECT data FROM files WHERE page_id = ? AND name = ? ORDER BY part', page.id, name);
     return new Response(new Blob(parts.map((row) => row.data)), {
       headers: {
         'content-type': 'text/html; charset=utf-8',
         'content-security-policy': policy,
-        'cache-control': caching,
+        'cache-control': 'no-store',
       },
     });
   }

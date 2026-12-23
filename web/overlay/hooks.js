@@ -41,8 +41,10 @@ export function usePageData({ onNewVersion, onServerBack, onServerVersion, flash
   useEffect(() => {
     const refresh = async () => {
       try {
-        const next = IS_ON_LINK ? await reload() : null;
-        onNewVersion(next?.version?.number);
+        if (IS_ON_LINK) {
+          await reload();
+        }
+        onNewVersion();
       } catch (error) {
         if (isGone(error)) {
           location.reload();
