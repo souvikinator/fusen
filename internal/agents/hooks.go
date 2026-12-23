@@ -46,8 +46,10 @@ var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
 // hookNames are every hook fusen has installed, so installing again replaces what older versions wrote.
 var hookNames = []string{"listen", "resumed", "turn-ended", "session-ended", "pending-comments", "stop", "prompt", "ended", "interrupt"}
 
+// hookCommand is the shell command that runs a hook. A hook takes its parent for the agent, so exec has the shell the
+// agent starts it with make way: some shells, like Ubuntu's sh, otherwise stay as the parent.
 func hookCommand(executable, event, agent string) string {
-	return shellQuote(executable) + " hook " + event + " --agent " + agent
+	return "exec " + shellQuote(executable) + " hook " + event + " --agent " + agent
 }
 
 func shellQuote(text string) string {
@@ -156,8 +158,10 @@ func runsFusenHook(command string) bool {
 	if !ok {
 		return false
 	}
-	if len(words) > 0 && words[0] == "node" {
-		words = words[1:]
+	for _, starter := range []string{"exec", "node"} {
+		if len(words) > 0 && words[0] == starter {
+			words = words[1:]
+		}
 	}
 	if len(words) < 3 {
 		return false
