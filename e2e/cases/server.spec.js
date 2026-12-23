@@ -1,5 +1,7 @@
 import { expect, test } from '../lib/fixtures.js';
 
+const UNFOLLOWED = 'fusen can’t follow its turns; the queue cases cover it';
+
 test('after the server restarts, an ask is answered', async ({ world }) => {
   const review = await world.openPage(await world.startChat());
   const ask = 'Still wired? [[say wired]]';
@@ -48,6 +50,7 @@ test.describe('on a machine where fusen is not running yet', () => {
   test('a fusen that an agent started stops when told to, comes back with your next message, and outlives the agent', async ({
     world,
   }) => {
+    test.skip(world.agent.queuesAsks, UNFOLLOWED);
     const chat = await world.startChat();
     const review = await world.openPage(chat);
     const ask = 'Up again? [[say up again]]';
@@ -91,6 +94,7 @@ test('after the server restarts during a turn, the turn ends and an ask is answe
 });
 
 test('fusen doctor reports the installed agent as fine', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, 'doctor also asks for the daemon, which only the terminal uses');
   const chat = await world.startChat();
 
   const report = await world.runIn(chat, 'fusen doctor');

@@ -7,15 +7,10 @@ const projects = [
   ...Object.keys(AGENTS).map((name) => ({ name, testDir: 'cases', use: { agentName: name } })),
 ];
 
-// The desktop apps can't be scripted, so their columns only say so.
-const byHand = ['Claude desktop', 'Codex desktop', 'Hermes desktop'];
 const tables = [
   {
     title: 'Agents',
-    columns: [
-      ...Object.entries(AGENTS).map(([id, agent]) => ({ id, label: agent.column ?? agent.label })),
-      ...byHand.map((label) => ({ id: label, label, isByHand: true })),
-    ],
+    columns: Object.entries(AGENTS).map(([id, agent]) => ({ id, label: agent.column ?? agent.label })),
   },
   { title: 'The page, without an agent', columns: [{ id: 'web', label: 'Chrome' }] },
 ];

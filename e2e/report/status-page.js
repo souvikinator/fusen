@@ -24,9 +24,7 @@ function cellHTML({ row, column, cell, run }) {
     return '<td class="running" title="running now">●</td>';
   }
   if (cell === undefined) {
-    return column.isByHand
-      ? '<td class="none" title="tested by hand">✋</td>'
-      : '<td class="none" title="not run">·</td>';
+    return '<td class="none" title="not run">·</td>';
   }
   const old = isOld(cell, run) ? ' old' : '';
   const about = [
@@ -133,7 +131,7 @@ export function statusPage({ tables, rows, run }) {
 <title>fusen test status</title><style>${STYLE}</style></head><body>
 ${run.live ? liveHTML({ run, cells, columns }) : `<h1>fusen test status: ${passed} passed, ${failures.length} failed</h1>`}
 <p class="sub">${run.live ? 'Started' : 'Last run'} ${when(run.at)}, ${minutes(run.duration)}, ${escape(run.build)}.
-✓ passed · ✕ failed (click it) · – can’t be done with this agent (hover for why) · ✋ by hand · a dot: not run · ● running now · faded: from an older build${run.live ? ', or not reached yet' : ''}.</p>
+✓ passed · ✕ failed (click it) · – can’t be done with this agent (hover for why) · a dot: not run · ● running now · faded: from an older build${run.live ? ', or not reached yet' : ''}.</p>
 ${problems && `<h2>The run itself failed</h2>${problems}`}
 ${tables.map((table) => tableHTML({ table, rows, run })).join('\n')}
 <h2>Failures</h2>

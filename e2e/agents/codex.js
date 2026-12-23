@@ -10,8 +10,8 @@ const run = promisify(execFile);
 
 // Codex runs no hook you haven't trusted, by a hash that it computes itself, so ask it for the hashes. A short-lived
 // server of its own answers, over its input and output.
-async function hooksOf(env, cwd) {
-  const server = spawn('codex', ['app-server'], { env, cwd, stdio: ['pipe', 'pipe', 'ignore'], timeout: 20_000 });
+async function hooksOf(program, env, cwd) {
+  const server = spawn(program, ['app-server'], { env, cwd, stdio: ['pipe', 'pipe', 'ignore'], timeout: 20_000 });
   const send = (message) => {
     server.stdin.write(`${JSON.stringify(message)}\n`);
   };
@@ -43,20 +43,13 @@ function removeSockets(home) {
   }
 }
 
-export const codex = {
-  label: 'Codex',
-  program: 'codex',
-  shell: 'exec_command',
-  shellCall: (command) => ({ name: 'exec_command', arguments: JSON.stringify({ cmd: command }) }),
-  sessionVariable: 'CODEX_SESSION_ID',
-
-  // Settings of a Codex that has been set up before, so it starts at its prompt, plus what `fusen install` adds.
-  async setUp(sandbox, modelURL) {
-    const home = sandbox.folder('home/.codex');
-    const env = { CODEX_HOME: home };
-    sandbox.onRemove(() => removeSockets(home));
-    const config = path.join(home, 'config.toml');
-    const settings = `model = "gpt-5.6"
+// Settings of a Codex that has been set up before, so it starts at its prompt, plus what `fusen install` adds.
+export async function setUpCodex(sandbox, modelURL, { program, model }) {
+  const home = sandbox.folder('home/.codex');
+  const env = { CODEX_HOME: home };
+  sandbox.onRemove(() => removeSockets(home));
+  const config = path.join(home, 'config.toml');
+  const settings = `model = "${model}"
 model_provider = "fake"
 approval_policy = "never"
 sandbox_mode = "danger-full-access"
@@ -79,14 +72,26 @@ trust_level = "trusted"
 screen_reader_detection_done = true
 animations = false
 `;
-    fs.writeFileSync(config, settings);
+  fs.writeFileSync(config, settings);
+  await sandbox.fusen(['install', 'codex'], env);
+  const hooks = await hooksOf(program, { ...sandbox.env, ...env }, sandbox.project);
+  const trusted = hooks.map((hook) => `\n[hooks.state."${hook.key}"]\ntrusted_hash = "${hook.currentHash}"\n`);
+  fs.appendFileSync(config, trusted.join(''));
+  return env;
+}
+
+export const codex = {
+  label: 'Codex',
+  program: 'codex',
+  shell: 'exec_command',
+  shellCall: (command) => ({ name: 'exec_command', arguments: JSON.stringify({ cmd: command }) }),
+  sessionVariable: 'CODEX_SESSION_ID',
+
+  async setUp(sandbox, modelURL) {
+    const env = await setUpCodex(sandbox, modelURL, { program: 'codex', model: 'gpt-5.6' });
     // The daemon would otherwise look for a newer Codex to install.
     const daemon = sandbox.folder('home/.codex/app-server-daemon');
     fs.writeFileSync(path.join(daemon, 'settings.json'), JSON.stringify({ autoUpdateEnabled: false }));
-    await sandbox.fusen(['install', 'codex'], env);
-    const hooks = await hooksOf({ ...sandbox.env, ...env }, sandbox.project);
-    const trusted = hooks.map((hook) => `\n[hooks.state."${hook.key}"]\ntrusted_hash = "${hook.currentHash}"\n`);
-    fs.appendFileSync(config, trusted.join(''));
     // A Codex used before has its daemon installed. The first start copies Codex there, which takes long, and
     // meanwhile the window already shows a prompt that nothing answers.
     await run('codex', ['app-server', 'daemon', 'start'], { env: { ...sandbox.env, ...env }, cwd: sandbox.project });

@@ -1,6 +1,10 @@
 import { expect, test } from '../lib/fixtures.js';
 
+const UNFOLLOWED = 'fusen can’t follow its turns; the queue cases cover it';
+const NO_HEADLESS = 'it always has a window';
+
 test('a headless run of an open chat exits, and the window still gets the next ask', async ({ world }) => {
+  test.skip(!world.agent.headless, NO_HEADLESS);
   const chat = await world.startChat();
   const review = await world.openPage(chat);
   const ask = 'Still the window? [[say still the window]]';
@@ -27,7 +31,7 @@ async function reopen(world, session) {
 }
 
 test('with two windows on one chat, an ask is answered once', async ({ world }) => {
-  test.skip(world.agent.oneWindowPerChat, 'it refuses to open a chat that another window has open');
+  test.skip(world.agent.oneWindowPerChat, 'a chat can only be open in one window');
   const first = await world.startChat();
   const review = await world.openPage(first);
   const second = await world.startChat(review.session);
@@ -40,13 +44,14 @@ test('with two windows on one chat, an ask is answered once', async ({ world }) 
   await review.leave(next, { on: '#second' });
   await expect.poll(() => review.answers(next)).toContain('after');
 
-  await expect.poll(() => [first, second].some((chat) => world.agent.isWorking(chat.screen()))).toBe(false);
+  await expect.poll(() => [first, second].some((chat) => chat.isWorking())).toBe(false);
   await expect(review.status).toHaveAccessibleName(/^Agent is listening/);
   expect([await review.answers(ask), await review.answers(next)]).toEqual([['once'], ['after']]);
   expect(world.read('runs.log')).toBe('ran');
 });
 
 test('closing the window during an answer leaves No answer and a page not connected', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   test.skip(world.agent.turnsSurviveClose, 'its turns go on after the window closes, and the answer still arrives');
   const chat = await world.startChat();
   const review = await world.openPage(chat);
@@ -90,6 +95,7 @@ test('after quitting an idle chat, the page says whether the agent still listens
 });
 
 test('Ask again while the window is closed is answered when the chat opens again', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   test.skip(world.agent.turnsSurviveClose, 'it answers without its window, so nothing waits for that');
   const chat = await world.startChat();
   const review = await world.openPage(chat);
@@ -130,6 +136,7 @@ test('an ask left while the window is closed is answered when the chat opens aga
 });
 
 test('quitting the agent while it works on an ask leaves No answer and a page not connected', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   test.skip(world.agent.turnsSurviveClose, 'its turns go on after you quit, and the answer still arrives');
   const chat = await world.startChat();
   const review = await world.openPage(chat);

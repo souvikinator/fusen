@@ -1,5 +1,7 @@
 import { expect, test } from '../lib/fixtures.js';
 
+const UNFOLLOWED = 'fusen can’t follow its turns; the queue cases cover it';
+
 test('an ask on an idle chat is answered on the page', async ({ world }) => {
   const review = await world.openPage(await world.startChat());
   const ask = 'What is free? [[say the first plan]]';
@@ -12,6 +14,7 @@ test('an ask on an idle chat is answered on the page', async ({ world }) => {
 });
 
 test('an ask during a typed turn waits for it, then is answered', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   const chat = await world.startChat();
   const review = await world.openPage(chat);
   const hold = world.hold();

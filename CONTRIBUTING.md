@@ -47,9 +47,10 @@ make fmt      # format the Go and Python code
 CI runs `make check` and `make e2e`. `make e2e` needs Chrome. `make e2e-worker` runs the Worker in `wrangler dev`, and
 `make e2e-cloud` deploys a throwaway Worker to a Cloudflare account you name (see the Makefile).
 
-`make e2e-agents` runs the same tests, then real agents in a terminal against a fake model, so it costs nothing to
-run, and clicks through the page as you would. It needs `tmux`, Chrome and every agent fusen supports. To run one agent,
-use `npx playwright test -c e2e/playwright.config.js --project=claude-terminal`. [Its README](e2e/README.md) has the rest.
+`make e2e-agents` runs the same tests, then real agents, in a terminal and as their desktop apps run them. It clicks
+through the page as you would, and the model is a fake one, so it costs nothing to run. It needs `tmux`, Chrome and every
+agent fusen supports. To run one agent, use
+`npx playwright test -c e2e/playwright.config.js --project=claude-terminal`. [Its README](e2e/README.md) has the rest.
 
 ## Where things are
 

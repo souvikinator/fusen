@@ -1,7 +1,7 @@
 // Hermes Agent in a terminal, in both of its interfaces.
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { expect } from '@playwright/test';
 import { isRunning } from '../lib/sandbox.js';
@@ -44,6 +44,20 @@ async function startService(env, { code, cwd }) {
   await expect(() => expect(fs.readFileSync(state, 'utf8')).toContain('"gateway_state":"running"')).toPass();
 }
 
+// On a Mac, a service that Hermes starts itself, such as the one after a killed one, is a job of launchd. That lists the
+// job until somebody removes it, long after the process and the sandbox are gone.
+function forgetJobs(home) {
+  const listed = execFileSync('launchctl', ['list'], { encoding: 'utf8' });
+  const labels = listed.match(/com\.nousresearch\.hermes\.runtime\.\w+/g) ?? [];
+  for (const label of labels) {
+    const job = `gui/${process.getuid()}/${label}`;
+    if (spawnSync('launchctl', ['print', job], { encoding: 'utf8' }).stdout.includes(`HERMES_HOME => ${home}\n`)) {
+      // It may be gone by now, which is fine: every Hermes that starts a job removes the ended ones too.
+      spawnSync('launchctl', ['bootout', job]);
+    }
+  }
+}
+
 // The process of the home's background service, when one runs. It is where the chats run, not in their windows.
 function servicePid(env) {
   const state = path.join(env.HERMES_HOME, 'gateway_state.json');
@@ -60,7 +74,7 @@ function isHeld(env, session) {
 
 const resumed = (session) => (session ? ['--resume', session] : []);
 
-const hermes = {
+export const hermes = {
   label: 'Hermes',
   program: 'hermes',
   oldest: '0.21.6',
@@ -91,6 +105,9 @@ const hermes = {
   // Settings of a Hermes that has been set up before, so it starts at its prompt, plus what `fusen install` adds.
   async setUp(sandbox, modelURL) {
     const home = sandbox.folder('home/.hermes');
+    if (process.platform === 'darwin') {
+      sandbox.onRemove(() => forgetJobs(home));
+    }
     const env = {
       HERMES_HOME: home,
       // A start never installs or updates anything, which would change the install under test.
@@ -108,6 +125,9 @@ approvals:
   destructive_slash_confirm: false
 updates:
   check: false
+# Otherwise it looks for logins of other agents on this computer, such as Claude Code's in the keychain, to use them.
+auth:
+  adopt_external_logins: false
 # Otherwise it finds nothing to compress in a chat as short as these.
 compression:
   protect_first_n: 0

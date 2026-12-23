@@ -1,8 +1,10 @@
 import { expect, test } from '../lib/fixtures.js';
 
+const UNFOLLOWED = 'fusen can’t follow its turns; the queue cases cover it';
 const NO_HOOK = 'this version runs no hook when a model call fails, so fusen never learns that the turn ended';
 
 test('an ask left during a typed turn whose model call fails is still answered', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   test.skip(!world.reportsFailedTurns, NO_HOOK);
   const chat = await world.startChat();
   const review = await world.openPage(chat);
@@ -20,6 +22,7 @@ test('an ask left during a typed turn whose model call fails is still answered',
 });
 
 test('after a turn whose model call failed, a new ask is answered', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   test.skip(!world.reportsFailedTurns, NO_HOOK);
   const chat = await world.startChat();
   const review = await world.openPage(chat);
@@ -36,6 +39,7 @@ test('after a turn whose model call failed, a new ask is answered', async ({ wor
 });
 
 test('an ask whose model call fails says No answer, and Ask again gets one', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   test.skip(!world.reportsFailedTurns, NO_HOOK);
   const chat = await world.startChat();
   const review = await world.openPage(chat);
@@ -52,6 +56,7 @@ test('an ask whose model call fails says No answer, and Ask again gets one', asy
 });
 
 test('an ask the agent ends its turn on without replying says No answer', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   const chat = await world.startChat();
   const review = await world.openPage(chat);
   const ask = 'Noted? [[chat just noting]]';
@@ -64,6 +69,7 @@ test('an ask the agent ends its turn on without replying says No answer', async 
 });
 
 test('a late reply to an ask that says No answer clears the mark', async ({ world }) => {
+  test.skip(world.agent.queuesAsks, UNFOLLOWED);
   const chat = await world.startChat();
   const review = await world.openPage(chat);
   const ask = 'Later? [[chat not now]]';
