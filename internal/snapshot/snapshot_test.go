@@ -206,7 +206,7 @@ func TestInlinesCSSURLsAndReportsWhatStaysOut(t *testing.T) {
 	skipped := strings.Join(got.Skipped, "\n")
 	for _, want := range []string{
 		"css/more.css: @import", "other.html (<a href>)",
-		"srcset on <img>", "notes.txt (<object data>)", "x.png: not found",
+		"x@2x.png: not found", "notes.txt (<object data>)", "x.png: not found",
 	} {
 		if !strings.Contains(skipped, want) {
 			t.Errorf("skipped lacks %q:\n%s", want, skipped)
@@ -294,5 +294,102 @@ func TestInlinesSVGImagesAndReportsSpriteFiles(t *testing.T) {
 	}
 	if len(result.Skipped) != 1 || !strings.Contains(result.Skipped[0], "sprite.svg") {
 		t.Errorf("skipped = %q, want only the sprite file", result.Skipped)
+	}
+}
+
+func TestPacksEveryPictureASrcsetOffers(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, dir, "a.png", "A")
+	write(t, dir, "a@2x.png", "B")
+	elsewhere := `<img srcset="https://example.com/1.png 1x,https://example.com/2.png 2x">`
+	write(t, dir, "page.html", `<picture><source srcset="a@2x.png 2x, a.png 1x" media="(min-width: 1px)">`+
+		`<img src="a.png" srcset="a.png 1x,a@2x.png 2x, https://example.com/c.png 3x"></picture>`+elsewhere)
+	result, err := Build(filepath.Join(dir, "page.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`<source srcset="data:image/png;base64,Qg== 2x, data:image/png;base64,QQ== 1x" media="(min-width: 1px)">`,
+		`srcset="data:image/png;base64,QQ== 1x, data:image/png;base64,Qg== 2x, https://example.com/c.png 3x"`,
+		elsewhere,
+	} {
+		if !strings.Contains(string(result.HTML), want) {
+			t.Errorf("the copy lacks %s:\n%s", want, result.HTML)
+		}
+	}
+	if !slices.Equal(result.Inlined, []string{"a@2x.png", "a.png"}) || len(result.Skipped) != 0 {
+		t.Errorf("inlined %q, skipped %q", result.Inlined, result.Skipped)
+	}
+}
+
+func TestTakesAPictureItCannotPackOffTheSrcset(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, dir, "a.png", "A")
+	write(t, dir, "page.html", `<img srcset="a.png 1x, gone.png 2x"><img src="a.png" srcset="gone.png 2x">`)
+	result, err := Build(filepath.Join(dir, "page.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `<img srcset="data:image/png;base64,QQ== 1x"><img src="data:image/png;base64,QQ==" srcset="">`
+	if string(result.HTML) != want {
+		t.Errorf("got  %s\nwant %s", result.HTML, want)
+	}
+	if !slices.Equal(result.Skipped, []string{"gone.png: not found in the page's folder"}) {
+		t.Errorf("skipped = %q", result.Skipped)
+	}
+}
+
+func TestASrcsetCountsTowardsTheSizeLimit(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, dir, "big.png", strings.Repeat("x", maxAssetBytes))
+	write(t, dir, "page.html", `<img srcset="`+strings.Repeat("big.png 1x, ", maxTotalBytes/maxAssetBytes)+`">`)
+	_, err := Build(filepath.Join(dir, "page.html"))
+	if !errors.Is(err, ErrTooBig) {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestSplitsASrcsetLikeBrowsersDo(t *testing.T) {
+	t.Parallel()
+	got := parseSrcset(" a.png, b.png 2x ,\n data:image/png;base64,QQ== 3x,c.png 100w")
+	want := []candidate{{"a.png", ""}, {"b.png", "2x"}, {"data:image/png;base64,QQ==", "3x"}, {"c.png", "100w"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("parseSrcset = %q", got)
+	}
+	if len(parseSrcset(" , ")) != 0 {
+		t.Errorf("an empty srcset offers %q", parseSrcset(" , "))
+	}
+}
+
+func TestGivesSoundVideoAndFontsTheirTypes(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]string{
+		"a.m4a": "audio/mp4", "a.ogg": "audio/ogg", "a.opus": "audio/ogg", "a.flac": "audio/flac", "a.aac": "audio/aac",
+		"a.mov": "video/quicktime", "a.m4v": "video/mp4", "a.ogv": "video/ogg", "a.TTF": "font/ttf", "a.otf": "font/otf",
+		"a.unknown": "application/octet-stream",
+	} {
+		if MediaType(name) != want {
+			t.Errorf("MediaType(%s) = %s, want %s", name, MediaType(name), want)
+		}
+	}
+}
+
+func TestSaysThatAPathFromTheSitesRootStaysOut(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, dir, "page.html", `<img src="/img/a.png"><p style="background:url(/c.png)"><img src="//example.com/d.png"></p>`)
+	result, err := Build(filepath.Join(dir, "page.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"/img/a.png: starts with /, which isn't the page's folder; use a path relative to the page",
+		"/c.png: starts with /, which isn't the page's folder; use a path relative to the page",
+	}
+	if !slices.Equal(result.Skipped, want) {
+		t.Errorf("skipped =\n%s", strings.Join(result.Skipped, "\n"))
 	}
 }
