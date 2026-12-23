@@ -14,7 +14,7 @@ import {
 import { IS_REPLACED_PHONE, SITE } from './api.js';
 import { useDismissOnPressOutside, useFileChanged, useOverview, usePublishedPrint } from './hooks.js';
 import { PagesPalette } from './palette.js';
-import { SharePanel, stuckPlace, useSharing } from './share.js';
+import { placesBehind, SharePanel, stuckPlace, useSharing } from './share.js';
 import { agentStatus, barTools, commentHint, menuRows, spotNote } from './state.js';
 import { Sheet } from './thread.js';
 import { UpdateCard, UpdateDetails, updateToastOf, useUpdate } from './update.js';
@@ -235,6 +235,7 @@ export function OwnerControls({ app }) {
       isOpen: ui.panel === 'share',
       isLive,
       unpublished,
+      behind: placesBehind(sharing.state),
       stuck: stuckPlace(sharing.state),
       onClick: () => dispatch({ type: 'togglePanel', panel: 'share' }),
     },

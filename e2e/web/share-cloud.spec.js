@@ -409,6 +409,58 @@ test('one Publish update reaches the wifi link and the Cloudflare link, and swit
   await expect(share.place('GitHub gist')).not.toBeChecked();
 });
 
+test('a place that can’t take an update holds back no other, and catches up on the next publish', async ({
+  site,
+  sandbox,
+  page,
+  cloud: _cloud,
+  join,
+}) => {
+  site.write('report.html', reportPage());
+  const review = await site.open('report.html', { title: 'Rollout plan' });
+  await needsWifi(sandbox, review.pageId);
+  const share = sharePanel(page);
+  await share.open();
+  const wifi = await share.turnOn('Same wifi');
+  await share.place('Cloudflare').click();
+  await share.confirm.getByRole('button', { name: 'Turn on' }).click();
+  await expect(share.place('Cloudflare')).toBeChecked();
+  const cloudLink = await share.row('Cloudflare').getByRole('textbox', { name: 'Link' }).inputValue();
+  const near = await arrive(join, wifi);
+  const far = await arrive(join, cloudLink);
+  const behind = share.row('Cloudflare').locator('.note.warn').filter({ hasText: 'Still on version' });
+  const publish = share.panel.getByRole('button', { name: 'Publish update' });
+
+  // The Worker takes nothing from a fusen with another secret.
+  const file = path.join(sandbox.env.FUSEN_HOME, 'cloudflare.secret');
+  const secret = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, 'another-secret\n');
+  site.write('report.html', reportPage({ version: 'v2' }));
+  await expect(share.note).toHaveText(/not published$/);
+  await publish.click();
+
+  await expect(page.locator('.toast')).toContainText('Version 2 is on Same wifi, but not on Cloudflare: ');
+  await expect(share.version).toHaveText('Version 2');
+  await expect(share.note).toHaveText('Not on Cloudflare yet');
+  await expect(behind).toHaveText('Still on version 1. Publish again to update it.');
+  await expect(share.row('Same wifi').locator('.note.warn')).toHaveCount(0);
+  await expect(near.content.locator('h1')).toHaveText('Latency RCA v2');
+  await expect(far.content.locator('h1')).toHaveText('Latency RCA v1');
+  await share.close();
+  await expect(share.pill).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Share · not on Cloudflare yet' }).locator('.pdot')).toBeVisible();
+
+  fs.writeFileSync(file, secret);
+  await share.open();
+  await publish.click();
+
+  await expect(share.note).toHaveText('Up to date');
+  await expect(share.version).toHaveText('Version 2');
+  await expect(behind).toHaveCount(0);
+  await expect(publish).toBeDisabled();
+  await expect(far.content.locator('h1')).toHaveText('Latency RCA v2');
+});
+
 test('a new phone code shuts out the old phone, and a code opens on one device only', async ({
   site,
   sandbox,

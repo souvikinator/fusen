@@ -559,7 +559,59 @@ func TestThePhoneHearsHowTheAgentIsOnTheLaptop(t *testing.T) {
 	}
 }
 
-func TestALiveTargetThatCantTakeAVersionHoldsThePublish(t *testing.T) {
+func TestAPlaceThatFailsMissesTheVersionUntilTheNextPublish(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	worker := newFakeWorker(t)
+	worker.connect(h.server)
+	id := h.open("plan.html", "<h1>v1</h1>")
+	h.publish(id, targetCloudflare)
+	h.publish(id, targetGist)
+	h.write("plan.html", "<h1>v2</h1>")
+	h.gist.fail = errors.New("GitHub is down")
+	otherTab := openTab(t, h.http.Client(), h.http.URL+"/api/pages/"+id+"/socket")
+
+	status, half := h.publish(id)
+	if status != http.StatusOK || half.Version.Number != 2 {
+		t.Fatalf("publishing while GitHub is down: %d %+v", status, half)
+	}
+	if len(half.Missed) != 1 || half.Missed[0] != (missedPlace{Name: targetGist, Reason: "GitHub is down"}) {
+		t.Errorf("the places that missed version 2: %+v", half.Missed)
+	}
+	if !strings.Contains(worker.page(id).content, "v2") {
+		t.Error("Cloudflare didn't get version 2")
+	}
+	for heard := ""; heard != eventSharing; {
+		// What the publish wrote is news of its own, before or after this.
+		heard = otherTab.next().Event
+	}
+	versions := func(views []targetView) [2]int {
+		return [2]int{targetNamed(t, views, targetCloudflare).Version, targetNamed(t, views, targetGist).Version}
+	}
+	if versions(half.Targets) != [2]int{2, 1} {
+		t.Errorf("Cloudflare and the gist show versions %v, want 2 and 1", versions(half.Targets))
+	}
+	sent, _ := h.server.store.CloudflareOf(id)
+
+	status, still := h.publish(id)
+	if status != http.StatusBadGateway || !strings.Contains(still.Error, "GitHub is down") {
+		t.Errorf("publishing again while GitHub is still down: %d %+v", status, still)
+	}
+	h.gist.fail = nil
+	status, whole := h.publish(id)
+	if status != http.StatusOK || whole.Version.Number != 2 || len(whole.Missed) != 0 || versions(whole.Targets) != [2]int{2, 2} {
+		t.Errorf("publishing again with GitHub back: %d %+v", status, whole)
+	}
+	if len(h.gist.requests) != 2 || !strings.Contains(string(h.gist.requests[1].HTML), "v2") {
+		t.Errorf("the gist didn't catch up: %+v", h.gist.requests)
+	}
+	record, _ := h.server.store.CloudflareOf(id)
+	if record.UpdatedAt != sent.UpdatedAt {
+		t.Error("Cloudflare was sent the version it already had")
+	}
+}
+
+func TestADisconnectedPlaceDoesntHoldThePublish(t *testing.T) {
 	t.Parallel()
 	h := newSharingHarness(t)
 	worker := newFakeWorker(t)
@@ -574,12 +626,11 @@ func TestALiveTargetThatCantTakeAVersionHoldsThePublish(t *testing.T) {
 
 	h.publish(id, targetWifi)
 	status, out := h.publish(id)
-	if status != http.StatusConflict || !strings.Contains(out.Error, "live on cloudflare") {
-		t.Fatalf("publishing past a disconnected Cloudflare: %d %q", status, out.Error)
+	if status != http.StatusOK || out.Version.Number != 2 || len(out.Missed) != 1 || out.Missed[0].Name != targetCloudflare {
+		t.Fatalf("publishing past a disconnected Cloudflare: %d %+v", status, out)
 	}
-	version := h.server.latestVersion(id)
-	if version == nil || version.Number != 1 {
-		t.Errorf("a refused publish made a version: %+v", version)
+	if !strings.Contains(out.Missed[0].Reason, "fusen connect cloudflare") {
+		t.Errorf("why Cloudflare missed it: %q", out.Missed[0].Reason)
 	}
 	var refused struct{ Error string }
 	status = h.browser("DELETE", "/api/pages/"+id+"/publish/cloudflare", nil, &refused)
@@ -596,7 +647,7 @@ func TestALiveTargetThatCantTakeAVersionHoldsThePublish(t *testing.T) {
 		t.Fatalf("turning the link off once connected again: %d", status)
 	}
 	status, out = h.publish(id)
-	if status != http.StatusOK || out.Version.Number != 2 {
+	if status != http.StatusOK || out.Version.Number != 2 || len(out.Missed) != 0 {
 		t.Errorf("publishing after turning the link off: %d %+v", status, out)
 	}
 }

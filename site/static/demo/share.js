@@ -54,6 +54,7 @@ const SHARING = {
         name: 'wifi',
         expires: true,
         state: 'live',
+        version: 1,
         link: WIFI_LINK,
         qr: qrRows(WIFI_LINK),
         expiresAt: new Date(Date.now() + 7 * 24 * 3_600_000).toISOString(),

@@ -131,12 +131,15 @@ export function useBarDrag(spot, keep, setBox) {
   return { dock, onPointerDown, onGripKey };
 }
 
-const shareTip = ({ isLive, unpublished, stuck }) => {
+const shareTip = ({ isLive, unpublished, behind, stuck }) => {
   if (stuck) {
     return `Share · ${stuck}`;
   }
   if (unpublished > 0) {
     return `Share · ${plural(unpublished, 'change')} not published`;
+  }
+  if (behind) {
+    return `Share · not on ${behind} yet`;
   }
   return isLive ? 'Shared' : 'Share';
 };
@@ -146,8 +149,8 @@ const TOOLS = {
     icon: Icon.share,
     tip: shareTip(tool),
     tone: tool.isLive ? 'sharing' : '',
-    // A place that can't reach people (red) matters more than changes not published yet (amber).
-    dot: (tool.stuck && 'pdot stuck') || (tool.unpublished > 0 && 'pdot'),
+    // A place that can't reach people (red) matters more than changes that aren't out everywhere yet (amber).
+    dot: (tool.stuck && 'pdot stuck') || ((tool.unpublished > 0 || Boolean(tool.behind)) && 'pdot'),
     popup: 'dialog',
   }),
   more: (tool) => ({ icon: Icon.more, tip: 'More', popup: 'menu', hasNews: tool.hasNews }),

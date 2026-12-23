@@ -63,6 +63,15 @@ function Notice({ notice }) {
 const isOn = (target) => target.state !== 'off';
 const isLive = (target) => target.state === 'live';
 
+// A place that missed the latest version shows people an older one, until a publish reaches it.
+const isBehind = (target, version) => isLive(target) && target.version !== version?.number;
+
+const titlesOf = (targets) => targets.map((target) => placeTitle(target.name));
+
+// placesBehind names the places people see an older version on, or is '' when every live place has the latest.
+export const placesBehind = (state) =>
+  state ? titlesOf(state.targets.filter((target) => isBehind(target, state.version))).join(' or ') : '';
+
 const formatDate = (iso) => {
   const date = new Date(iso);
   const day = date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
@@ -74,6 +83,13 @@ function publishedText(result, to) {
   const done = to.length > 0 ? `${placeTitle(to[0])} is on with version` : 'Published version';
   const missing = result.skipped.length > 0 ? ` · ${plural(result.skipped.length, 'reference')} left out` : '';
   return `${done} ${result.version.number}${missing}`;
+}
+
+// Some places took the version and some didn't: which, and why.
+function missedText({ version, targets, missed }) {
+  const took = titlesOf(targets.filter((target) => isLive(target) && !isBehind(target, version))).join(' and ');
+  const reasons = missed.map(({ name, reason }) => `${placeTitle(name)}: ${reason}`).join('; ');
+  return `Version ${version.number} is on ${took}, but not on ${reasons}`;
 }
 
 // The sharing state loads with the page, when Share opens, and whenever the server says a place works differently now
@@ -139,6 +155,10 @@ function usePublish({ flash, onPublished, setConfirm }) {
       const result = await request('POST', `${PAGE_API}/publish`, { checksum: preview.checksum, to, expires });
       setConfirm(null);
       await onPublished(result.version.number);
+      if (result.missed.length > 0) {
+        flash(missedText(result), ERROR_TOAST_MS);
+        return;
+      }
       flash(publishedText(result, to));
     } catch (error) {
       setConfirm((current) => current && failedConfirm(current, error));
@@ -418,6 +438,7 @@ function PlaceBody({ target, sharing, flash }) {
     ${target.addressChanged && html`<p class="note warn">${ADDRESS_CHANGED}</p>`}
     <${LinkBody} target=${target} sharing=${sharing} flash=${flash} />
     ${target.warnings.map((notice) => html`<${Notice} notice=${notice} />`)}
+    ${isBehind(target, sharing.state.version) && html`<p class="note warn">Still on version ${target.version}. Publish again to update it.</p>`}
   `;
 }
 
@@ -482,11 +503,15 @@ function footState({ state, unpublished }) {
   if (state.targets.every((target) => !isLive(target))) {
     return { text: 'Not shared anywhere', canPublish: false };
   }
-  if (unpublished === null) {
-    return { text: `Published ${formatDate(state.version.createdAt)}`, canPublish: true };
+  if (unpublished > 0) {
+    return { text: `${plural(unpublished, 'change')} not published`, hasDot: true, canPublish: true };
   }
-  return unpublished > 0
-    ? { text: `${plural(unpublished, 'change')} not published`, hasDot: true, canPublish: true }
+  const behind = placesBehind(state);
+  if (behind) {
+    return { text: `Not on ${behind} yet`, hasDot: true, canPublish: true };
+  }
+  return unpublished === null
+    ? { text: `Published ${formatDate(state.version.createdAt)}`, canPublish: true }
     : { text: 'Up to date', canPublish: false };
 }
 

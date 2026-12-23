@@ -125,6 +125,7 @@ type published struct {
 	Version store.Version `json:"version"`
 	Inlined []string      `json:"inlined"`
 	Skipped []string      `json:"skipped"`
+	Missed  []missedPlace `json:"missed"`
 	Targets []targetView  `json:"targets"`
 	Error   string        `json:"error"`
 	Code    string        `json:"code"`
@@ -931,6 +932,25 @@ func TestOnePublishGoesEverywhereThePageIsOn(t *testing.T) {
 	status = h.browser("PATCH", "/api/pages/"+id+"/publish/gist", map[string]string{"expires": "1d"}, nil)
 	if status != http.StatusBadRequest {
 		t.Errorf("a gist's expiry: %d", status)
+	}
+}
+
+func TestAPublishNoPlaceTookIsNoVersion(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	id := h.open("plan.html", "<h1>v1</h1>")
+	h.publish(id, targetGist)
+	h.write("plan.html", "<h1>v2</h1>")
+	h.gist.fail = errors.New("GitHub is down")
+
+	status, out := h.publish(id)
+
+	if status != http.StatusBadGateway || !strings.Contains(out.Error, "GitHub is down") {
+		t.Errorf("publishing to a gist while GitHub is down: %d %q", status, out.Error)
+	}
+	version := h.server.latestVersion(id)
+	if version == nil || version.Number != 1 {
+		t.Errorf("a publish that reached nobody made a version: %+v", version)
 	}
 }
 

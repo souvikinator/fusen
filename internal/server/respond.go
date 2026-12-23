@@ -84,14 +84,19 @@ func codeOf(err error) string {
 
 func isUnexpected(err error) bool { return statusOf(err) == http.StatusInternalServerError }
 
+// messageOf is what people read about err. An unexpected one stays in the log, where whoever calls this puts it.
+func messageOf(err error) string {
+	if isUnexpected(err) {
+		return "internal error; see the fusen log"
+	}
+	return err.Error()
+}
+
 func fail(log *slog.Logger, w http.ResponseWriter, r *http.Request, err error) {
-	status := statusOf(err)
-	message := err.Error()
 	if isUnexpected(err) {
 		log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
-		message = "internal error; see the fusen log"
 	}
-	writeJSON(w, status, refusal{Error: message, Code: codeOf(err)})
+	writeJSON(w, statusOf(err), refusal{Error: messageOf(err), Code: codeOf(err)})
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {

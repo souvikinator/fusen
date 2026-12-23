@@ -62,6 +62,9 @@ fusen tells you when the copy is behind: the Share icon gets a dot, and a small 
 toolbar counts the changes. Press **Publish update** to send the new version to every place that is
 on. People who have the link open see the page change, with the new parts lit up for a moment.
 
+If one place can't take the update, the others still get it. Share says which place is behind and
+what went wrong. Fix that, then press **Publish update** again to send it only there.
+
 Turning on another place later shares the version that is already out, not changes you haven't
 published yet.
 
