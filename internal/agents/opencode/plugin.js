@@ -86,10 +86,15 @@ class Sessions {
     }
   }
 
-  #prompt(sessionID, text) {
-    const { session } = this.#client;
-    const send = session.promptAsync ?? session.prompt;
-    return send.call(session, { path: { id: sessionID }, body: { parts: [{ type: 'text', text }] } });
+  // OpenCode's client doesn't throw when OpenCode refuses: it returns the error.
+  async #prompt(sessionID, text) {
+    const { error } = await this.#client.session.promptAsync({
+      path: { id: sessionID },
+      body: { parts: [{ type: 'text', text }] },
+    });
+    if (error) {
+      throw new Error(`OpenCode refused the comments: ${JSON.stringify(error)}`);
+    }
   }
 
   async #untilIdle(sessionID) {

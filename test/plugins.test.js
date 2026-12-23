@@ -202,6 +202,15 @@ async function host(agent, file) {
     delivered.push(text);
     return Promise.resolve();
   };
+  // OpenCode's client returns what OpenCode refused with; it doesn't throw.
+  const promptAsync = async (args) => {
+    try {
+      await deliver(args.body.parts[0].text);
+      return {};
+    } catch (error) {
+      return { error: { data: { message: error.message } } };
+    }
+  };
   const common = {
     delivered,
     notices,
@@ -218,7 +227,7 @@ async function host(agent, file) {
           return Promise.resolve();
         },
       },
-      session: { prompt: (args) => deliver(args.body.parts[0].text) },
+      session: { promptAsync },
     };
     const plugin = await FusenPlugin({ client });
     const event = (type, properties) => plugin.event({ event: { type, properties } });
