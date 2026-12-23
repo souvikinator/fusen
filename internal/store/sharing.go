@@ -1,10 +1,12 @@
 package store
 
 import (
-	"crypto/subtle"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
+
+	"github.com/souvikinator/fusen/internal/inside"
 )
 
 // Sharing errors.
@@ -14,15 +16,24 @@ var (
 	ErrShareClosed = errors.New("this link has expired or was turned off")
 )
 
-// Version is the frozen copy of a page made at its latest publish.
+// Version is the frozen copy of a page made at its latest publish. File is the name of the copy in
+// the page's versions folder. Secrets lists what in the copy looks like a secret, like
+// "plan.html seems to contain a GitHub token", so turning on another place asks again.
 type Version struct {
-	ID        string `json:"id"`
-	PageID    string `json:"pageId"`
-	Number    int    `json:"number"`
-	File      string `json:"file"`
-	Bytes     int64  `json:"bytes"`
-	Checksum  string `json:"checksum,omitempty"`
-	CreatedAt Time   `json:"createdAt"`
+	ID        string   `json:"id"`
+	PageID    string   `json:"pageId"`
+	Number    int      `json:"number"`
+	File      string   `json:"file"`
+	Bytes     int64    `json:"bytes"`
+	Checksum  string   `json:"checksum,omitempty"`
+	Secrets   []string `json:"secrets,omitempty"`
+	CreatedAt Time     `json:"createdAt"`
+}
+
+// Origin is the network a wifi link was made on, and the laptop's address there that the link went out with.
+type Origin struct {
+	Network string
+	Address string
 }
 
 // Share is a wifi link to a page's latest version.
@@ -34,6 +45,7 @@ type Share struct {
 	ExpiresAt *Time  `json:"expiresAt,omitempty"`
 	RevokedAt *Time  `json:"revokedAt,omitempty"`
 	Network   string `json:"network,omitempty"`
+	Address   string `json:"address,omitempty"`
 }
 
 func (s *Share) active(now time.Time) bool {
@@ -50,8 +62,27 @@ type Gist struct {
 	UpdatedAt Time   `json:"updatedAt"`
 }
 
-// AddVersion records a new published copy and returns the replaced versions' files to delete.
-func (s *Store) AddVersion(v Version) (added Version, replaced []string, err error) {
+// NewVersion is a published copy to record.
+type NewVersion struct {
+	PageID   string
+	HTML     []byte
+	Checksum string
+	Secrets  []string
+}
+
+// AddVersion saves a published copy in the page's versions folder and records it. The file is written
+// before the store is locked, so a large page does not hold up other calls. Files of the versions it
+// replaces are removed afterwards; if that fails, the new version is saved all the same and leftover says why.
+func (s *Store) AddVersion(v NewVersion) (added Version, leftover, err error) {
+	_, exists := s.Page(v.PageID)
+	if !exists {
+		return Version{}, nil, ErrNoPage
+	}
+	name, err := s.layout.writeSnapshot(v.PageID, v.HTML)
+	if err != nil {
+		return Version{}, nil, err
+	}
+	var replaced []string
 	err = s.write(func(d *state) ([]string, error) {
 		if d.Pages[v.PageID] == nil {
 			return nil, ErrNoPage
@@ -67,15 +98,31 @@ func (s *Store) AddVersion(v Version) (added Version, replaced []string, err err
 			ID:        newID("v", func(id string) bool { return d.Versions[id] != nil }),
 			PageID:    v.PageID,
 			Number:    number,
-			File:      v.File,
-			Bytes:     v.Bytes,
+			File:      name,
+			Bytes:     int64(len(v.HTML)),
 			Checksum:  v.Checksum,
+			Secrets:   v.Secrets,
 			CreatedAt: d.now(),
 		}
 		d.Versions[added.ID] = &added
 		return []string{v.PageID}, nil
 	})
-	return added, replaced, err
+	if err != nil {
+		return Version{}, nil, errors.Join(err, s.layout.removeSnapshots(v.PageID, name))
+	}
+	return added, s.layout.removeSnapshots(v.PageID, replaced...), nil
+}
+
+// VersionFile is the path of a version's published copy.
+func (s *Store) VersionFile(v Version) string { return s.layout.versionFile(v) }
+
+// ReadVersion is a version's published copy, read from inside the page's versions folder.
+func (s *Store) ReadVersion(v Version) ([]byte, error) {
+	data, err := inside.ReadFile(s.layout.versionsDir(v.PageID), v.File)
+	if err != nil {
+		return nil, fmt.Errorf("read version %d: %w", v.Number, err)
+	}
+	return data, nil
 }
 
 // NextVersion is the number the page's next published version will get.
@@ -93,15 +140,15 @@ func (d *state) nextVersion(pageID string) int {
 	return 1
 }
 
-// LatestVersion returns the page's published version.
-func (s *Store) LatestVersion(pageID string) (Version, error) {
+// LatestVersion returns the page's published version, if there is one.
+func (s *Store) LatestVersion(pageID string) (Version, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	latest := s.data.latestVersion(pageID)
 	if latest == nil {
-		return Version{}, ErrNoVersion
+		return Version{}, false
 	}
-	return *latest, nil
+	return *latest, true
 }
 
 func (d *state) latestVersion(pageID string) *Version {
@@ -115,7 +162,7 @@ func (d *state) latestVersion(pageID string) *Version {
 }
 
 // CreateShare records a new link for the page, working on network.
-func (s *Store) CreateShare(pageID, token, network string, expiresAt *Time) (Share, error) {
+func (s *Store) CreateShare(pageID, token string, origin Origin, expiresAt *Time) (Share, error) {
 	var created Share
 	err := s.write(func(d *state) ([]string, error) {
 		if d.Pages[pageID] == nil {
@@ -125,7 +172,8 @@ func (s *Store) CreateShare(pageID, token, network string, expiresAt *Time) (Sha
 			ID:        newID("s", func(id string) bool { return d.Shares[id] != nil }),
 			PageID:    pageID,
 			Token:     token,
-			Network:   network,
+			Network:   origin.Network,
+			Address:   origin.Address,
 			CreatedAt: d.now(),
 			ExpiresAt: expiresAt,
 		}
@@ -166,12 +214,7 @@ func (s *Store) ShareByToken(token string) (Share, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var match *Share
-	for _, share := range s.data.Shares {
-		if subtle.ConstantTimeCompare([]byte(share.Token), []byte(token)) == 1 {
-			match = share
-		}
-	}
+	match := matchSecret(s.data.Shares, func(share *Share) string { return share.Token }, token)
 	switch {
 	case match == nil:
 		return Share{}, ErrNoShare
@@ -246,7 +289,14 @@ func (s *Store) ForgetGist(pageID string) error {
 
 // SetGist remembers where the page was published as a gist.
 func (s *Store) SetGist(gist Gist) error {
-	return remember(s, gistsOf, gist.PageID, &gist, func(at Time) { gist.UpdatedAt = at })
+	return s.write(func(d *state) ([]string, error) {
+		if d.Pages[gist.PageID] == nil {
+			return nil, ErrNoPage
+		}
+		gist.UpdatedAt = d.now()
+		d.Gists[gist.PageID] = &gist
+		return []string{gist.PageID}, nil
+	})
 }
 
 // GistOf returns where the page was published as a gist, if it was.

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -20,13 +21,8 @@ var Palette = sync.OnceValue(func() string {
 })
 
 func declarations(values map[string]string) string {
-	names := make([]string, 0, len(values))
-	for name := range values {
-		names = append(names, name)
-	}
-	slices.Sort(names)
 	var out strings.Builder
-	for _, name := range names {
+	for _, name := range slices.Sorted(maps.Keys(values)) {
 		out.WriteString("--" + name + ":" + values[name] + ";")
 	}
 	return out.String()

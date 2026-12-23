@@ -74,6 +74,7 @@ type updater struct {
 	exe      string
 	fresh    string
 	hadState bool
+	hadPages bool
 }
 
 type task struct {
@@ -256,8 +257,58 @@ func (u *updater) keepOld(context.Context) error {
 	if err != nil {
 		return err
 	}
-	u.hadState, err = keep(u.a.cfg.StateFile(), safefile.PrivateFile)
+	u.hadState, err = keep(store.LegacyStateFile(u.a.cfg.Home), safefile.PrivateFile)
+	if err != nil {
+		return err
+	}
+	u.hadPages, err = u.keepPages()
 	return err
+}
+
+// keepPages links every file of the pages folder into pages.prev, a copy that costs no space. It is a
+// true snapshot because a page.json is only ever replaced by a rename and a version file is never edited.
+func (u *updater) keepPages() (bool, error) {
+	pages := store.PagesDir(u.a.cfg.Home)
+	kept := pages + prevSuffix
+	err := os.RemoveAll(kept)
+	if err != nil {
+		return false, fmt.Errorf("remove the old %s: %w", kept, err)
+	}
+	_, err = os.Stat(pages)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("keep %s: %w", pages, err)
+	}
+	err = linkTree(u.a.cfg.Home, filepath.Base(pages), filepath.Base(kept))
+	if err != nil {
+		return false, fmt.Errorf("keep %s as %s: %w", pages, kept, err)
+	}
+	return true, nil
+}
+
+// linkTree makes the folder to as a tree of hard links to the files of the folder from; both are names inside home.
+func linkTree(home, from, to string) error {
+	root, err := os.OpenRoot(home)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", home, err)
+	}
+	err = fs.WalkDir(root.FS(), from, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, relErr := filepath.Rel(from, path)
+		if relErr != nil {
+			return fmt.Errorf("find %s in %s: %w", path, from, relErr)
+		}
+		target := filepath.Join(to, rel)
+		if entry.IsDir() {
+			return root.Mkdir(target, safefile.PrivateDir)
+		}
+		return root.Link(path, target)
+	})
+	return errors.Join(err, root.Close())
 }
 
 func (u *updater) install(context.Context) error {
@@ -277,11 +328,16 @@ func keep(file string, mode fs.FileMode) (bool, error) {
 }
 
 func (u *updater) removeKept() {
-	for _, file := range []string{u.exe + prevSuffix, u.a.cfg.StateFile() + prevSuffix} {
+	for _, file := range []string{u.exe + prevSuffix, store.LegacyStateFile(u.a.cfg.Home) + prevSuffix} {
 		err := os.Remove(file)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			u.a.printf("Couldn't remove %s: %v\n", file, err)
 		}
+	}
+	kept := store.PagesDir(u.a.cfg.Home) + prevSuffix
+	err := os.RemoveAll(kept)
+	if err != nil {
+		u.a.printf("Couldn't remove %s: %v\n", kept, err)
 	}
 }
 
@@ -319,7 +375,10 @@ func (u *updater) rollBack(ctx context.Context, failed *stepError) error {
 
 func (u *updater) finishFailure(failed *stepError) (step, message string) {
 	status, ok, err := update.ReadStatus(u.a.cfg.UpdateStatusFile())
-	if err == nil && ok && status.State == update.Failed && status.To == u.to {
+	if err != nil {
+		u.a.printf("Couldn't read the update status: %v\n", err)
+	}
+	if ok && status.State == update.Failed && status.To == u.to {
 		return status.Step, status.Error
 	}
 	u.record(update.Failed, failed.step, failed.err.Error())
@@ -335,7 +394,15 @@ func (u *updater) restoreProgram(context.Context) error {
 }
 
 func (u *updater) restoreState(context.Context) error {
-	file := u.a.cfg.StateFile()
+	err := u.restoreLegacyState()
+	if err != nil {
+		return err
+	}
+	return u.restorePages()
+}
+
+func (u *updater) restoreLegacyState() error {
+	file := store.LegacyStateFile(u.a.cfg.Home)
 	if u.hadState {
 		err := os.Rename(file+prevSuffix, file)
 		if err != nil {
@@ -346,6 +413,22 @@ func (u *updater) restoreState(context.Context) error {
 	err := os.Remove(file)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("remove %s: %w", file, err)
+	}
+	return nil
+}
+
+func (u *updater) restorePages() error {
+	pages := store.PagesDir(u.a.cfg.Home)
+	err := os.RemoveAll(pages)
+	if err != nil {
+		return fmt.Errorf("remove %s: %w", pages, err)
+	}
+	if !u.hadPages {
+		return nil
+	}
+	err = os.Rename(pages+prevSuffix, pages)
+	if err != nil {
+		return fmt.Errorf("restore %s: %w", pages, err)
 	}
 	return nil
 }
@@ -383,7 +466,7 @@ func (u *updater) stopServer(ctx context.Context) error {
 }
 
 func (u *updater) migrateState(context.Context) error {
-	_, err := store.Open(u.a.cfg.StateFile(), nil)
+	_, err := store.Open(u.a.cfg.Home, nil)
 	if err != nil {
 		return fmt.Errorf("open the local data: %w", err)
 	}

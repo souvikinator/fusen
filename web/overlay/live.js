@@ -2,6 +2,8 @@ const PING_MS = 60_000;
 const HIDDEN_FOR_MS = 5 * 60_000;
 const RETRY_MS = 1000;
 const RETRY_MAX_MS = 60_000;
+// Ten failed tries in a row take about five minutes; then the tab stops trying until it is shown again.
+const RETRY_LIMIT = 10;
 const GONE = new Set([4404, 4410]);
 const BUSY = 4429;
 
@@ -10,6 +12,8 @@ class Live {
   #stamp;
   #onEvent;
   #onVersion;
+  #onDown;
+  #onUp;
   #doc;
   #Socket;
   #dropWhenHidden;
@@ -19,6 +23,7 @@ class Live {
   #received = 0;
   #stamped = 0;
   #heard = false;
+  #isDown = false;
   #ping;
   #retry;
   #hidden;
@@ -35,12 +40,8 @@ class Live {
     if (version) {
       this.#onVersion?.(version);
     }
-    if (event) {
-      try {
-        await this.#onEvent(event);
-      } catch {
-        return;
-      }
+    if (event && (await this.#onEvent(event)) === false) {
+      return;
     }
     if (!stamp || order <= this.#stamped) {
       return;
@@ -59,12 +60,14 @@ class Live {
     }
   };
 
-  constructor({ url, since, onEvent, onVersion, dropWhenHidden, doc, Socket }) {
+  constructor({ url, since, onEvent, onVersion, onDown, onUp, dropWhenHidden, doc, Socket }) {
     this.#address = new URL(url, doc.location.href);
     this.#address.protocol = this.#address.protocol === 'https:' ? 'wss:' : 'ws:';
     this.#stamp = since;
     this.#onEvent = onEvent;
     this.#onVersion = onVersion;
+    this.#onDown = onDown;
+    this.#onUp = onUp;
     this.#doc = doc;
     this.#Socket = Socket;
     this.#dropWhenHidden = dropWhenHidden;
@@ -97,11 +100,29 @@ class Live {
     this.#socket = socket;
     const onOpen = () => {
       this.#heard = true;
+      this.#markUp();
       this.#ping = setInterval(() => this.#checkAndPing(socket), PING_MS);
     };
     socket.addEventListener('open', onOpen, { signal });
     socket.addEventListener('message', this.#onMessage, { signal });
     socket.addEventListener('close', ({ code, reason }) => this.#onClose(code, reason), { signal });
+  }
+
+  // Tells the page once when the server is lost and once when a connection reaches it again.
+  #markDown() {
+    if (this.#isDown) {
+      return;
+    }
+    this.#isDown = true;
+    this.#onDown?.();
+  }
+
+  #markUp() {
+    if (!this.#isDown) {
+      return;
+    }
+    this.#isDown = false;
+    this.#onUp?.();
   }
 
   #checkAndPing(socket) {
@@ -132,7 +153,8 @@ class Live {
       this.#onEvent('busy', reason);
       return;
     }
-    if (this.#isLetGo) {
+    this.#markDown();
+    if (this.#isLetGo || this.#retries >= RETRY_LIMIT) {
       return;
     }
     const wait = Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** this.#retries) * (0.5 + Math.random());
@@ -150,8 +172,8 @@ class Live {
 export function listen(
   url,
   onEvent,
-  { since = '', onVersion, dropWhenHidden = false, doc = document, Socket = WebSocket } = {},
+  { since = '', onVersion, onDown, onUp, dropWhenHidden = false, doc = document, Socket = WebSocket } = {},
 ) {
-  const live = new Live({ url, since, onEvent, onVersion, dropWhenHidden, doc, Socket });
+  const live = new Live({ url, since, onEvent, onVersion, onDown, onUp, dropWhenHidden, doc, Socket });
   return () => live.stop();
 }

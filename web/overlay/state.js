@@ -7,14 +7,10 @@ export const initialUi = {
   panel: null,
   listTab: 'open',
   flashId: null,
-  hiddenShown: 0,
   isFolded: false,
   isSheetFolded: false,
   hasPages: false,
 };
-
-// Mirrors SHORTCUTS in probe.js, which cannot import this file.
-export const SHORTCUT_KEYS = ['c', 'v', 'p', 'escape'];
 
 const withoutPopovers = (state) => ({
   ...state,
@@ -23,8 +19,10 @@ const withoutPopovers = (state) => ({
   isSheetFolded: false,
 });
 
+// Comment mode starts with the page clear: an open panel, such as the Comments list on a phone, would take the click
+// meant for the page.
 function withMode(state, mode) {
-  return mode === 'comment' ? { ...withoutPopovers(state), mode, bubble: null } : { ...state, mode };
+  return mode === 'comment' ? { ...withoutPopovers(state), mode, bubble: null, panel: null } : { ...state, mode };
 }
 
 const docked = { isSheetFolded: false };
@@ -80,8 +78,6 @@ const transitions = {
     panel: null,
     flashId: action.id,
   }),
-  uncovered: (state, action) =>
-    action.isShown || action.id !== state.flashId ? state : { ...state, hiddenShown: state.hiddenShown + 1 },
   flashed: (state) => ({ ...state, flashId: null }),
   closePopovers: withoutPopovers,
   posted: (state) => ({ ...state, composer: null, mode: 'browse' }),
@@ -127,6 +123,9 @@ export function agentOnThread(thread, agentState) {
     return 'queued';
   }
   const lastAsk = asks.at(-1);
+  if (lastAsk.unansweredAt) {
+    return 'noanswer';
+  }
   const isAnswered = messages.some((comment) => comment.author === 'agent' && comment.createdAt >= lastAsk.createdAt);
   return !isAnswered && agentState === 'working' ? 'working' : null;
 }
@@ -152,11 +151,23 @@ export function threadState(thread, { agentState, viewer }) {
     case 'queued': {
       return { tone: 'red', text: QUEUED_TEXT[agentState] ?? QUEUED_TEXT.offline };
     }
+    case 'noanswer': {
+      return { tone: 'muted', text: 'No answer' };
+    }
     default: {
       return null;
     }
   }
 }
+
+// A thread's spot is gone when the page looked for it and couldn't place it. A comment on the page as a whole has no
+// spot to lose.
+export const isSpotGone = (thread, points) =>
+  points[thread.id] === null && Boolean(thread.anchor?.quote || thread.anchor?.selector);
+
+// Whether the agent's turn ended without answering the thread's last ask, so the owner may ask again.
+export const isUnanswered = (thread, { agentState, viewer }) =>
+  isAgentShownTo(viewer) && agentOnThread(thread, agentState) === 'noanswer';
 
 export function pinTone(thread, { agentState, viewer }) {
   if (thread.status === 'resolved') {
@@ -346,7 +357,9 @@ const DELIVERED_NOTE = 'The agent is working on this. Its answer will be dropped
 const UNSENT_NOTE = 'It hasn’t reached the agent yet, so it won’t.';
 
 function unansweredNote(thread, gone) {
-  const waiting = gone.filter((comment) => isAsk(comment) && answersTo(thread, comment.id).length === 0);
+  const waiting = gone.filter(
+    (comment) => isAsk(comment) && !comment.unansweredAt && answersTo(thread, comment.id).length === 0,
+  );
   if (waiting.length === 0) {
     return '';
   }
@@ -380,7 +393,11 @@ export const markedBy = (plan) => (plan.withdraw === null ? plan.remove : [plan.
 
 const AGENT_TEXT = { listening: 'Agent is listening', working: 'Agent is working', offline: 'Agent isn’t connected' };
 
-export function agentStatus(agent, threads) {
+// The agent state is the server's word, so while the page has lost the server it says so instead.
+export function agentStatus(agent, threads, isServerDown) {
+  if (isServerDown) {
+    return { state: 'stopped', isWorking: false, tip: 'fusen isn’t running' };
+  }
   const busy = workingOn(threads, agent.state).length;
   const isWorking = agent.state === 'working';
   const name = agent.label ? ` (${agent.label})` : '';
@@ -389,7 +406,6 @@ export function agentStatus(agent, threads) {
     isWorking,
     tip:
       isWorking && busy > 0 ? `Agent is working on ${busy}` : `${AGENT_TEXT[agent.state] ?? AGENT_TEXT.offline}${name}`,
-    canRelease: agent.mode === 'hold' && agent.state === 'listening',
   };
 }
 
@@ -401,7 +417,7 @@ const BAR_TOOLS = {
 
 export const barTools = (viewer, isFolded) => (isFolded ? [] : BAR_TOOLS[viewer]);
 
-export function menuRows(viewer, { canRelease, isDone, canUpdate = false, hasSite = false }) {
+export function menuRows(viewer, { canUpdate = false, hasSite = false }) {
   const rows = [];
   if (viewer === 'owner' && canUpdate) {
     rows.push('update');
@@ -409,13 +425,7 @@ export function menuRows(viewer, { canRelease, isDone, canUpdate = false, hasSit
   if (viewer === 'guest') {
     rows.push('name');
   }
-  rows.push('theme');
-  if (viewer === 'owner' && isDone) {
-    rows.push('reopenReview');
-  } else if (viewer === 'owner' && canRelease) {
-    rows.push('finish');
-  }
-  rows.push('fold');
+  rows.push('theme', 'fold');
   if (hasSite) {
     rows.push('website');
   }

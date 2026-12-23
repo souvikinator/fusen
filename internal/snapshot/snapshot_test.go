@@ -182,7 +182,7 @@ func TestInlinesCSSURLsAndReportsWhatStaysOut(t *testing.T) {
 <style>@font-face{src:url('font.woff2')}</style></head>
 <body style="background-image: url(bg.png)">
 <a href="other.html">next</a> <a href="#top">top</a> <a href="https://example.com">out</a>
-<iframe src="embed.html"></iframe>
+<iframe src="embed.html"></iframe> <iframe src="https://example.com/chart"></iframe>
 <img src="x.png" srcset="x@2x.png 2x">
 <script>const config = { password: "hunter22hunter" };</script>
 <object data="notes.txt"></object>
@@ -205,12 +205,18 @@ func TestInlinesCSSURLsAndReportsWhatStaysOut(t *testing.T) {
 	}
 	skipped := strings.Join(got.Skipped, "\n")
 	for _, want := range []string{
-		"css/more.css: @import", "other.html (<a href>)", "embed.html (<iframe src>)",
+		"css/more.css: @import", "other.html (<a href>)",
 		"srcset on <img>", "notes.txt (<object data>)", "x.png: not found",
 	} {
 		if !strings.Contains(skipped, want) {
 			t.Errorf("skipped lacks %q:\n%s", want, skipped)
 		}
+	}
+	if !strings.Contains(out, `<iframe src="about:blank">`) || strings.Contains(out, "embed.html") {
+		t.Errorf("the local frame isn't left empty:\n%s", out)
+	}
+	if !strings.Contains(out, `<iframe src="https://example.com/chart">`) {
+		t.Errorf("a frame of another site lost its address:\n%s", out)
 	}
 	if strings.Contains(skipped, "top") || strings.Contains(skipped, "example.com") || strings.Contains(skipped, "#grad") {
 		t.Errorf("in-page or remote references reported:\n%s", skipped)

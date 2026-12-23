@@ -15,7 +15,7 @@
       <p class="lede">fusen puts a comment layer on the reports, plans and mockups your coding agent writes. You and
         your team point at what should change. The agent fixes the file.</p>
       {{ partial "install.html" . }}
-      <p class="aside">Works with <a href="#agents">Claude Code, Codex, OpenCode and Pi</a>, on the plan you already
+      <p class="aside">Works with <a href="#agents">Claude Code, Codex, OpenCode, Pi and Hermes</a>, on the plan you already
         pay for.</p>
     </div>
   </section>
@@ -128,7 +128,7 @@
         {{ range hugo.Data.agents.agents }}
         <li>
           <span class="agent-logo">{{ partial (printf "agent-logo/%s.html" .install) . }}</span>
-          <b>{{ .name }}</b>
+          <span class="agent-head"><b>{{ .name }}</b> <span class="min-version">{{ .min_version }} or newer</span></span>
           <span class="runs-on">{{ .runs_on }}</span>
           <code>fusen install {{ .install }}</code>
         </li>
@@ -160,10 +160,10 @@
   <section class="cta" id="install">
     <div class="frame">
       <h2>Let your agent install it.</h2>
-      <p class="sub">Paste this into Claude Code, Codex, OpenCode or Pi. It installs fusen, connects itself and shows
+      <p class="sub">Paste this into Claude Code, Codex, OpenCode, Pi or Hermes. It installs fusen, connects itself and shows
         you each change first.</p>
       {{ partial "install.html" . }}
-      <p class="aside">Building it yourself needs Go 1.24 or newer. See
+      <p class="aside">Building it yourself needs Go 1.27 or newer. See
         <a href="{{ "getting-started/" | relURL }}">Get started</a>.</p>
     </div>
   </section>

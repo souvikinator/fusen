@@ -1,9 +1,10 @@
-import { cssPath, isShown, queryOrNull } from './anchors.js';
+// Remembers which controls the person clicked to see a part of the page, such as a tab that doesn't say which panel it
+// opens, so a comment on that part can open it again. reveal.js handles what the page declares.
+import { cssPath, elementOfHit, isShown, queryOrNull } from './anchors.js';
 
 const CONTROL = 'button:not([type=submit]), [role=tab], [aria-controls], [aria-expanded], a[href^="#"]';
 const KEEP = 4;
 const recent = new WeakMap();
-const replaying = new Set();
 
 const nextFrame = (win) =>
   new Promise((resolve) => {
@@ -13,9 +14,6 @@ const nextFrame = (win) =>
   });
 
 export const controlOf = (target) => target.closest?.(CONTROL) ?? null;
-
-// True while uncover() clicks a control itself, so the probe doesn't treat it as the reader's click.
-export const isReplay = (target) => [...replaying].some((control) => control.contains(target));
 
 // The elements a click changed that are on screen now: what it showed, not what it hid.
 function shownBy(records, doc) {
@@ -56,35 +54,18 @@ export function opensFor(node) {
   return opens.length > 0 ? { opens } : {};
 }
 
-function openDetails(node) {
-  for (let element = node.parentElement; element; element = element.parentElement) {
-    if (element.tagName === 'DETAILS' && !element.open) {
-      element.open = true;
-    }
-  }
-}
-
-function press(control) {
-  replaying.add(control);
-  try {
-    control.click();
-  } finally {
-    replaying.delete(control);
-  }
-}
-
-// Opens closed <details> around the hit, then clicks the remembered controls until the hit shows.
-export async function revealHit(hit, opens, doc) {
-  openDetails(hit.range?.startContainer ?? hit.element);
+// Clicks the remembered controls, in the order the person did, until the hit shows.
+export async function openAgain(hit, opens) {
+  const doc = elementOfHit(hit).ownerDocument;
   for (const selector of opens) {
     if (isShown(hit)) {
       return;
     }
     const control = queryOrNull(doc, selector);
-    if (!control?.matches(CONTROL) || control.getClientRects().length === 0) {
+    if (!control?.matches(CONTROL) || !control.checkVisibility()) {
       continue;
     }
-    press(control);
+    control.click();
     await nextFrame(doc.defaultView);
   }
 }

@@ -7,9 +7,12 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/souvikinator/fusen/internal/store"
 )
 
 const (
@@ -17,30 +20,37 @@ const (
 	retryOpen = time.Second
 )
 
+// A guestListener keeps the wifi guests' port open on the laptop's address while there are links that work there.
+// moved hears of every change to that address, with the links shared at the time.
 type guestListener struct {
-	port     int
-	log      *slog.Logger
-	handler  http.Handler
-	isWanted func(ip net.IP) bool
-	address  func() (net.IP, error)
-	listen   func(ctx context.Context, address string) (net.Listener, error)
-	kick     chan struct{}
-	retry    time.Duration
+	port    int
+	log     *slog.Logger
+	handler http.Handler
+	shares  func() []store.Share
+	moved   func(shares []store.Share)
+	address func() (net.IP, error)
+	listen  func(ctx context.Context, address string) (net.Listener, error)
+	kick    chan struct{}
+	retry   time.Duration
 
 	mu      sync.Mutex
 	srv     *http.Server
 	current string
+	seen    string
 	done    chan struct{}
 	closed  bool
 }
 
-func newGuestListener(port int, log *slog.Logger, handler http.Handler, isWanted func(ip net.IP) bool) *guestListener {
+func newGuestListener(
+	port int, log *slog.Logger, handler http.Handler, shares func() []store.Share, moved func([]store.Share),
+) *guestListener {
 	return &guestListener{
-		port:     port,
-		log:      log,
-		handler:  handler,
-		isWanted: isWanted,
-		address:  LANAddress,
+		port:    port,
+		log:     log,
+		handler: handler,
+		shares:  shares,
+		moved:   moved,
+		address: LANAddress,
 		listen: func(ctx context.Context, address string) (net.Listener, error) {
 			return (&net.ListenConfig{}).Listen(ctx, "tcp", address)
 		},
@@ -86,16 +96,18 @@ func (g *guestListener) wait(ctx context.Context, d time.Duration) {
 func (g *guestListener) reconcile(ctx context.Context) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.closed || !g.isWanted(nil) {
+	shares := g.shares()
+	if g.closed || len(shares) == 0 {
 		g.stopLocked(ctx)
 		return "", nil
 	}
 	ip, err := g.address()
+	g.noticeLocked(shares, ip)
 	if err != nil {
 		g.stopLocked(ctx)
 		return "", err
 	}
-	if !g.isWanted(ip) {
+	if !slices.ContainsFunc(shares, func(share store.Share) bool { return onNetwork(share.Network, ip) }) {
 		g.stopLocked(ctx)
 		return "", nil
 	}
@@ -120,6 +132,20 @@ func (g *guestListener) reconcile(ctx context.Context) (string, error) {
 	g.srv, g.current, g.done = srv, want, done
 	g.log.Info("guest port open", "address", "http://"+want)
 	return "http://" + want, nil
+}
+
+// noticeLocked tells moved when the laptop's address is another than last time, or gone: links made on another
+// network stop or start working, and a link on this one may now point at an old address.
+func (g *guestListener) noticeLocked(shares []store.Share, ip net.IP) {
+	seen := ""
+	if ip != nil {
+		seen = ip.String()
+	}
+	if seen == g.seen {
+		return
+	}
+	g.seen = seen
+	g.moved(shares)
 }
 
 func (g *guestListener) base(ctx context.Context) (string, error) {
@@ -153,7 +179,7 @@ func (g *guestListener) stopLocked(ctx context.Context) {
 	if g.srv == nil {
 		return
 	}
-	shutdown(ctx, g.srv)
+	shutdown(ctx, g.log, g.srv)
 	<-g.done
 	g.log.Info("guest port closed", "address", "http://"+g.current)
 	g.srv, g.current = nil, ""

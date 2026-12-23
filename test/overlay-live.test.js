@@ -49,7 +49,7 @@ class FakeDocument extends EventTarget {
   }
 }
 
-function start({ hidden = false, since, onVersion, dropWhenHidden = false } = {}) {
+function start({ hidden = false, since, onVersion, onDown, onUp, dropWhenHidden = false } = {}) {
   FakeSocket.made = [];
   const doc = new FakeDocument();
   doc.hidden = hidden;
@@ -59,7 +59,15 @@ function start({ hidden = false, since, onVersion, dropWhenHidden = false } = {}
     events.push(event);
     reasons.push(reason);
   };
-  const stop = listen('/s/token/api/socket', onEvent, { since, onVersion, dropWhenHidden, doc, Socket: FakeSocket });
+  const stop = listen('/s/token/api/socket', onEvent, {
+    since,
+    onVersion,
+    onDown,
+    onUp,
+    dropWhenHidden,
+    doc,
+    Socket: FakeSocket,
+  });
   return { doc, events, reasons, stop, latest: () => FakeSocket.made.at(-1) };
 }
 
@@ -232,6 +240,25 @@ test('a dropped connection comes back, waiting longer while it keeps failing', (
   assert.equal(FakeSocket.made.length, 4, 'nothing runs after stop');
 });
 
+test('a tab stops trying after ten failed tries in a row, and tries again once shown', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  t.mock.method(Math, 'random', () => 0.5);
+  const { doc, stop, latest } = start();
+  latest().open();
+  for (let tries = 0; tries < 10; tries += 1) {
+    latest().hangUp(1006);
+    t.mock.timers.tick(60_000);
+  }
+  assert.equal(FakeSocket.made.length, 11, 'ten tries after the first connection');
+  latest().hangUp(1006);
+  t.mock.timers.tick(60 * 60_000);
+  assert.equal(FakeSocket.made.length, 11, 'no eleventh try');
+  doc.setHidden(true);
+  doc.setHidden(false);
+  assert.equal(FakeSocket.made.length, 12, 'shown again: it connects at once');
+  stop();
+});
+
 test('a socket that stops answering pings is replaced', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const { stop, latest } = start();
@@ -270,7 +297,7 @@ test('a change that failed to load stays unseen, so the next connection tells it
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   t.mock.method(Math, 'random', () => 0.5);
   FakeSocket.made = [];
-  const stop = listen('/s/token/api/socket', () => Promise.reject(new Error('offline')), {
+  const stop = listen('/s/token/api/socket', () => Promise.resolve(false), {
     since: '1.0',
     doc: new FakeDocument(),
     Socket: FakeSocket,
@@ -306,4 +333,51 @@ test('a slow earlier change finishing last does not take the stamp back', async 
   t.mock.timers.tick(1000);
   assert.match(FakeSocket.made.at(-1).url, /since=1\.2$/);
   stop();
+});
+
+test('the page is told once when the server is lost and once when a connection reaches it again', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  t.mock.method(Math, 'random', () => 0.5);
+  const told = [];
+  const { stop, latest } = start({
+    onDown: () => {
+      told.push('down');
+    },
+    onUp: () => {
+      told.push('up');
+    },
+  });
+  latest().open();
+  assert.deepEqual(told, [], 'the first connection is not news');
+  latest().hangUp(1006);
+  assert.deepEqual(told, ['down']);
+  t.mock.timers.tick(1000);
+  latest().hangUp(1006);
+  t.mock.timers.tick(2000);
+  assert.deepEqual(told, ['down'], 'a refused retry does not repeat it');
+  latest().open();
+  assert.deepEqual(told, ['down', 'up']);
+  stop();
+});
+
+test('a link that is gone or a tab that is refused is not the server being down', () => {
+  const told = [];
+  const { stop, latest } = start({
+    onDown: () => {
+      told.push('down');
+    },
+  });
+  latest().open();
+  latest().hangUp(4404);
+  assert.deepEqual(told, []);
+  stop();
+  const busy = start({
+    onDown: () => {
+      told.push('down');
+    },
+  });
+  busy.latest().open();
+  busy.latest().hangUp(4429, 'Too many tabs');
+  assert.deepEqual(told, []);
+  busy.stop();
 });

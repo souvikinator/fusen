@@ -7,7 +7,7 @@ gistpreview.github.io.
 2. Push it. Say it ends up at `https://you.github.io/viewer/`.
 3. Point fusen at it: `fusen viewer set https://you.github.io/viewer/`.
 
-From then on, "Publish to gist" gives links like `https://you.github.io/viewer/?<gist id>`.
+From then on, turning on **GitHub gist** in Share gives links like `https://you.github.io/viewer/?<gist id>`.
 
 The page runs in a sandboxed frame with an origin of its own, so it can't read your site's
 cookies or storage, or touch anything else you host. Gists are secret: anyone with the link can

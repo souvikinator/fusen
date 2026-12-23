@@ -16,7 +16,9 @@
   },
   "license": "MIT",
   "devDependencies": {
+    "@copilotkit/aimock": "^1.61.0",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
     "@sqlite.org/sqlite-wasm": "^3.55.0-build1",
     "@types/node": "^26.6.5",
     "eslint": "^10.13.0",

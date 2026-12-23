@@ -1,13 +1,17 @@
 // Package agents holds everything fusen knows about each coding agent.
 package agents
 
-import "slices"
+import (
+	"cmp"
+	"context"
+	"slices"
+)
 
-// Delivery is how an agent takes comments when a turn ends.
+// Delivery is how an agent's listener hands it comments.
 type Delivery int
 
 const (
-	// DeliverByWaker relays comments into the session from outside, or holds the turn open.
+	// DeliverByWaker relays comments into the session from outside: a background listener starts a turn in it.
 	DeliverByWaker Delivery = iota
 	// DeliverByExitCode wakes the agent by exiting with code 2, comments on stderr.
 	DeliverByExitCode
@@ -15,20 +19,40 @@ const (
 	DeliverByPlugin
 )
 
+// Queue takes text for a session fusen can't watch. The agent keeps it until the session is idle and then starts a
+// turn with it, so handing text over starts no turn by itself, and fusen hears of none of the session's turns.
+type Queue interface {
+	Add(ctx context.Context, session, text string) error
+}
+
+// Health is one thing fusen doctor says about an agent besides whether it is installed.
+type Health struct {
+	OK     bool
+	What   string
+	Advice string
+}
+
 // Driver is one coding agent.
 type Driver struct {
-	Name             string
-	Label            string
+	Name  string
+	Label string
+	// SessionVariables are variables only this agent sets, so they name the session and the agent.
 	SessionVariables []string
 	Delivery         Delivery
 	WakeVia          string
-	configDir        func(in *InstallContext) string
-	install          func(in *InstallContext, dir string) (note string, err error)
-	waker            func(in *InstallContext) Waker
+	// UnattendedWhen says, from a hook's environment, that nobody attends the session (a headless
+	// run); nil when the agent gives no such sign.
+	UnattendedWhen func(getenv func(string) string) bool
+	configDir      func(in *InstallContext) string
+	install        func(in *InstallContext, dir string) (note string, err error)
+	waker          func(in *InstallContext) Waker
+	// queue is set for an agent with sessions fusen can only reach through the agent's own queue; see Queue.
+	queue  func(in *InstallContext, owner int) Queue
+	health func(ctx context.Context, in *InstallContext) []Health
 }
 
 // Drivers are the agents fusen supports.
-var Drivers = []Driver{claude, codex, opencode, pi, omp}
+var Drivers = []Driver{claude, codex, opencode, pi, omp, hermes}
 
 // Named returns the driver called name.
 func Named(name string) (Driver, bool) {
@@ -50,7 +74,9 @@ func Label(name string) string {
 
 // FromEnvironment returns the session id and agent name of the agent that ran this command.
 func FromEnvironment(getenv func(string) string) (session, agent string) {
-	session = getenv("FUSEN_SESSION")
+	// FUSEN_SESSION is set by a person or by fusen's OpenCode plugin, PI_SESSION_ID by Pi and
+	// oh-my-pi alike: neither says which agent runs the session.
+	session = cmp.Or(getenv("FUSEN_SESSION"), getenv("PI_SESSION_ID"))
 	for _, driver := range Drivers {
 		for _, name := range driver.SessionVariables {
 			value := getenv(name)
@@ -65,6 +91,11 @@ func FromEnvironment(getenv func(string) string) (session, agent string) {
 	return session, ""
 }
 
+// Unattended reports whether the hook's environment says nobody attends the agent's session.
+func (d Driver) Unattended(getenv func(string) string) bool {
+	return d.UnattendedWhen != nil && d.UnattendedWhen(getenv)
+}
+
 // Waker returns what starts turns in the agent's sessions from outside, or nil if nothing can.
 func (d Driver) Waker(in *InstallContext) Waker {
 	if d.waker == nil {
@@ -73,10 +104,19 @@ func (d Driver) Waker(in *InstallContext) Waker {
 	return d.waker(in)
 }
 
-// CanWake reports whether fusen can start turns in the agent's sessions from outside.
-func (d Driver) CanWake() bool { return d.waker != nil }
+// Queue returns the queue of a session fusen can't watch, or nil for one it follows: in has the environment of the
+// session's hooks, and owner is the agent process that runs them.
+func (d Driver) Queue(in *InstallContext, owner int) Queue {
+	if d.queue == nil {
+		return nil
+	}
+	return d.queue(in, owner)
+}
 
-// WakeDrivers returns the agents fusen can wake from outside.
-func WakeDrivers() []Driver {
-	return slices.DeleteFunc(slices.Clone(Drivers), func(d Driver) bool { return !d.CanWake() })
+// Health reports what fusen doctor should say about the driver's agent, once it is installed.
+func (d Driver) Health(ctx context.Context, in *InstallContext) []Health {
+	if d.health == nil {
+		return nil
+	}
+	return d.health(ctx, in)
 }

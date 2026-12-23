@@ -3,7 +3,7 @@ title: Get started
 group: Start
 weight: 10
 lead: "Install fusen, connect your agent and review your first page. It takes about five minutes."
-description: "Install fusen on macOS or Linux, connect Claude Code, Codex, OpenCode or Pi, and review your first agent-written HTML page with comments."
+description: "Install fusen on macOS or Linux, connect Claude Code, Codex, OpenCode, Pi or Hermes, and review your first agent-written HTML page with comments."
 aliases: ["/quickstart/", "/install/"]
 ---
 
@@ -20,7 +20,7 @@ fusen runs on macOS and Linux. Pick one way.
 curl -fsSL https://raw.githubusercontent.com/souvikinator/fusen/main/install.sh | sh
 ```
 
-**With your agent.** Paste this into Claude Code, Codex, OpenCode or Pi:
+**With your agent.** Paste this into Claude Code, Codex, OpenCode, Pi or Hermes:
 
 > {{< agent-prompt >}}
 
@@ -43,7 +43,7 @@ make build && mkdir -p ~/.local/bin && cp dist/fusen ~/.local/bin/
 ### Connect your agent
 
 ```bash
-fusen install claude   # or codex, opencode, pi, omp, all
+fusen install claude   # or codex, opencode, pi, omp, hermes, all
 ```
 
 Then restart your agent. To see what this changes before it runs, add `--dry-run`.

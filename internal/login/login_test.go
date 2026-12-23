@@ -104,11 +104,26 @@ func freeRedirect(t *testing.T) string {
 	return "http://" + address + "/oauth/callback"
 }
 
+// consent serves a consent address that answers as a service does before anyone logs in: a redirect to its login
+// page, or, when refusal is set, to its error page with that OAuth error.
+func consent(t *testing.T, refusal url.Values) string {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next := "/login?login_challenge=c1"
+		if refusal != nil {
+			next = "/oauth/error?" + refusal.Encode()
+		}
+		http.Redirect(w, r, next, http.StatusFound)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL + "/auth"
+}
+
 func browserService(t *testing.T, tokenURL string) Service {
 	t.Helper()
 	return Service{
 		Name: "cloudflare", Label: "Cloudflare", Flow: Browser, Scopes: []string{"account:read"},
-		Endpoint: oauth2.Endpoint{AuthURL: "http://auth.invalid/auth", TokenURL: tokenURL},
+		Endpoint: oauth2.Endpoint{AuthURL: consent(t, nil), TokenURL: tokenURL},
 		Redirect: freeRedirect(t),
 	}
 }
@@ -208,6 +223,40 @@ func TestBrowserLoginReportsARefusal(t *testing.T) {
 	_, err := service.Login(context.Background(), "client-1", prompt)
 	if !errors.Is(err, errDenied) || !strings.Contains(err.Error(), "access_denied") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestBrowserLoginStopsBeforeTheBrowserForAClientTheServiceDoesNotKnow(t *testing.T) {
+	t.Parallel()
+	service := browserService(t, (&fakeAuthServer{}).serve(t).URL)
+	service.Endpoint.AuthURL = consent(t, url.Values{
+		"error": {"invalid_client"}, "error_description": {"The requested OAuth 2.0 Client does not exist."},
+	})
+	prompt, opened := browser(t, func(*url.URL, url.Values) url.Values { return nil })
+	_, err := service.Login(context.Background(), "not-a-client", prompt)
+	if !errors.Is(err, errUnknownClient) || !strings.Contains(err.Error(), "unknown OAuth client not-a-client") ||
+		!strings.Contains(err.Error(), "fusen connect cloudflare --client-id") {
+		t.Errorf("err = %v", err)
+	}
+	if len(*opened) != 0 {
+		t.Errorf("the browser opened a login that can't work: %v", *opened)
+	}
+}
+
+func TestBrowserLoginStopsBeforeTheBrowserWhenTheServiceRefusesTheRequest(t *testing.T) {
+	t.Parallel()
+	service := browserService(t, (&fakeAuthServer{}).serve(t).URL)
+	service.Endpoint.AuthURL = consent(t, url.Values{
+		"error":             {"invalid_request"},
+		"error_description": {"The 'redirect_uri' parameter does not match any of the OAuth 2.0 Client's pre-registered redirect urls."},
+	})
+	prompt, opened := browser(t, func(*url.URL, url.Values) url.Values { return nil })
+	_, err := service.Login(context.Background(), "client-1", prompt)
+	if !errors.Is(err, errDenied) || !strings.Contains(err.Error(), "invalid_request") || !strings.Contains(err.Error(), "redirect_uri") {
+		t.Errorf("err = %v", err)
+	}
+	if len(*opened) != 0 {
+		t.Errorf("the browser opened a login that can't work: %v", *opened)
 	}
 }
 
@@ -344,8 +393,33 @@ func TestDeviceLoginReportsAnEndpointThatRefuses(t *testing.T) {
 	t.Cleanup(deviceServer.Close)
 	service := Service{Name: "gist", Label: "GitHub", Flow: Device, Endpoint: oauth2.Endpoint{DeviceAuthURL: deviceServer.URL}}
 	_, err := service.Login(context.Background(), "client-1", Prompt{Printf: func(string, ...any) {}, Open: func(string) {}})
-	if err == nil || !strings.Contains(err.Error(), "log in to GitHub") {
+	if err == nil || !strings.Contains(err.Error(), "log in to GitHub") || errors.Is(err, errUnknownClient) {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestDeviceLoginSaysWhenTheServiceDoesNotKnowTheClient(t *testing.T) {
+	t.Parallel()
+	deviceServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, err := fmt.Fprint(w, `{"error":"Not Found"}`)
+		if err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(deviceServer.Close)
+	service := Service{Name: "gist", Label: "GitHub", Flow: Device, Endpoint: oauth2.Endpoint{DeviceAuthURL: deviceServer.URL}}
+	var opened []string
+	_, err := service.Login(context.Background(), "not-a-client", Prompt{
+		Printf: func(string, ...any) {}, Open: func(address string) { opened = append(opened, address) },
+	})
+	if !errors.Is(err, errUnknownClient) || !strings.Contains(err.Error(), "unknown OAuth client not-a-client") ||
+		!strings.Contains(err.Error(), "fusen connect gist --client-id") {
+		t.Errorf("err = %v", err)
+	}
+	if len(opened) != 0 {
+		t.Errorf("no code to type, so no page to open: %v", opened)
 	}
 }
 
@@ -479,8 +553,87 @@ func TestAFailedRefreshSaysToLogInAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = logins.Tokens(service).Token(context.Background())
-	if !errors.Is(err, errExpired) || !strings.Contains(err.Error(), "fusen connect cloudflare") {
+	if !errors.Is(err, ErrExpired) || !strings.Contains(err.Error(), "invalid_grant") || !strings.Contains(err.Error(), "fusen connect cloudflare") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// expiredLogin saves an expired login from client c and asks for its token, with the token endpoint answering refresh.
+func expiredLogin(t *testing.T, refresh func(url.Values) (int, string), saved *oauth2.Token) error {
+	t.Helper()
+	auth := &fakeAuthServer{answer: refresh}
+	service := Service{Name: "gist", Label: "GitHub", Flow: Device, Endpoint: oauth2.Endpoint{TokenURL: auth.serve(t).URL}}
+	logins, _ := loginsIn(t, map[string]string{"gist": "c"}, noEnv)
+	err := logins.Store.Save(service, "c", saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = logins.Tokens(service).Token(context.Background())
+	return err
+}
+
+func TestARefusalSentWithStatus200IsAnExpiredLogin(t *testing.T) {
+	t.Parallel()
+	err := expiredLogin(t, func(url.Values) (int, string) { return http.StatusOK, `{"error":"bad_refresh_token"}` },
+		&oauth2.Token{AccessToken: "old", RefreshToken: "r1", Expiry: time.Now().Add(-time.Hour)})
+	want := "GitHub login expired: it wasn't renewed (bad_refresh_token); run `fusen connect gist` to log in again"
+	var answer *oauth2.RetrieveError
+	if !errors.Is(err, ErrExpired) || !errors.As(err, &answer) || err.Error() != want {
+		t.Errorf("err = %v, want %s", err, want)
+	}
+}
+
+func TestAServiceThatIsDownIsNotAnExpiredLogin(t *testing.T) {
+	t.Parallel()
+	err := expiredLogin(t, func(url.Values) (int, string) { return http.StatusServiceUnavailable, `{}` },
+		&oauth2.Token{AccessToken: "old", RefreshToken: "r1", Expiry: time.Now().Add(-time.Hour)})
+	if err == nil || errors.Is(err, ErrExpired) || !strings.Contains(err.Error(), "renew the GitHub login") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestAnExpiredLoginThatCannotBeRenewedSaysToLogInAgain(t *testing.T) {
+	t.Parallel()
+	err := expiredLogin(t, func(url.Values) (int, string) {
+		t.Error("a login without a refresh token can't be renewed, so fusen doesn't ask")
+		return http.StatusBadRequest, `{"error":"invalid_request"}`
+	}, &oauth2.Token{AccessToken: "old", Expiry: time.Now().Add(-time.Hour)})
+	if !errors.Is(err, ErrExpired) || !strings.Contains(err.Error(), "fusen connect gist") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestARefusedTokenSaysWhatToChange(t *testing.T) {
+	t.Parallel()
+	fromEnv, _ := loginsIn(t, nil, envOf(map[string]string{"GH_TOKEN": "t"}))
+	err := fromEnv.Tokens(GitHub).Refused()
+	if errors.Is(err, ErrExpired) || !strings.Contains(err.Error(), "GH_TOKEN") {
+		t.Errorf("a token from the environment isn't replaced by a login: %v", err)
+	}
+	saved, _ := loginsIn(t, nil, noEnv)
+	err = saved.Tokens(GitHub).Refused()
+	if !errors.Is(err, ErrExpired) || !strings.Contains(err.Error(), "fusen connect gist") {
+		t.Errorf("a saved login: %v", err)
+	}
+}
+
+func TestARefreshThatCannotReachTheServiceIsNotAnExpiredLogin(t *testing.T) {
+	t.Parallel()
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	service := Service{Name: "cloudflare", Label: "Cloudflare", Flow: Browser, Endpoint: oauth2.Endpoint{TokenURL: gone.URL}}
+	logins, _ := loginsIn(t, map[string]string{"cloudflare": "c"}, noEnv)
+	err := logins.Store.Save(service, "c", &oauth2.Token{AccessToken: "old", RefreshToken: "r1", Expiry: time.Now().Add(-time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = logins.Tokens(service).Token(context.Background())
+	if err == nil || errors.Is(err, ErrExpired) || !strings.Contains(err.Error(), "renew the Cloudflare login") {
+		t.Errorf("err = %v", err)
+	}
+	has, err := logins.Store.Has(service, "c")
+	if err != nil || !has {
+		t.Errorf("the saved login is kept: %v, %v", has, err)
 	}
 }
 

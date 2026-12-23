@@ -4,7 +4,7 @@ linkTitle: Introduction
 group: Start
 weight: 5
 lead: "Comment on the HTML pages your agent writes. The agent reads your comments, fixes the file and replies."
-description: "fusen puts a comment layer on the HTML pages your coding agent writes. Comment in the browser and Claude Code, Codex, OpenCode or Pi fixes the file and replies."
+description: "fusen puts a comment layer on the HTML pages your coding agent writes. Comment in the browser and Claude Code, Codex, OpenCode, Pi or Hermes fixes the file and replies."
 ---
 
 Coding agents write plans, reports and mockups as HTML pages. To ask for a change, you usually
@@ -27,7 +27,8 @@ When you're happy with an answer, you close the thread. Only you can.
 ## Why fusen
 
 - **It uses your own agent.** [Claude Code](../claude-code/), [Codex](../codex/),
-  [OpenCode](../opencode/), [Pi and oh-my-pi](../pi/). The agent edits the real file.
+  [OpenCode](../opencode/), [Pi and oh-my-pi](../pi/), [Hermes](../hermes/). The agent edits the real
+  file.
 - **Comments stay where you put them.** So does each reply.
 - **All your pages are in one place.** Press <kbd>P</kbd> to [jump to any of them](../pages/).
 - **Other people can join.** [Share a page](../sharing/) and [they comment too](../collaborate/).

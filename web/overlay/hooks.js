@@ -1,26 +1,36 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from '/_fusen/vendor/htm-preact.js';
-import { commentUrl, IS_GUEST, IS_ON_LINK, PAGE_API, PAGE_ID, request, SHIPPED_VIEW } from './api.js';
+import { commentUrl, IS_GUEST, IS_ON_LINK, IS_PHONE, PAGE_API, PAGE_ID, request, SHIPPED_VIEW } from './api.js';
 import { KEYS_FORMAT } from './changes.js';
 import { mountPoint } from './host.js';
 import { listen } from './live.js';
 import { MODES } from './state.js';
 import { readJson, readStored, writeJson, writeStored } from './storage.js';
 import { wantsDark } from './theme.js';
-import { ERROR_TOAST_MS, isTypingEvent } from './util.js';
+import { isTypingEvent } from './keys.js';
+import { ERROR_TOAST_MS } from './util.js';
 
 const isGone = (error) => [404, 410].includes(error.status);
 
 const withName = (url, name) => (name ? `${url}?name=${encodeURIComponent(name)}` : url);
 
-export function usePageData({ onNewVersion, onServerVersion, flash, name }) {
+export function usePageData({ onNewVersion, onServerBack, onServerVersion, flash, name }) {
   const [data, setData] = useState(
     () => SHIPPED_VIEW ?? { page: null, threads: [], people: [], agent: { state: 'offline' } },
   );
+  const [isServerDown, setServerDown] = useState(false);
+  // sharingNews counts the server's word that a place the page is shared to works differently now.
+  const [sharingNews, setSharingNews] = useState(0);
   const latest = useRef(0);
   const reload = useCallback(async () => {
     latest.current += 1;
     const asked = latest.current;
     const next = await request('GET', PAGE_API);
+    // A phone whose link was replaced or turned off is a guest now: only loading the page again gives it the guest's
+    // page.
+    if (IS_PHONE && next.role !== 'owner') {
+      location.reload();
+      return next;
+    }
     if (asked === latest.current) {
       setData(next);
     }
@@ -42,40 +52,65 @@ export function usePageData({ onNewVersion, onServerVersion, flash, name }) {
     };
     const onReload = () => void refresh();
     const onBusy = (reason) => flash(reason, ERROR_TOAST_MS);
+    const onSharing = () => setSharingNews((count) => count + 1);
     const onFailed = (error) => flash(`Couldn't load the latest comments: ${error.message}`, ERROR_TOAST_MS);
+    const onDown = () => setServerDown(true);
+    const onUp = async () => {
+      setServerDown(false);
+      // Nothing watched the page's files while the server was away, and a restarted server no longer knows which files
+      // the page uses: loading the page again shows it as it is now, and tells the server.
+      onServerBack();
+      try {
+        await reload();
+      } catch (error) {
+        if (isGone(error)) {
+          onReload();
+          return;
+        }
+        onFailed(error);
+      }
+    };
     return listen(
       withName(`${PAGE_API}/socket`, name),
-      (event, reason) => onLive(event, reason, { reload, onReload, onBusy, onFailed }),
+      (event, reason) => hasHandledLive(event, reason, { reload, onReload, onBusy, onSharing, onFailed }),
       {
         since: SHIPPED_VIEW?.stamp,
         onVersion: onServerVersion,
+        onDown: IS_ON_LINK ? undefined : onDown,
+        onUp: IS_ON_LINK ? undefined : onUp,
         dropWhenHidden: SHIPPED_VIEW !== null,
       },
     );
-  }, [reload, flash, onNewVersion, onServerVersion, name]);
+  }, [reload, flash, onNewVersion, onServerBack, onServerVersion, name]);
 
-  return { ...data, reload };
+  return { ...data, isServerDown, sharingNews, reload };
 }
 
-async function onLive(event, reason, { reload, onReload, onBusy, onFailed }) {
+// Resolves to false when the change could not be loaded, so Live tells it again.
+async function hasHandledLive(event, reason, { reload, onReload, onBusy, onSharing, onFailed }) {
   if (event === 'reload') {
     onReload();
-    return;
+    return true;
   }
   if (event === 'busy') {
     onBusy(reason);
-    return;
+    return true;
+  }
+  // A place that works differently also changes which places are live, which the page's data says, so it loads too.
+  if (event === 'sharing') {
+    onSharing();
   }
   try {
     await reload();
   } catch (error) {
     if (isGone(error)) {
       onReload();
-      return;
+      return true;
     }
     onFailed(error);
-    throw error;
+    return false;
   }
+  return true;
 }
 
 export function useDismissOnPressOutside(ref, isActive, onDismiss) {
@@ -165,30 +200,26 @@ export function useVisibleLayer() {
   return ref;
 }
 
-export function useOverview({ page, threads, agent }, isOpen, flash) {
-  const [overview, setOverview] = useState({ pages: [], update: null });
-  const [asks, setAsks] = useState(0);
-  useEffect(() => {
-    let isStale = false;
-    const load = async () => {
-      try {
-        const data = await request('GET', '/api/overview');
-        if (!isStale) {
-          setOverview({ pages: data.pages, update: data.update });
-        }
-      } catch (error) {
-        if (!isStale) {
-          flash(`Couldn't load the pages: ${error.message}`, ERROR_TOAST_MS);
-        }
+export function useOverview() {
+  const [overview, setOverview] = useState(null);
+  const [problem, setProblem] = useState('');
+  const latest = useRef(0);
+  const reload = useCallback(async () => {
+    latest.current += 1;
+    const asked = latest.current;
+    try {
+      const next = await request('GET', '/api/overview');
+      if (asked === latest.current) {
+        setOverview(next);
+        setProblem('');
       }
-    };
-    void load();
-    return () => {
-      isStale = true;
-    };
-  }, [threads.length, agent.state, page?.status, asks, isOpen, flash]);
-  const reload = useCallback(() => setAsks((count) => count + 1), []);
-  return { pages: overview.pages, update: overview.update, fusenVersion: overview.update?.current ?? '', reload };
+    } catch (error) {
+      if (asked === latest.current) {
+        setProblem(error.message);
+      }
+    }
+  }, []);
+  return { overview, problem, reload };
 }
 
 const PRINT_KEY = `fusen:published:${KEYS_FORMAT}:${PAGE_ID}`;
@@ -284,6 +315,10 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
         dispatch({ type: 'closePopovers' });
       }),
       reopen: action((id) => request('POST', `${commentUrl(id)}/reopen`)),
+      askAgain: action(async (id) => {
+        await request('POST', `${commentUrl(id)}/ask-again`);
+        onAsked();
+      }),
       makePublic: action(async (id) => {
         await request('POST', `${commentUrl(id)}/public`);
         flash('Everyone on the link sees it now');
@@ -295,14 +330,6 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
         }
         dispatch({ type: 'closePopovers' });
         flash('Thread deleted');
-      }),
-      finish: action(async () => {
-        await request('POST', `${PAGE_API}/done`);
-        flash('Review finished. The agent can wrap up.');
-      }),
-      reopenReview: action(async () => {
-        await request('POST', `${PAGE_API}/reopen`);
-        flash('Review open again');
       }),
     };
   }, [reload, dispatch, flash, clearSelection, onAsked]);

@@ -81,11 +81,8 @@ func connectCmd(ctx context.Context, a *app) *cobra.Command {
 		Short: "Log in to Cloudflare and deploy fusen's Worker to your account",
 		Args:  exactly(0),
 		RunE: func(*cobra.Command, []string) error {
-			_, err := a.signIn(ctx, login.Cloudflare, flags.clientID)
-			if err != nil {
-				return err
-			}
-			return newConnector(a, pingWorker).connect(ctx, flags)
+			c := newConnector(a, pingWorker)
+			return a.signIn(ctx, login.Cloudflare, flags.clientID, func(ctx context.Context) error { return c.connect(ctx, flags) })
 		},
 	}
 	set := cloudflareCmd.Flags()
@@ -116,7 +113,7 @@ func (c *connector) connect(ctx context.Context, flags connectFlags) error {
 	}
 	c.a.printf("Cloudflare account: %s (%s)\n", picked.Name, email)
 	conn.AccountID, conn.AccountName = picked.ID, picked.Name
-	err = c.chooseName(ctx, &conn, &flags, conn.URL != "")
+	err = c.chooseName(ctx, &conn, flags.replace)
 	if err != nil {
 		return err
 	}
@@ -234,13 +231,13 @@ func (e *nameTakenError) Error() string {
 	return fmt.Sprintf("%q is already used in %s. Pick another name.", e.name, e.account)
 }
 
-func (c *connector) chooseName(ctx context.Context, conn *cloudflare.Connection, flags *connectFlags, saved bool) error {
-	if saved {
+func (c *connector) chooseName(ctx context.Context, conn *cloudflare.Connection, replace bool) error {
+	if conn.URL != "" {
 		c.a.printf("Worker: %s\n", conn.Name)
 		return nil
 	}
 	if conn.Name != "" {
-		err := c.checkFree(ctx, conn, flags.replace)
+		err := c.checkFree(ctx, conn, replace)
 		_, taken := errors.AsType[*nameTakenError](err)
 		if taken {
 			return fmt.Errorf("%w\nTo replace it anyway, say --replace", err)
@@ -256,7 +253,7 @@ func (c *connector) chooseName(ctx context.Context, conn *cloudflare.Connection,
 			return err
 		}
 		conn.Name = name
-		err = c.checkFree(ctx, conn, flags.replace)
+		err = c.checkFree(ctx, conn, replace)
 		taken, ok := errors.AsType[*nameTakenError](err)
 		if ok {
 			c.a.printf("%v\n", taken)

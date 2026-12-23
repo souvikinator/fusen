@@ -2,14 +2,20 @@ const BAR_MARGIN = 12;
 const BAR_BOTTOM = 16;
 const POP_GAP = 8;
 
+// roomUnder is the empty room the page gets after its end, so its last line can scroll above the bar. It follows the
+// bar's size, not where it sits, so moving the bar never changes the page's length.
+export const roomUnder = (box) => (box ? Math.ceil(box.height) + BAR_BOTTOM + POP_GAP : 0);
+
+export const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low, high));
+
 export function barBox(spot, bar, view) {
   const freeX = Math.max(0, view.width - bar.width - 2 * BAR_MARGIN);
   const freeY = Math.max(0, view.height - bar.height - BAR_MARGIN - BAR_BOTTOM);
   const fx = spot ? spot.fx : 0.5;
   const fy = spot ? spot.fy : 1;
   return {
-    x: BAR_MARGIN + Math.round(freeX * Math.min(1, Math.max(0, fx))),
-    y: BAR_MARGIN + Math.round(freeY * Math.min(1, Math.max(0, fy))),
+    x: BAR_MARGIN + Math.round(freeX * clamp(fx, 0, 1)),
+    y: BAR_MARGIN + Math.round(freeY * clamp(fy, 0, 1)),
     width: bar.width,
     height: bar.height,
   };
@@ -19,8 +25,8 @@ export function spotOf(x, y, bar, view) {
   const freeX = view.width - bar.width - 2 * BAR_MARGIN;
   const freeY = view.height - bar.height - BAR_MARGIN - BAR_BOTTOM;
   return {
-    fx: freeX > 0 ? Math.min(1, Math.max(0, (x - BAR_MARGIN) / freeX)) : 0.5,
-    fy: freeY > 0 ? Math.min(1, Math.max(0, (y - BAR_MARGIN) / freeY)) : 1,
+    fx: freeX > 0 ? clamp((x - BAR_MARGIN) / freeX, 0, 1) : 0.5,
+    fy: freeY > 0 ? clamp((y - BAR_MARGIN) / freeY, 0, 1) : 1,
   };
 }
 
@@ -50,7 +56,7 @@ export function placePop(dock, box, view, size) {
     right: box.x + box.width - size.width,
     center: box.x + box.width / 2 - size.width / 2,
   }[dock.side];
-  const left = Math.min(Math.max(BAR_MARGIN, wanted), Math.max(BAR_MARGIN, view.width - size.width - BAR_MARGIN));
+  const left = clamp(wanted, BAR_MARGIN, view.width - size.width - BAR_MARGIN);
   const top = dock.edge - (dock.isBelow ? 0 : size.height);
   const edge = dock.edge + (dock.isBelow ? 1 : -1) * (size.height + POP_GAP);
   return { left, top, next: { ...dock, edge } };
@@ -86,29 +92,63 @@ export function cardBox(pin, size, room, side) {
   };
 }
 
+// A pin hides another when it covers more than half of it.
+const PIN_GAP = 4;
+const doesHide = (a, b) => Math.abs(a.x - b.x) < PIN_SIZE / 2 && Math.abs(a.y - b.y) < PIN_SIZE / 2;
+
+// clearOf moves a pin right, a pin's width at a time, until it hides none of the placed ones.
+function clearOf(spot, placed) {
+  const isHiding = placed.some((earlier) => doesHide(spot, earlier));
+  return isHiding ? clearOf({ ...spot, x: spot.x + PIN_SIZE + PIN_GAP }, placed) : spot;
+}
+
+// fanOut places pins in order, so every thread on a shared spot has a pin of its own to see and click.
+export function fanOut(points) {
+  const placed = [];
+  for (const point of points) {
+    placed.push(clearOf(point, placed));
+  }
+  return placed;
+}
+
+// centredCard places the card of a thread with no pin on the page: at the top of the room, in the middle.
+export function centredCard(size, room) {
+  const top = room.top;
+  return {
+    left: Math.max(room.left, (room.left + room.right - size.width) / 2),
+    top,
+    width: size.width,
+    height: size.height,
+    natural: top,
+    side: 'right',
+    edge: 'bottom',
+  };
+}
+
+// fitCard keeps a card's saved size within the room: beside its pin, or anywhere in the room when it has none.
 export function fitCard(size, room, pin) {
-  const widest = Math.max(room.right - (pin.x + PIN_SIZE + CARD_GAP), pin.x - CARD_GAP - room.left);
+  const widest = pin
+    ? Math.max(room.right - (pin.x + PIN_SIZE + CARD_GAP), pin.x - CARD_GAP - room.left)
+    : room.right - room.left;
   return {
     width: Math.max(MIN_CARD.width, Math.min(size.width, widest)),
     height: Math.max(MIN_CARD.height, Math.min(size.height, room.bottom - room.top)),
   };
 }
 
-const within = (value, least, most) => Math.min(Math.max(value, least), Math.max(least, most));
-
 export function resizedCard(start, move, room) {
   const isRightFree = start.side === 'right';
   const isBottomFree = start.edge === 'bottom';
   const right = start.left + start.width;
   const bottom = start.top + start.height;
-  const width = within(
+  const width = clamp(
     start.width + (isRightFree ? move.x : -move.x),
     MIN_CARD.width,
     isRightFree ? room.right - start.left : right - room.left,
   );
   const height = isBottomFree
-    ? within(start.height + move.y, MIN_CARD.height, room.bottom - start.top)
-    : within(start.height - move.y, Math.max(MIN_CARD.height, bottom - start.natural), bottom - room.top);
+    ? clamp(start.height + move.y, MIN_CARD.height, room.bottom - start.top)
+    : clamp(start.height - move.y, Math.max(MIN_CARD.height, bottom - start.natural), bottom - room.top);
   return {
     ...start,
     width,

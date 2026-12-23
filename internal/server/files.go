@@ -35,17 +35,20 @@ func readPageFile(file string) ([]byte, error) {
 	return data, nil
 }
 
-func serveSibling(w http.ResponseWriter, dir, rel string) (served bool) {
+// siblingName is rel as a clean path inside a page's folder, when it names a file that may be served at all.
+func siblingName(rel string) (string, bool) {
 	clean := path.Clean("/" + rel)[1:]
-	if clean == "" || strings.ContainsRune(clean, 0) || snapshot.IsHidden(clean) {
-		return false
-	}
+	return clean, clean != "" && !strings.ContainsRune(clean, 0) && !snapshot.IsHidden(clean)
+}
+
+// serveSibling serves the file at name, a siblingName, from dir; os.OpenRoot keeps it inside dir.
+func serveSibling(w http.ResponseWriter, dir, name string) (served bool) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return false
 	}
 	defer func() { _ = root.Close() }()
-	file, err := root.Open(filepath.FromSlash(clean))
+	file, err := root.Open(filepath.FromSlash(name))
 	if err != nil {
 		return false
 	}
@@ -54,7 +57,7 @@ func serveSibling(w http.ResponseWriter, dir, rel string) (served bool) {
 	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
-	w.Header().Set("Content-Type", contentType(clean))
+	w.Header().Set("Content-Type", contentType(name))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
 	w.Header().Set("X-Content-Type-Options", "nosniff")

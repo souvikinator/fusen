@@ -491,19 +491,43 @@ func phoneLink(t *testing.T, client *Client, answer SyncResponse, ana, ben *visi
 		next.Entries[5].Kind != "delete" || next.Entries[5].Target != written.Comment.ID {
 		t.Fatalf("fusen should get what the owner did: %+v %v", next, err)
 	}
+	replacePhone(t, client, phone)
 	dropErr := client.DropPhone(ctx, "p_1")
 	if dropErr != nil {
 		t.Fatal(dropErr)
 	}
 	_, _, view = phone.do("GET", "api", nil, nil)
-	if !strings.Contains(view, `"role":"guest"`) {
-		t.Errorf("the phone is still the owner after the link was turned off: %s", view)
+	if !strings.Contains(view, `"role":"guest"`) || !strings.Contains(view, `"isPhoneReplaced":false`) {
+		t.Errorf("the phone after the link was turned off is a plain guest: %s", view)
 	}
 	answer, err = client.Sync(ctx, &SyncRequest{Instance: next.Instance, Ack: next.Rev, Threads: map[string][]store.Thread{}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return answer
+}
+
+// replacePhone makes a new phone code: the old phone is a guest that is told why, until it opens a code again.
+func replacePhone(t *testing.T, client *Client, phone *visitor) {
+	t.Helper()
+	code := "a-second-phone-code"
+	sum := sha256.Sum256([]byte(code))
+	err := client.SetPhone(context.Background(), "p_1", hex.EncodeToString(sum[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, view := phone.do("GET", "api", nil, nil)
+	if !strings.Contains(view, `"role":"guest"`) || !strings.Contains(view, `"isPhoneReplaced":true`) {
+		t.Errorf("the old phone after a new code: %s", view)
+	}
+	status, _, body := phone.do("POST", "api/phone", map[string]any{"code": code}, nil)
+	if status != http.StatusOK {
+		t.Fatalf("the phone opening the new code: %d %s", status, body)
+	}
+	_, _, view = phone.do("GET", "api", nil, nil)
+	if !strings.Contains(view, `"role":"owner"`) || !strings.Contains(view, `"isPhoneReplaced":false`) {
+		t.Errorf("the phone after opening the new code: %s", view)
+	}
 }
 
 func dial(t *testing.T, address, origin string) *websocket.Conn {

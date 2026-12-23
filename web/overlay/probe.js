@@ -2,13 +2,16 @@ import {
   anchorFromPoint,
   anchorFromSelection,
   besideText,
+  elementOfHit,
+  followScroll,
   hitOf,
-  isShown,
   lastLineRect,
   placeThreads,
 } from './anchors.js';
-import { blockKeys, changed, drift, readBlocks, rememberPage, takeChanges } from './changes.js';
-import { controlOf, isReplay, opensFor, revealHit, watchOpen } from './opens.js';
+import { blockKeys, changed, cleanKeys, drift, readBlocks, rememberPage, takeChanges } from './changes.js';
+import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
+import { controlOf, openAgain, opensFor, watchOpen } from './opens.js';
+import { revealElement } from './reveal.js';
 import { FRAME as FRAME_CSS, PAGE as PAGE_CSS } from './styles.js';
 import { surfaceColor, themePlan } from './theme.js';
 import { allViews, viewFor, viewOf, watchFrames } from './views.js';
@@ -17,10 +20,10 @@ const script = document.querySelector('script[data-fusen-probe]');
 const PAGE_ID = script.dataset.fusenProbe;
 const SHELLS = new Set((script.dataset.fusenShell ?? '').split(' ').filter(Boolean));
 const SCROLL_KEY = `fusen:scroll:${PAGE_ID}`;
-// Mirrors SHORTCUT_KEYS in state.js; the probe loads alone and cannot import it.
-const SHORTCUTS = new Set(['c', 'v', 'p', 'escape']);
 const FLASH_MS = 1200;
 const UPDATE_GLOW_MS = 4500;
+// The most room the shell may ask for under the page: more than any bar needs.
+const MAX_ROOM = 400;
 
 const storage = (() => {
   try {
@@ -55,10 +58,17 @@ function send(type, data = {}) {
   }
 }
 
+// The points of the threads placed, and the ids of those looked for and not found, so the shell can open them anyway.
+function sendPoints() {
+  const points = state.placed.map(({ thread, point }) => ({ id: thread.id, x: point.x, y: point.y }));
+  const placed = new Set(state.placed.map(({ thread }) => thread.id));
+  const missing = state.threads.filter((thread) => !placed.has(thread.id)).map((thread) => thread.id);
+  send('points', { points, missing, scroll: { x: scrollX, y: scrollY } });
+}
+
 function place() {
   state.placed = placeThreads(state.threads, viewFor);
-  const points = state.placed.map(({ thread, point }) => ({ id: thread.id, x: point.x, y: point.y }));
-  send('points', { points, scroll: { x: scrollX, y: scrollY } });
+  sendPoints();
   highlight();
 }
 
@@ -70,10 +80,10 @@ function highlight() {
       marks.set(doc, { win, others: new win.Highlight(), focused: new win.Highlight() });
     }
   }
-  for (const { thread, point } of state.placed) {
-    const mark = point.range ? marks.get(point.range.startContainer.ownerDocument) : null;
+  for (const { thread, hit } of state.placed) {
+    const mark = hit.range ? marks.get(hit.range.startContainer.ownerDocument) : null;
     if (mark && thread.status !== 'resolved') {
-      (thread.id === state.openId ? mark.focused : mark.others).add(point.range);
+      (thread.id === state.openId ? mark.focused : mark.others).add(hit.range);
     }
   }
   for (const { win, others, focused } of marks.values()) {
@@ -89,17 +99,17 @@ function onScroll() {
   state.isScrollQueued = true;
   requestAnimationFrame(() => {
     state.isScrollQueued = false;
+    const isFollowing = state.placed.some(({ isMoving }) => isMoving);
+    if (isFollowing) {
+      state.placed = followScroll(state.placed);
+      sendPoints();
+      return;
+    }
     send('scroll', { x: scrollX, y: scrollY });
   });
 }
 
-const isTyping = (event) =>
-  event.composedPath().some((node) => ['TEXTAREA', 'INPUT', 'SELECT'].includes(node.tagName) || node.isContentEditable);
-
 function onBrowseClick(event) {
-  if (isReplay(event.target)) {
-    return;
-  }
   const control = controlOf(event.target);
   if (control) {
     void watchOpen(control);
@@ -107,7 +117,12 @@ function onBrowseClick(event) {
   send('click');
 }
 
+// Only the person's clicks count: a click from script, the page's own or the tab fusen clicks to show
+// a comment, must not close the comment it opened or drop a pin.
 function onClick(event) {
+  if (!event.isTrusted) {
+    return;
+  }
   if (state.mode !== 'comment') {
     onBrowseClick(event);
     return;
@@ -148,7 +163,7 @@ function onMouseUp(event) {
 function onKeyDown(event) {
   const key = event.key.toLowerCase();
   const isPlain = !event.metaKey && !event.ctrlKey && !event.altKey;
-  if (isPlain && !event.defaultPrevented && SHORTCUTS.has(key) && !isTyping(event)) {
+  if (isPlain && !event.defaultPrevented && SHORTCUT_KEYS.includes(key) && !isTypingEvent(event)) {
     send('key', { key });
   }
 }
@@ -218,9 +233,6 @@ function dismissChanges() {
   refreshChanges();
 }
 
-// Mirrors cleanKeys in clean.js; the probe loads alone and cannot import it.
-const isKeys = (keys) => Array.isArray(keys) && keys.every((key) => typeof key === 'string');
-
 function reloadForEdit() {
   storage?.setItem(SCROLL_KEY, JSON.stringify([scrollX, scrollY]));
   rememberPage(PAGE_ID, storage);
@@ -255,6 +267,17 @@ const handlers = {
     state.openId = isId(id) ? id : null;
     highlight();
   },
+  // The ways the page itself declares come first, then the controls the person had clicked to see it.
+  async show({ id }) {
+    const thread = state.threads.find((candidate) => candidate.id === id);
+    const hit = thread ? hitOf(thread.anchor, viewFor) : null;
+    if (!hit) {
+      return;
+    }
+    revealElement(elementOfHit(hit));
+    await openAgain(hit, thread.anchor.opens ?? []);
+    place();
+  },
   mode({ mode }) {
     state.mode = mode === 'comment' ? 'comment' : 'browse';
     for (const { doc } of allViews()) {
@@ -263,6 +286,11 @@ const handlers = {
   },
   theme({ isDark }) {
     applyTheme(isDark === true);
+  },
+  room({ height }) {
+    if (Number.isFinite(height) && height >= 0 && height <= MAX_ROOM) {
+      document.documentElement.style.setProperty('--fusen-room', `${height}px`);
+    }
   },
   clearSelection() {
     for (const { doc } of allViews()) {
@@ -273,20 +301,6 @@ const handlers = {
     send('ready', { title: document.title });
     reportChanges();
   },
-  async uncover({ id }) {
-    const thread = state.threads.find((each) => each.id === id);
-    const view = thread?.anchor ? viewFor(thread.anchor.frame) : null;
-    const hit = view ? hitOf(thread.anchor, view) : null;
-    if (!hit) {
-      return;
-    }
-    const opens = Array.isArray(thread.anchor.opens)
-      ? thread.anchor.opens.filter((selector) => typeof selector === 'string')
-      : [];
-    await revealHit(hit, opens, view.doc);
-    place();
-    send('uncovered', { id, isShown: isShown(hit) });
-  },
   reveal({ y, offset }) {
     if (Number.isFinite(y) && Number.isFinite(offset)) {
       scrollTo({ top: y - offset, behavior: 'smooth' });
@@ -296,21 +310,21 @@ const handlers = {
   nextChange,
   dismissChanges,
   compare({ keys }) {
-    state.published = isKeys(keys) ? keys : null;
+    state.published = Array.isArray(keys) ? cleanKeys(keys) : null;
     refreshChanges();
   },
   remember() {
     send('blocks', { keys: blockKeys(document) });
   },
   mark({ keys }) {
-    if (!isKeys(keys)) {
+    if (!Array.isArray(keys)) {
       return;
     }
-    state.edited = keys;
+    state.edited = cleanKeys(keys);
     state.isUpdate = true;
     state.position = -1;
     const page = refreshChanges();
-    glow(changed(keys, page), 'fusenUpdated', UPDATE_GLOW_MS);
+    glow(changed(state.edited, page), 'fusenUpdated', UPDATE_GLOW_MS);
   },
 };
 

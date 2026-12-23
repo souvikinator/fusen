@@ -50,7 +50,8 @@ Point your phone's camera at the QR code. The page opens on your phone, and fuse
 Good to know:
 
 - The code works on one phone only: the first one that opens it. Don't send it to anyone.
-- To use another phone, press **New code**.
+- To use another phone, press **New code**. The old phone becomes a guest and says its link was
+  replaced.
 - If your laptop is off, what you ask waits until fusen on your laptop is back.
 - Lost your phone? Turn **On my phone** off in Share.
 

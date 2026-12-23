@@ -2,6 +2,7 @@ package server
 
 import (
 	"errors"
+	"net/http"
 	"regexp"
 
 	"github.com/souvikinator/fusen/internal/cloudflare"
@@ -11,19 +12,20 @@ import (
 var (
 	commentIDPattern = regexp.MustCompile(`^c_[0-9a-f]{8}$`)
 	guestIDPattern   = regexp.MustCompile(`^[0-9a-f]{16}$`)
-	errBadEntry      = errors.New("not a guest comment fusen can take")
+	errBadEntry      = errorf(http.StatusBadRequest, "not a guest comment fusen can take")
 )
 
 func (s *Server) takeGuestComments(entries []cloudflare.Entry) error {
 	for i := range entries {
 		entry := &entries[i]
 		err := s.takeGuestComment(entry)
-		if err != nil && !errors.Is(err, errBadEntry) && isUnexpected(err) {
+		if err == nil {
+			continue
+		}
+		if isUnexpected(err) {
 			return err
 		}
-		if err != nil {
-			s.log.Info("skipped a guest comment from cloudflare", "id", entry.ID, "page", entry.PageID, "why", err)
-		}
+		s.log.Info("skipped a guest comment from cloudflare", "id", entry.ID, "page", entry.PageID, "why", err)
 	}
 	return nil
 }
@@ -73,6 +75,14 @@ func (s *Server) takePhoneAction(entry *cloudflare.Entry) error {
 	return err
 }
 
+func (s *Server) checkGuestLimits(entry *cloudflare.Entry) error {
+	limits, err := s.pageLimits()
+	if err != nil {
+		return err
+	}
+	return s.mayGuestComment(place{pageID: entry.PageID, parentID: entry.ParentID, guestID: entry.GuestID}, limits, s.isPrivate)
+}
+
 func (s *Server) addGuestComment(entry *cloudflare.Entry) error {
 	isPlaceholder := entry.Withdrawn && entry.Author == string(store.AuthorGuest)
 	text := ""
@@ -97,13 +107,9 @@ func (s *Server) addGuestComment(entry *cloudflare.Entry) error {
 		comment.Author, comment.GuestName = store.AuthorUser, ""
 		comment.Ask, comment.Private = entry.Ask, entry.Ask && entry.Private
 	} else {
-		limits, limitsErr := s.pageLimits()
-		if limitsErr != nil {
-			return limitsErr
-		}
-		mayErr := s.mayGuestComment(place{pageID: entry.PageID, parentID: entry.ParentID, guestID: entry.GuestID}, limits, s.isPrivate)
-		if mayErr != nil {
-			return mayErr
+		err = s.checkGuestLimits(entry)
+		if err != nil {
+			return err
 		}
 	}
 	_, err = s.store.AddComment(entry.PageID, comment)

@@ -14,13 +14,17 @@ fusen doctor
 
 ## The agent isn't connected
 
-**What you see:** the dot at the end of the toolbar is grey, or a thread stays on
-`Waits for the agent`.
+**What you see:** the dot at the end of the toolbar is an empty grey ring, or a thread stays on
+`Waits for the agent`. A red ring means fusen itself isn't running: send your agent any
+message, which starts it, and see [Logs](#logs) if that doesn't help.
 
 **Why:** no agent is listening for your comments.
 
 **Fix:** run `fusen install <agent>` and restart the agent. If the agent is in the middle of a
 task, wait for it to finish. Your questions are saved and reach the agent later.
+
+In a desktop app, send the session any message: fusen listens again. In the Codex app, also check
+that fusen's hooks are trusted under **Settings > Hooks**.
 
 ## The page doesn't reload
 
@@ -29,18 +33,37 @@ file.
 
 ## A shared link doesn't open
 
-| What you see                               | What to do                                                       |
-| ------------------------------------------ | ---------------------------------------------------------------- |
-| "Works only on the network it was made on" | You changed networks. Share the page again                       |
-| A phone can't open a wifi link             | Some networks block this. Use [Cloudflare](../share-cloudflare/) |
-| A gist page is cut off                     | The page is too big. See [Big pages](../sharing/#big-pages)      |
-| "Your Worker no longer knows fusen"        | Run `fusen connect cloudflare` again                             |
-| "Already opened on another device"         | Press **New code** under **On my phone** in Share                |
+| What you see                       | What to do                                                           |
+| ---------------------------------- | -------------------------------------------------------------------- |
+| "Paused: made on another network"  | Press **Share on this network** in Share, or go back to that network |
+| A phone can't open a wifi link     | Some networks block this. Use [Cloudflare](../share-cloudflare/)     |
+| A gist page is cut off             | The page is too big. See [Big pages](../sharing/#big-pages)          |
+| A Cloudflare link has a problem    | See [below](#a-cloudflare-link-has-a-problem)                        |
+| "Already opened on another device" | Press **New code** under **On my phone** in Share                    |
+
+## A Cloudflare link has a problem
+
+Run this first. It checks that your Worker is up, runs this fusen and still knows fusen:
+
+```bash
+fusen doctor
+```
+
+| What Share says                                                          | Why                                                  | What to do                                                                                                                                                                  |
+| ------------------------------------------------------------------------ | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Your Worker no longer has this page"                                    | The Worker was deleted or deployed afresh            | Turn Cloudflare off and on in Share. The page goes up again, with a new link                                                                                                |
+| "Guests' comments can't reach you"                                       | The Worker's secret changed, so fusen can't read it  | Run `fusen connect cloudflare` again                                                                                                                                        |
+| "This link is on another Worker, so updates and comments can't reach it" | You connected a different Worker since you shared it | Connect that Worker again to keep the link and its comments. Otherwise the next update you publish goes to this Worker, with a new link; the old one works until it expires |
+
+A link that expired turns off by itself. Turn it on again to bring back the same link.
 
 ## Logging in to Cloudflare or GitHub fails
 
 Most often, an earlier login is still open and holds port 8976. Close it and run `fusen connect`
 again.
+
+If a login expired, run `fusen connect cloudflare` or `fusen connect gist`. It logs you in again.
+If the token comes from `CLOUDFLARE_API_TOKEN` or `GITHUB_TOKEN`, replace the token instead.
 
 If you use your own OAuth client, see the table in [Check it](../oauth-client/#check-it).
 
@@ -48,4 +71,4 @@ If you use your own OAuth client, see the table in [Check it](../oauth-client/#c
 
 fusen writes its log to `~/.fusen/server.log`.
 
-To restart fusen, run `fusen stop`. It starts again the next time an agent runs `fusen open`.
+To restart fusen, run `fusen stop`. It starts again with the next message you send to an agent.

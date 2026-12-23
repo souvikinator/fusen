@@ -5,8 +5,10 @@ import {
   barBox,
   cardBox,
   cardRoom,
+  centredCard,
   dockSide,
   dockStart,
+  fanOut,
   fitCard,
   keepClear,
   MIN_CARD,
@@ -14,6 +16,7 @@ import {
   resizedCard,
   roomAt,
   roomForBar,
+  roomUnder,
   spotOf,
   unionOf,
 } from '../web/overlay/geometry.js';
@@ -34,6 +37,8 @@ import {
   personName,
   placeOf,
   initialUi,
+  isSpotGone,
+  isUnanswered,
   isUnread,
   laneGroups,
   listOf,
@@ -61,6 +66,20 @@ test('C toggles the Comment tool and clears open popovers when it turns on', () 
   assert.deepEqual([on.mode, on.openId, on.composer, on.bubble], ['comment', null, null, null]);
   assert.equal(press(on, 'C').mode, 'browse');
   assert.equal(press({ ...initialUi, mode: 'comment' }, 'v').mode, 'browse');
+});
+
+test('the Comment tool closes an open panel when it turns on, by key or by button', () => {
+  const listed = { ...initialUi, panel: 'list' };
+  assert.deepEqual([press(listed, 'c').mode, press(listed, 'c').panel], ['comment', null]);
+  const clicked = uiReducer(listed, { type: 'mode', mode: 'comment' });
+  assert.deepEqual([clicked.mode, clicked.panel], ['comment', null]);
+  const reopened = uiReducer(clicked, { type: 'togglePanel', panel: 'list' });
+  assert.deepEqual(
+    [reopened.mode, reopened.panel],
+    ['comment', 'list'],
+    'the list can still be opened while commenting',
+  );
+  assert.equal(uiReducer(reopened, { type: 'mode', mode: 'browse' }).panel, 'list', 'leaving the tool keeps the list');
 });
 
 test('Escape closes a panel first, then a popover, and only then leaves the Comment tool', () => {
@@ -175,6 +194,7 @@ const ASKED = thread(ask('c_1', 1));
 const ANSWERED = thread(ask('c_1', 1), [answer('r_1', 2)]);
 const ASKED_AGAIN = thread(ask('c_1', 1), [answer('r_1', 2), ask('r_2', 3)]);
 const QUEUED = thread(ask('c_1', 1, { status: 'sent' }));
+const NO_ANSWER = thread(ask('c_1', 1, { unansweredAt: at(2) }));
 const PLAIN = thread(say('c_1', 1));
 const RESOLVED = thread(say('c_1', 1), [], 'resolved');
 const RESOLVED_ASK = thread(ask('c_1', 1), [], 'resolved');
@@ -203,6 +223,29 @@ test('thread labels say what happens next, and guests never see agent states', (
   assert.deepEqual(threadState(RESOLVED, ownerSees('working')), { tone: 'muted', text: 'Resolved' });
   assert.equal(pinTone(QUEUED, ownerSees('working')), 'queued');
   assert.equal(pinTone(QUEUED, GUEST_WHILE_WORKING), '');
+});
+
+test('an ask the agent stopped on says No answer, whatever the agent does now, and ask again queues it', () => {
+  for (const state of ['working', 'listening', 'offline']) {
+    assert.equal(agentOnThread(NO_ANSWER, state), 'noanswer', state);
+    assert.deepEqual(threadState(NO_ANSWER, ownerSees(state)), { tone: 'muted', text: 'No answer' });
+    assert.equal(pinTone(NO_ANSWER, ownerSees(state)), 'noanswer');
+    assert.equal(isUnanswered(NO_ANSWER, ownerSees(state)), true);
+  }
+  const askedAgain = thread(ask('c_1', 1, { status: 'sent', unansweredAt: undefined }));
+  assert.equal(agentOnThread(askedAgain, 'working'), 'queued');
+  assert.equal(isUnanswered(askedAgain, ownerSees('working')), false);
+  const answeredLater = thread(ask('c_1', 1), [answer('r_1', 3, { askId: 'c_1' })]);
+  assert.equal(agentOnThread(answeredLater, 'working'), null);
+  const askedNext = thread(ask('c_1', 1, { unansweredAt: at(2) }), [ask('r_1', 3)]);
+  assert.equal(agentOnThread(askedNext, 'working'), 'working', 'only the last ask decides');
+  assert.equal(agentOnThread({ ...NO_ANSWER, status: 'resolved' }, 'working'), null);
+});
+
+test('guests never see that an ask went unanswered', () => {
+  assert.equal(threadState(NO_ANSWER, { agentState: 'working', viewer: 'guest' }), null);
+  assert.equal(pinTone(NO_ANSWER, { agentState: 'working', viewer: 'guest' }), '');
+  assert.equal(isUnanswered(NO_ANSWER, { agentState: 'working', viewer: 'guest' }), false);
 });
 
 test('private messages stay where they were said, grouped into lanes only when they are next to each other', () => {
@@ -389,6 +432,8 @@ test('deleting an ask the agent has not answered warns about where it stands', (
   );
   const done = thread(ask('c_1', 1), [answer('r_1', 2, { askId: 'c_1' })]);
   assert.equal(noteFor(done, 'c_1').text, 'This deletes the whole thread.');
+  const stopped = thread(ask('c_1', 1, { deliveredAt: at(1), unansweredAt: at(2) }));
+  assert.equal(noteFor(stopped, 'c_1').text, 'This deletes the whole thread.', 'nothing is working on it');
 });
 
 test('a deleted message reads “Message deleted” wherever its body would show, and is no news', () => {
@@ -405,38 +450,51 @@ test('a deleted message reads “Message deleted” wherever its body would show
   );
 });
 
-test('agent status: what the dot says, and Finish only for an agent that holds its turn', () => {
-  const claude = { label: 'Claude Code', mode: 'wake' };
+test('agent status: what the dot says', () => {
+  const claude = { label: 'Claude Code' };
   assert.deepEqual(agentStatus({ ...claude, state: 'listening' }, []), {
     state: 'listening',
     isWorking: false,
     tip: 'Agent is listening (Claude Code)',
-    canRelease: false,
   });
   assert.equal(agentStatus({ state: 'offline' }, []).tip, 'Agent isn’t connected');
   assert.equal(agentStatus({ ...claude, state: 'working' }, [ASKED]).tip, 'Agent is working on 1');
-  assert.equal(agentStatus({ label: 'Codex', mode: 'hold', state: 'listening' }, []).canRelease, true);
+  const stopped = [ASKED, NO_ANSWER, NO_ANSWER];
+  assert.equal(
+    agentStatus({ ...claude, state: 'working' }, stopped).tip,
+    'Agent is working on 1',
+    'a stopped ask is not counted',
+  );
+  assert.equal(agentStatus({ ...claude, state: 'working' }, [NO_ANSWER]).tip, 'Agent is working (Claude Code)');
+});
+
+test('agent status: a page that lost fusen says so, whatever the agent was doing', () => {
+  const lost = { state: 'working', label: 'Claude Code' };
+  assert.deepEqual(agentStatus(lost, [ASKED], true), {
+    state: 'stopped',
+    isWorking: false,
+    tip: 'fusen isn’t running',
+  });
+  assert.equal(agentStatus({ state: 'listening' }, [], false).state, 'listening', 'and it goes back once fusen is');
 });
 
 test('the bar and the menu per viewer', () => {
   assert.deepEqual(barTools('owner', false), ['share', 'more']);
   assert.deepEqual(barTools('guest', false), ['more']);
   assert.deepEqual(barTools('owner', true), []);
-  assert.deepEqual(menuRows('owner', { canRelease: false, isDone: false }), ['theme', 'fold']);
-  assert.deepEqual(menuRows('owner', { canRelease: true, isDone: false }), ['theme', 'finish', 'fold']);
-  assert.deepEqual(menuRows('owner', { canRelease: true, isDone: true }), ['theme', 'reopenReview', 'fold']);
-  assert.deepEqual(menuRows('guest', { canRelease: true, isDone: true }), ['name', 'theme', 'fold']);
-  assert.deepEqual(menuRows('phone', { canRelease: true, isDone: false }), ['theme', 'fold']);
+  assert.deepEqual(menuRows('owner', {}), ['theme', 'fold']);
+  assert.deepEqual(menuRows('guest', {}), ['name', 'theme', 'fold']);
+  assert.deepEqual(menuRows('phone', {}), ['theme', 'fold']);
 });
 
 test('a build that names its website links to it last in the menu, under Hide toolbar', () => {
-  const site = { canRelease: false, isDone: false, hasSite: true };
+  const site = { hasSite: true };
   assert.deepEqual(menuRows('owner', site), ['theme', 'fold', 'website']);
   assert.deepEqual(menuRows('guest', site), ['name', 'theme', 'fold', 'website']);
 });
 
 test('an update on offer puts its row on top of the owner menu only', () => {
-  const asked = { canRelease: false, isDone: false, canUpdate: true };
+  const asked = { canUpdate: true };
   assert.deepEqual(menuRows('owner', asked), ['update', 'theme', 'fold']);
   assert.deepEqual(menuRows('guest', asked), ['name', 'theme', 'fold']);
   assert.deepEqual(menuRows('phone', asked), ['theme', 'fold']);
@@ -543,6 +601,26 @@ const WINDOW = { width: 1280, height: 800 };
 const ROOM = cardRoom({ x: 0, y: 0 }, WINDOW, { top: 0, bottom: 0 });
 const CARD = { width: 320, height: 300 };
 
+test('a card with no pin sits at the top of the room, in the middle, and may be as wide as the room', () => {
+  const box = centredCard(CARD, ROOM);
+  assert.deepEqual(
+    [box.left + box.width / 2, box.top, box.side, box.edge],
+    [(ROOM.left + ROOM.right) / 2, ROOM.top, 'right', 'bottom'],
+  );
+  assert.equal(fitCard({ width: 5000, height: 300 }, ROOM, null).width, ROOM.right - ROOM.left);
+});
+
+test('a spot is gone only when the page looked for a thread with a spot and could not place it', () => {
+  const onText = { id: 'c_1', anchor: { quote: 'The new retry line' } };
+  const onElement = { id: 'c_1', anchor: { selector: '#chart' } };
+  const onPage = { id: 'c_1', anchor: null };
+  assert.equal(isSpotGone(onText, { c_1: null }), true);
+  assert.equal(isSpotGone(onElement, { c_1: null }), true);
+  assert.equal(isSpotGone(onText, {}), false, 'not looked for yet');
+  assert.equal(isSpotGone(onText, { c_1: { x: 1, y: 2 } }), false);
+  assert.equal(isSpotGone(onPage, { c_1: null }), false, 'a comment on the page as a whole has no spot');
+});
+
 test("a card sits on the pin's right, level with it, and grows away from it and down", () => {
   const box = cardBox({ x: 100, y: 200 }, CARD, ROOM);
   assert.deepEqual([box.left, box.top, box.side, box.edge], [138, 172, 'right', 'bottom']);
@@ -622,4 +700,29 @@ test('a remembered size shrinks to fit a smaller window, on the roomier side of 
   const fitted = fitCard({ width: 900, height: 300 }, small, { x: 300, y: 100 });
   const box = cardBox({ x: 300, y: 100 }, fitted, small);
   assert.ok(box.left >= small.left && box.left + box.width <= small.right, JSON.stringify(box));
+});
+
+test('pins on one spot fan out to the right, and pins apart stay where they are', () => {
+  const step = 32;
+  const spot = { x: 100, y: 200 };
+  assert.deepEqual(fanOut([spot, spot, spot]), [spot, { x: 100 + step, y: 200 }, { x: 100 + 2 * step, y: 200 }]);
+  const near = { x: 103, y: 205 };
+  assert.deepEqual(fanOut([spot, near]), [spot, { x: 103 + step, y: 205 }], 'a pin mostly covering another moves too');
+  const nextLine = { x: 100, y: 227 };
+  const farRight = { x: 140, y: 200 };
+  assert.deepEqual(fanOut([spot, nextLine, farRight]), [spot, nextLine, farRight], 'pins that only touch stay put');
+  const besideMoved = { x: 130, y: 200 };
+  assert.deepEqual(
+    fanOut([spot, spot, besideMoved]),
+    [spot, { x: 100 + step, y: 200 }, { x: 130 + step, y: 200 }],
+    'a pin that lands on a moved pin moves on',
+  );
+});
+
+test('the page gets room for the bar under its end, the same wherever the bar sits', () => {
+  assert.equal(roomUnder(null), 0, 'no room before the bar is laid out');
+  const atBottom = { x: 400, y: 840, width: 360, height: 43.5 };
+  const atTop = { ...atBottom, y: 12 };
+  assert.equal(roomUnder(atBottom), 44 + 16 + 8);
+  assert.equal(roomUnder(atTop), roomUnder(atBottom), 'moving the bar never changes the length of the page');
 });

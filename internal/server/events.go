@@ -19,6 +19,8 @@ const (
 	eventThreads = "threads"
 	eventReload  = "reload"
 	eventPeople  = "people"
+	// eventSharing tells the owner's tabs that a place a page is shared to works differently now, so Share looks again.
+	eventSharing = "sharing"
 )
 
 const (

@@ -22,7 +22,8 @@ export function tileColor(folder) {
 const ONLINE = new Set(['cloudflare', 'gist']);
 export const onlinePlaces = (item) => item.live.filter((name) => ONLINE.has(name));
 
-const doesNeedYou = (item) => item.fresh > 0 || item.open > 0;
+// A page needs you when someone wrote that you haven't seen, or the agent left an ask with No answer.
+const doesNeedYou = (item) => item.fresh > 0 || item.unanswered > 0;
 const isShared = (item) => item.live.length > 0;
 const FILTERS = { all: () => true, needs: doesNeedYou, shared: isShared };
 

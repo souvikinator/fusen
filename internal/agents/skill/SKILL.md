@@ -21,8 +21,9 @@ a new message, even if you are idle by then. You do not need to poll or wait.
 Each thread has an id like `c_1a2b3c4d` and says what it is attached to (quoted text, an
 element, or the whole page).
 
-- **Change requests:** edit the HTML file in place. The open page reloads by itself, the
-  comments stay attached and the user sees what changed. Then reply briefly:
+- **Change requests:** edit the HTML file, or a file it loads (its CSS, images, scripts, iframes),
+  in place. The open page reloads by itself, the comments stay attached and the user sees what
+  changed. Then reply briefly:
   `fusen reply c_1a2b3c4d "Switched the chart to p95 and added the Oct 12 deploy marker"`
 - **Questions:** answer with `fusen reply <id> "..."`.
 - If something is ambiguous, reply with your question instead of guessing; the user answers in
@@ -37,9 +38,9 @@ or share pages** yourself: the user does that from the page's Share button.
 
 ## Other commands
 
-- `fusen pull` — print comments that are waiting (useful if hooks are not installed).
-- `fusen list` — pages and open threads.
-- `fusen done <page-id>` — close a review yourself, only if the user asks.
+- `fusen list` — your session's pages and their open threads. `fusen list --all` shows every page.
+
+Only the session that last opened a page can reply on it.
 
 Keep the HTML self-contained or reference assets relative to the file; fusen serves the file's
 own directory.

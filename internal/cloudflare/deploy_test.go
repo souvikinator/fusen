@@ -24,7 +24,11 @@ import (
 
 type fixedToken string
 
+var errRefused = errors.New("the owner token is refused: log in again")
+
 func (f fixedToken) Token(context.Context) (string, error) { return string(f), nil }
+
+func (fixedToken) Refused() error { return errRefused }
 
 type part struct {
 	name     string
@@ -426,12 +430,16 @@ func TestDeployWithoutAWorkersDevNameSaysWhereToChooseOne(t *testing.T) {
 	}
 }
 
-func TestAnExpiredLoginSaysToConnectAgain(t *testing.T) {
+// Cloudflare answers 401 when the token lacks a permission, and 403 when it doesn't know the token (9109) or the
+// account (also 9109). No answer says for certain that the login is gone, so none says to log in again; a refresh the
+// token endpoint refuses does.
+func TestARefusalPassesOnWhatCloudflareSaid(t *testing.T) {
 	t.Parallel()
 	fake := &fakeCloudflare{status: http.StatusUnauthorized}
 	_, err := newFake(t, fake).Identity(context.Background())
-	if !errors.Is(err, ErrCloudflare) || !strings.Contains(err.Error(), "fusen connect cloudflare") {
-		t.Errorf("err = %v", err)
+	want := "Cloudflare: Authentication error (10000)"
+	if !errors.Is(err, ErrCloudflare) || errors.Is(err, errRefused) || err.Error() != want {
+		t.Errorf("err = %v, want %s", err, want)
 	}
 }
 

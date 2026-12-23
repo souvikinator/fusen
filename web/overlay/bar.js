@@ -1,7 +1,7 @@
 import { html, useCallback, useEffect, useLayoutEffect, useRef } from '/_fusen/vendor/htm-preact.js';
 import { SITE } from './api.js';
-import { onMenuKeys, useFocusFirstRow } from './components.js';
-import { barBox, dockStart, placePop, roomAt, spotOf, unionOf } from './geometry.js';
+import { onMenuKeys, Text, useFocusFirstRow } from './components.js';
+import { barBox, clamp, dockStart, placePop, roomAt, spotOf, unionOf } from './geometry.js';
 import { Icon, Logo } from './icons.js';
 import { firstLine } from './markdown.js';
 import {
@@ -120,16 +120,19 @@ export function useBarDrag(spot, keep, setBox) {
       keep(null);
     } else if (step) {
       const from = spot ?? { fx: 0.5, fy: 1 };
-      keep({ fx: Math.min(1, Math.max(0, from.fx + step[0])), fy: Math.min(1, Math.max(0, from.fy + step[1])) });
+      keep({ fx: clamp(from.fx + step[0], 0, 1), fy: clamp(from.fy + step[1], 0, 1) });
     } else {
       return;
     }
     event.preventDefault();
   };
-  return { dock, onPointerDown, onGripKey, reset: () => keep(null) };
+  return { dock, onPointerDown, onGripKey };
 }
 
-const shareTip = ({ isLive, unpublished }) => {
+const shareTip = ({ isLive, unpublished, stuck }) => {
+  if (stuck) {
+    return `Share · ${stuck}`;
+  }
   if (unpublished > 0) {
     return `Share · ${plural(unpublished, 'change')} not published`;
   }
@@ -141,7 +144,8 @@ const TOOLS = {
     icon: Icon.share,
     tip: shareTip(tool),
     tone: tool.isLive ? 'sharing' : '',
-    hasDot: tool.unpublished > 0,
+    // A place that can't reach people (red) matters more than changes not published yet (amber).
+    dot: (tool.stuck && 'pdot stuck') || (tool.unpublished > 0 && 'pdot'),
     popup: 'dialog',
   }),
   more: (tool) => ({ icon: Icon.more, tip: 'More', popup: 'menu', hasNews: tool.hasNews }),
@@ -161,7 +165,7 @@ function Tool({ id, tool, buttonRef }) {
     <button class="tool ${state}" ref=${buttonRef} data-tip=${look.tip} aria-label=${look.tip}
       aria-haspopup=${look.popup} aria-expanded=${tool.isOpen} onClick=${tool.onClick} onKeyDown=${onKeyDown}>
       <${look.icon} />
-      ${look.hasDot && html`<span class="pdot" />`}
+      ${look.dot && html`<span class=${look.dot} />`}
       ${look.hasNews && html`<span class="ndot" />`}
     </button>
   `;
@@ -205,7 +209,11 @@ export function PeopleList({ people, you }) {
 function AgentStatus({ status }) {
   return html`
     <span class="status" data-tip=${status.tip} role="status" aria-label=${status.tip}>
-      ${status.isWorking ? html`<span class="spin" /><span class="state">Working</span>` : html`<span class="dot ${status.state}" />`}
+      ${
+        status.isWorking
+          ? html`<span class="spin" /><span class="state">Working</span>`
+          : html`<span class="dot ${status.state}" />${status.state === 'stopped' && html`<span class="state stopped">${status.tip}</span>`}`
+      }
     </span>
   `;
 }
@@ -280,7 +288,7 @@ export function Toolbar({ tools, controls, status, isFolded, drag, onUnfold }) {
   return html`
     <div class="toolbar ${isBusy ? 'busy' : ''} ${isFolded ? 'folded' : ''}" onPointerDown=${drag.onPointerDown}>
       <button class="grip" data-tip="Drag to move" aria-label="Move the bar (arrow keys, Home to reset)"
-        onKeyDown=${drag.onGripKey} onDblClick=${drag.reset}><${Icon.grip} /></button>
+        onKeyDown=${drag.onGripKey}><${Icon.grip} /></button>
       ${
         !isFolded &&
         html`<${PageName} page=${controls.pages} buttonRef=${keep('pages')} /><span class="sep" />
@@ -311,8 +319,6 @@ const MENU_ROWS = {
     label: menu.isDark ? 'Light page' : 'Dark page',
     run: menu.onTheme,
   }),
-  finish: (menu) => ({ icon: Icon.flag, label: 'Finish review', run: menu.onFinish }),
-  reopenReview: (menu) => ({ icon: Icon.undo, label: 'Reopen review', run: menu.onReopen }),
   fold: (menu) => ({ icon: Icon.down, label: 'Hide toolbar', run: menu.onFold }),
   website: () => ({
     icon: Logo,
@@ -406,7 +412,7 @@ export function Toast({ toast, onDone }) {
     <div class="toast ${toast.tone ?? ''}" role="status" key=${toast.key}>
       ${toast.isBusy && html`<i class="spin" />`}
       ${toast.who && html`<${Avatar} author=${toast.who.author} name=${toast.who.name} />`}
-      <span>${toast.text}</span>
+      <span><${Text} text=${toast.text} /></span>
       ${toast.action && html`<button onClick=${run}>${toast.action.label}</button>`}
     </div>
   `;

@@ -13,8 +13,14 @@ var notice string
 func NoticeTemplate(site string) string {
 	page := notice
 	if site == "" {
-		before, rest, _ := strings.Cut(page, "<!--site-->")
-		_, after, _ := strings.Cut(rest, "<!--/site-->")
+		before, rest, found := strings.Cut(page, "<!--site-->")
+		if !found {
+			panic("web: notice.html has no <!--site--> marker")
+		}
+		_, after, found := strings.Cut(rest, "<!--/site-->")
+		if !found {
+			panic("web: notice.html has no <!--/site--> marker")
+		}
 		page = before + after
 	}
 	return strings.NewReplacer("{{palette}}", Palette(), "{{site}}", html.EscapeString(site)).Replace(page)

@@ -56,8 +56,17 @@ A label on the thread tells you where your question is:
 | `Goes to the agent next` | The agent is busy and takes it next             |
 | `Waits for the agent`    | No agent is listening yet                       |
 | `Agent is on it`         | The agent has it. The pin pulses while it works |
+| `No answer`              | The agent stopped before it answered            |
 
 Stuck on `Waits for the agent`? See [Troubleshooting](../troubleshooting/#the-agent-isnt-connected).
+
+### When the agent stops without answering
+
+If the agent's turn ends before it answers (you pressed <kbd>Esc</kbd>, the model's API failed, or the
+agent was closed), the thread says `No answer`, with the same label on its pin and in the Comments
+list. Open the thread and press **Ask again** to send the same question once more. fusen never sends
+it by itself, so a failing API can't loop. If the agent answers anyway, the label goes away. People you
+share the page with never see this.
 
 ## See what changed
 
@@ -74,21 +83,18 @@ Happy with the answer? Click ✓ on the thread. Only you can do this. The agent 
 
 From left to right:
 
-| Part          | What it does                                                         |
-| ------------- | -------------------------------------------------------------------- |
-| **Grip**      | Drag it to move the toolbar to any edge. Double-click to put it back |
-| **Page name** | Opens [your pages](../pages/)                                        |
-| **+**         | Adds a comment                                                       |
-| **Comments**  | Lists every thread. A red dot means there is something new           |
-| **Share**     | Puts a copy online. See [Share a page](../sharing/)                  |
-| **⋯**         | More: dark page, hide the toolbar, update fusen                      |
-| **Faces**     | The other people who have the page open                              |
-| **Dot**       | Green when the agent is listening. **Working** while the agent edits |
+| Part          | What it does                                                                        |
+| ------------- | ----------------------------------------------------------------------------------- |
+| **Grip**      | Drag it to move the toolbar to any edge. Press <kbd>Home</kbd> on it to put it back |
+| **Page name** | Opens [your pages](../pages/)                                                       |
+| **+**         | Adds a comment                                                                      |
+| **Comments**  | Lists every thread. A red dot means there is something new                          |
+| **Share**     | Puts a copy online. See [Share a page](../sharing/)                                 |
+| **⋯**         | More: dark page, hide the toolbar, update fusen                                     |
+| **Faces**     | The other people who have the page open                                             |
+| **Dot**       | Green when the agent is listening. **Working** while the agent edits                |
 
 {{< shot name="menu" alt="The more menu above the toolbar: Dark page, Hide toolbar, and a link to the fusen website" narrow="true" >}}
-
-The **⋯** menu also shows **Finish review** for agents that wait for you, like
-[Codex when it holds its turn](../codex/#holding-the-turn).
 
 ## The comments list
 

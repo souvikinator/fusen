@@ -6,14 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"sync"
 	"time"
 
-	"github.com/souvikinator/fusen/internal/inside"
-	"github.com/souvikinator/fusen/internal/safefile"
 	"github.com/souvikinator/fusen/internal/snapshot"
 	"github.com/souvikinator/fusen/internal/store"
 )
@@ -57,10 +54,12 @@ func expiryTime(expiry time.Duration) *store.Time {
 	return &at
 }
 
+// A target is a place a page is published. Its view says what the Share panel shows for it; out is the copy about to
+// go there, to check against, or nil when nothing is about to go out.
 type target interface {
 	name() string
 	isLive(pageID string) bool
-	view(ctx context.Context, pageID string, frozen *snapshot.Result) targetView
+	view(ctx context.Context, pageID string, out *publishJob) targetView
 	upload(ctx context.Context, job *publishJob) (record func() error, err error)
 	setExpiry(ctx context.Context, pageID string, at *store.Time) error
 	takeDown(ctx context.Context, pageID string) error
@@ -78,33 +77,83 @@ type targetView struct {
 	Version   int         `json:"version,omitempty"`
 	ExpiresAt *store.Time `json:"expiresAt,omitempty"`
 	Where     string      `json:"where,omitempty"`
-	Warnings  []string    `json:"warnings"`
-	Phone     string      `json:"phone,omitempty"`
-	PhoneQR   []string    `json:"phoneQr,omitempty"`
+	Warnings  []notice    `json:"warnings"`
+	// AddressChanged says a live wifi link now has another address than the one shared before.
+	AddressChanged bool     `json:"addressChanged,omitempty"`
+	Phone          string   `json:"phone,omitempty"`
+	PhoneQR        []string `json:"phoneQr,omitempty"`
 }
 
+// A notice is a line Share shows under a place. Help, when set, names the docs section that says more, and Share
+// links it as Learn more; the overlay keeps the sections' addresses (HELP in web/overlay/share.js).
+type notice struct {
+	Text string `json:"text"`
+	Help string `json:"help,omitempty"`
+}
+
+// The docs sections notices point to.
+const (
+	helpCloudflare = "cloudflare-problem"
+	helpBigPages   = "big-pages"
+)
+
 func newView(name string, ready error) targetView {
-	view := targetView{Name: name, Ready: ready == nil, State: stateOff, Warnings: []string{}}
+	view := targetView{Name: name, Ready: ready == nil, State: stateOff, Warnings: []notice{}}
 	if ready != nil {
 		view.Reason = ready.Error()
 	}
 	return view
 }
 
+// A publishJob is a copy of a page on its way out. out is the version it already is, or nil for a new one. inlined
+// and skipped say what packing put in and left out; a version shared again was packed before, so they are empty.
 type publishJob struct {
 	page     store.Page
 	html     []byte
 	checksum string
+	secrets  []string
+	inlined  []string
+	skipped  []string
 	number   int
 	expiry   time.Duration
 	out      *store.Version
 }
 
-func (s *Server) newJob(page *store.Page, frozen *snapshot.Result, expiry time.Duration) *publishJob {
+// copyFor is the copy a publish sends. Turning a place on shares the latest version, so every place shows the same
+// copy; only a page that has none yet, or an update, packs the page as it is now.
+func (s *Server) copyFor(page *store.Page, asked []string) (*publishJob, error) {
+	latest := s.latestVersion(page.ID)
+	if len(asked) > 0 && latest != nil {
+		return s.jobOf(page, latest)
+	}
+	frozen, err := buildSnapshot(page)
+	if err != nil {
+		return nil, err
+	}
+	return s.newJob(page, &frozen), nil
+}
+
+func (s *Server) newJob(page *store.Page, frozen *snapshot.Result) *publishJob {
 	out := s.publishedAs(page.ID, frozen.Checksum)
 	return &publishJob{
-		page: *page, html: frozen.HTML, checksum: frozen.Checksum, number: s.numberFor(page.ID, out), expiry: expiry, out: out,
+		page: *page, html: frozen.HTML, checksum: frozen.Checksum, secrets: frozen.Secrets, inlined: frozen.Inlined,
+		skipped: frozen.Skipped, number: s.numberFor(page.ID, out), out: out,
 	}
+}
+
+func (s *Server) jobOf(page *store.Page, version *store.Version) (*publishJob, error) {
+	content, err := s.store.ReadVersion(*version)
+	if err != nil {
+		return nil, fmt.Errorf("page %s: %w", page.ID, err)
+	}
+	secrets := version.Secrets
+	if secrets == nil {
+		secrets = []string{}
+	}
+	return &publishJob{
+		page: *page, html: content, checksum: version.Checksum, secrets: secrets, inlined: []string{}, skipped: []string{},
+		number: version.Number, out: version,
+	}, nil
 }
 
 func (s *Server) publishedAs(pageID, checksum string) *store.Version {
@@ -155,10 +204,10 @@ func (p *publishing) live(pageID string) []string {
 	return live
 }
 
-func (p *publishing) views(ctx context.Context, pageID string, frozen *snapshot.Result) []targetView {
+func (p *publishing) views(ctx context.Context, pageID string, out *publishJob) []targetView {
 	views := make([]targetView, 0, len(p.targets))
 	for _, place := range p.targets {
-		views = append(views, place.view(ctx, pageID, frozen))
+		views = append(views, place.view(ctx, pageID, out))
 	}
 	return views
 }
@@ -210,31 +259,43 @@ func (s *Server) publishedState(r *http.Request) (any, error) {
 }
 
 func (s *Server) latestVersion(pageID string) *store.Version {
-	version, err := s.store.LatestVersion(pageID)
-	if err == nil {
+	version, ok := s.store.LatestVersion(pageID)
+	if ok {
 		return &version
 	}
 	return nil
 }
 
+// A preview says what a publish to the same places would send, for the owner to check first.
 type preview struct {
-	snapshot.Result
-
-	Targets []targetView `json:"targets"`
-	Version int          `json:"version"`
+	Checksum string       `json:"checksum"`
+	Secrets  []string     `json:"secrets"`
+	Targets  []targetView `json:"targets"`
+	Version  int          `json:"version"`
+	// File is the name a downloaded copy is saved under.
+	File string `json:"file"`
 }
 
 func (s *Server) previewPublish(r *http.Request) (any, error) {
+	var req struct {
+		To []string `json:"to"`
+	}
+	err := decode(r, &req)
+	if err != nil {
+		return nil, err
+	}
 	page, err := s.pageOr404(r)
 	if err != nil {
 		return nil, err
 	}
-	frozen, err := buildSnapshot(&page)
+	out, err := s.copyFor(&page, req.To)
 	if err != nil {
 		return nil, err
 	}
-	number := s.numberFor(page.ID, s.publishedAs(page.ID, frozen.Checksum))
-	return preview{Result: frozen, Targets: s.publishing.views(r.Context(), page.ID, &frozen), Version: number}, nil
+	return preview{
+		Checksum: out.checksum, Secrets: out.secrets, Targets: s.publishing.views(r.Context(), page.ID, out),
+		Version: out.number, File: filepath.Base(page.File),
+	}, nil
 }
 
 func buildSnapshot(page *store.Page) (snapshot.Result, error) {
@@ -270,15 +331,15 @@ func (s *Server) publish(r *http.Request) (any, error) {
 	}
 	unlock := s.publishing.lock(page.ID)
 	defer unlock()
-	frozen, err := buildSnapshot(&page)
+	job, err := s.copyFor(&page, req.To)
 	if err != nil {
 		return nil, err
 	}
-	if req.Checksum == "" || req.Checksum != frozen.Checksum {
-		return nil, errorf(http.StatusConflict, "the page changed since you looked; check what goes out again")
+	if req.Checksum != job.checksum {
+		return nil, errStale
 	}
-	job := s.newJob(&page, &frozen, expiry)
-	targets, err := s.publishTargets(r.Context(), job, req.To, &frozen)
+	job.expiry = expiry
+	targets, err := s.publishTargets(r.Context(), job, req.To)
 	if err != nil {
 		return nil, err
 	}
@@ -287,12 +348,14 @@ func (s *Server) publish(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return map[string]any{
-		versionKey: version, "inlined": frozen.Inlined, "skipped": frozen.Skipped,
+		versionKey: version, "inlined": job.inlined, "skipped": job.skipped,
 		"targets": s.publishing.views(r.Context(), page.ID, nil),
 	}, nil
 }
 
-func (s *Server) publishTargets(ctx context.Context, job *publishJob, asked []string, frozen *snapshot.Result) ([]target, error) {
+// publishTargets is where a job goes: the places asked for when turning places on, and otherwise every place that is
+// on, when the job is a new version.
+func (s *Server) publishTargets(ctx context.Context, job *publishJob, asked []string) ([]target, error) {
 	for _, name := range asked {
 		_, err := s.publishing.target(name)
 		if err != nil {
@@ -302,11 +365,12 @@ func (s *Server) publishTargets(ctx context.Context, job *publishJob, asked []st
 	targets := make([]target, 0, len(s.publishing.targets))
 	reached := false
 	for _, place := range s.publishing.targets {
-		view := place.view(ctx, job.page.ID, frozen)
+		view := place.view(ctx, job.page.ID, job)
 		wanted := slices.Contains(asked, view.Name)
 		isLive := view.State == stateLive
 		reached = reached || wanted || isLive
-		if !wanted && (!isLive || job.out != nil) {
+		isUpdated := len(asked) == 0 && isLive && job.out == nil
+		if !wanted && !isUpdated {
 			continue
 		}
 		err := whyNot(&view, wanted)
@@ -326,7 +390,8 @@ func whyNot(view *targetView, wanted bool) error {
 	case view.Ready:
 		return nil
 	case wanted:
-		return errorf(http.StatusConflict, "%s: %s", view.Name, view.Reason)
+		// The panel shows this under the place it asked for, so the reason stands alone.
+		return errorf(http.StatusConflict, "%s", view.Reason)
 	default:
 		return errorf(http.StatusConflict,
 			"the page is live on %s, which can't take a new version now (%s); fix that or turn that link off, then publish again",
@@ -361,35 +426,16 @@ func (s *Server) versionOf(job *publishJob) (store.Version, error) {
 	if job.out != nil {
 		return *job.out, nil
 	}
-	return s.saveVersion(job.page.ID, job.html, job.checksum)
+	return s.saveVersion(store.NewVersion{PageID: job.page.ID, HTML: job.html, Checksum: job.checksum, Secrets: job.secrets})
 }
 
-func (s *Server) saveVersion(pageID string, html []byte, checksum string) (store.Version, error) {
-	versions := s.cfg.VersionsDir()
-	err := inside.MkdirAll(versions, pageID, safefile.PrivateDir)
+func (s *Server) saveVersion(next store.NewVersion) (store.Version, error) {
+	version, leftover, err := s.store.AddVersion(next)
 	if err != nil {
-		return store.Version{}, fmt.Errorf("save version: %w", err)
+		return store.Version{}, err
 	}
-	file, err := os.CreateTemp(filepath.Join(versions, pageID), "v-*.html")
-	if err != nil {
-		return store.Version{}, fmt.Errorf("save version: %w", err)
-	}
-	_, writeErr := file.Write(html)
-	syncErr := file.Sync()
-	closeErr := file.Close()
-	joined := errors.Join(writeErr, syncErr, closeErr)
-	if joined != nil {
-		return store.Version{}, fmt.Errorf("save version: %w", errors.Join(joined, inside.Remove(versions, file.Name())))
-	}
-	version, replaced, err := s.store.AddVersion(store.Version{PageID: pageID, File: file.Name(), Bytes: int64(len(html)), Checksum: checksum})
-	if err != nil {
-		return store.Version{}, errors.Join(err, inside.Remove(versions, file.Name()))
-	}
-	for _, old := range replaced {
-		err := inside.Remove(versions, old)
-		if err != nil {
-			s.log.Warn("remove old version", "file", old, "err", err)
-		}
+	if leftover != nil {
+		s.log.Warn("remove old version", "err", leftover)
 	}
 	return version, nil
 }
@@ -441,5 +487,3 @@ func (s *Server) pageAndTarget(r *http.Request) (store.Page, target, error) {
 	place, err := s.publishing.target(r.PathValue("target"))
 	return page, place, err
 }
-
-var errNoExpiry = errorf(http.StatusBadRequest, "links here don't expire")

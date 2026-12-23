@@ -13,18 +13,20 @@ Add `--help` to any command to see how to use it.
 
 Your agent runs these. You rarely type them yourself.
 
-| Command                                                            | What it does                    |
-| ------------------------------------------------------------------ | ------------------------------- |
-| `fusen open <file> [--title] [--session] [--agent] [--no-browser]` | Show a page for review          |
-| `fusen reply <comment-id> <text>`                                  | Answer a thread as the agent    |
-| `fusen pull [--session]`                                           | Print comments that are waiting |
-| `fusen done <page-id>`                                             | End a review, as the agent      |
+| Command                                                            | What it does                 |
+| ------------------------------------------------------------------ | ---------------------------- |
+| `fusen open <file> [--title] [--session] [--agent] [--no-browser]` | Show a page for review       |
+| `fusen reply [--session] <comment-id> <text>`                      | Answer a thread as the agent |
+
+Only the session that last opened a page can reply on it.
 
 ## Pages
 
-| Command      | What it does           |
-| ------------ | ---------------------- |
-| `fusen list` | Pages and open threads |
+| Command              | What it does           |
+| -------------------- | ---------------------- |
+| `fusen list [--all]` | Pages and open threads |
+
+Inside an agent session, `fusen list` shows that session's own pages. `fusen list --all` shows every page.
 
 ## Sharing
 
@@ -42,13 +44,13 @@ More in [Share with Cloudflare](../share-cloudflare/), [GitHub gist](../sharing/
 
 ## Setup and upkeep
 
-| Command                                                        | What it does                               |
-| -------------------------------------------------------------- | ------------------------------------------ |
-| `fusen install <agent\|all> [--dry-run] [--wake daemon\|hold]` | Connect claude, codex, opencode, pi or omp |
-| `fusen doctor`                                                 | Check everything and say what is missing   |
-| `fusen update [--yes]`                                         | Update fusen, its agents and your Worker   |
-| `fusen serve` / `fusen stop`                                   | Run fusen in this terminal / stop it       |
-| `fusen version`                                                | Print the version                          |
-| `fusen completion <bash\|zsh\|fish\|powershell>`               | Print a shell completion script            |
+| Command                                          | What it does                                       |
+| ------------------------------------------------ | -------------------------------------------------- |
+| `fusen install <agent\|all> [--dry-run]`         | Connect claude, codex, opencode, pi, omp or hermes |
+| `fusen doctor`                                   | Check everything and say what is missing           |
+| `fusen update [--yes]`                           | Update fusen, its agents and your Worker           |
+| `fusen serve` / `fusen stop`                     | Run fusen in this terminal / stop it               |
+| `fusen version`                                  | Print the version                                  |
+| `fusen completion <bash\|zsh\|fish\|powershell>` | Print a shell completion script                    |
 
 Environment variables and files are on [Settings](../configuration/).

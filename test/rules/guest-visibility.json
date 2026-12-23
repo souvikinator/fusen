@@ -89,6 +89,22 @@
     ]
   },
   {
+    "name": "a question the agent left unanswered shows as a plain comment, without the agent's details",
+    "viewer": "g1",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "user",
+        "status": "delivered",
+        "sentAt": "2026-12-03T10:00:00.000Z",
+        "deliveredAt": "2026-12-03T10:00:01.000Z",
+        "unansweredAt": "2026-12-03T10:00:09.000Z",
+        "replies": []
+      }
+    ],
+    "expect": [{ "id": "c_1", "mine": false, "status": "posted", "replies": [] }]
+  },
+  {
     "name": "own comments are marked mine",
     "viewer": "g1",
     "threads": [
@@ -186,6 +202,26 @@
         "mine": false,
         "status": "posted",
         "replies": [{ "id": "c_2", "mine": false, "status": "posted" }]
+      }
+    ]
+  },
+  {
+    "name": "a field the guest rules do not list never reaches a guest",
+    "viewer": "g1",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "user",
+        "futureOwnerOnly": "x",
+        "replies": [{ "id": "c_2", "author": "guest", "guestId": "g1", "futureOwnerOnly": "x" }]
+      }
+    ],
+    "expect": [
+      {
+        "id": "c_1",
+        "mine": false,
+        "status": "posted",
+        "replies": [{ "id": "c_2", "mine": true, "status": "posted" }]
       }
     ]
   }

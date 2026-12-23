@@ -1,34 +1,26 @@
-import { html, render, useCallback, useEffect, useState } from '/_fusen/vendor/htm-preact.js';
-import { request, SITE } from './api.js';
+import { html, render, useEffect } from '/_fusen/vendor/htm-preact.js';
+import { SITE } from './api.js';
 import { attachPage, mountPoint } from './host.js';
-import { useTheme } from './hooks.js';
+import { useOverview, useTheme } from './hooks.js';
 import { Icon, Logo, LOGO } from './icons.js';
 import { PagesPalette } from './palette.js';
 
 const REFRESH_MS = 10_000;
 
-function useAllPages() {
-  const [overview, setOverview] = useState(null);
-  const [problem, setProblem] = useState('');
-  const load = useCallback(async () => {
-    try {
-      setOverview(await request('GET', '/api/overview'));
-      setProblem('');
-    } catch (error) {
-      setProblem(error.message);
-    }
-  }, []);
+function useHomeOverview() {
+  const loaded = useOverview();
+  const { reload } = loaded;
   useEffect(() => {
-    void load();
-    const timer = setInterval(() => void load(), REFRESH_MS);
-    const onFocus = () => void load();
+    void reload();
+    const timer = setInterval(() => void reload(), REFRESH_MS);
+    const onFocus = () => void reload();
     addEventListener('focus', onFocus);
     return () => {
       clearInterval(timer);
       removeEventListener('focus', onFocus);
     };
-  }, [load]);
-  return { overview, problem, reload: load };
+  }, [reload]);
+  return loaded;
 }
 
 const NoPages = () => html`
@@ -50,13 +42,13 @@ function Pages({ overview, problem, reload }) {
   if (overview.pages.length === 0) {
     return html`<${NoPages} />`;
   }
-  return html`<${PagesPalette} isPage pages=${overview.pages} fusenVersion=${overview.update?.current ?? ''}
+  return html`<${PagesPalette} isPage overview=${overview}
     onOpen=${(item) => location.assign(item.url)} onRemoved=${() => void reload()} />`;
 }
 
 function Home() {
   useTheme();
-  const loaded = useAllPages();
+  const loaded = useHomeOverview();
   const docs = SITE && new URL('introduction/', SITE).href;
   return html`
     <div class="home">

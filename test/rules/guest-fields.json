@@ -1,0 +1,14 @@
+[
+  "id",
+  "pageId",
+  "parentId",
+  "author",
+  "body",
+  "anchor",
+  "status",
+  "guestName",
+  "withdrawn",
+  "createdAt",
+  "resolvedAt",
+  "mine"
+]

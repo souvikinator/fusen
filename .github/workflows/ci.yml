@@ -49,5 +49,3 @@ jobs:
           cache: npm
       - run: npm ci
       - run: make e2e
-        env:
-          E2E_PATIENCE: 4

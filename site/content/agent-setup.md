@@ -1,11 +1,11 @@
 ---
 title: Install with your agent
 lead: "Paste one line into your coding agent and it installs fusen for you. This page is what it reads."
-description: "Paste one line into Claude Code, Codex, OpenCode or Pi and the agent installs and connects fusen for you, asking before each change."
+description: "Paste one line into Claude Code, Codex, OpenCode, Pi or Hermes and the agent installs and connects fusen for you, asking before each change."
 ---
 
 This page is written for your agent, not for you. To use it, paste this into Claude Code, Codex,
-OpenCode or Pi:
+OpenCode, Pi or Hermes:
 
 > {{< agent-prompt >}}
 
@@ -57,7 +57,7 @@ their shell's startup file, and let them add it.
 
 ### 4. Show what connecting changes
 
-Use the name of the agent you are: `claude`, `codex`, `opencode`, `pi` or `omp`.
+Use the name of the agent you are: `claude`, `codex`, `opencode`, `pi`, `omp` or `hermes`.
 
 ```bash
 fusen install claude --dry-run

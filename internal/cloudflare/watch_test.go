@@ -79,6 +79,34 @@ func TestWatchSaysWhenTheConnectionIsLost(t *testing.T) {
 	}
 }
 
+func TestPingSaysWhenTheConnectionCannotBeWrittenTo(t *testing.T) {
+	t.Parallel()
+	client, _, hangUp := fakeSocket(t)
+	defer close(hangUp)
+	conn, err := client.dial(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = conn.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = ping(context.Background(), conn, time.Millisecond)
+	if err == nil {
+		t.Error("ping on a closed connection succeeded")
+	}
+}
+
+func TestPingStopsQuietlyWhenAskedTo(t *testing.T) {
+	t.Parallel()
+	ctx, stop := context.WithCancel(context.Background())
+	stop()
+	err := ping(ctx, nil, time.Hour)
+	if err != nil {
+		t.Errorf("asked to stop: %v", err)
+	}
+}
+
 func TestSocketURL(t *testing.T) {
 	t.Parallel()
 	for in, want := range map[string]string{

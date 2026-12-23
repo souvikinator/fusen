@@ -11,14 +11,20 @@ export const SHIPPED_VIEW = shipped ? JSON.parse(shipped.textContent) : null;
 export const IS_ON_LINK = script.dataset.fusenRole === 'guest';
 export const IS_PHONE = IS_ON_LINK && SHIPPED_VIEW?.role === 'owner';
 export const IS_GUEST = IS_ON_LINK && !IS_PHONE;
+// A guest here whose phone link a new code replaced: it is told why it lost the owner's controls.
+export const IS_REPLACED_PHONE = IS_GUEST && SHIPPED_VIEW?.isPhoneReplaced === true;
 
 export const commentUrl = (id) => `${PAGE_API}/comments/${id}`;
 
+// STALE is the code of the one refusal the Share panel handles itself: the page changed after it showed what goes out.
+export const STALE = 'stale';
+
 class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, { status, code }) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -40,9 +46,18 @@ export async function request(method, url, body) {
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) {
-    throw new ApiError(await refusalOf(response), response.status);
+    throw await refusalOf(response);
   }
   return response.json();
+}
+
+// fetchFile gets a file to save, refused the same way as request.
+export async function fetchFile(url) {
+  const response = await reach(url);
+  if (!response.ok) {
+    throw await refusalOf(response);
+  }
+  return response.blob();
 }
 
 async function reach(url, init) {
@@ -54,10 +69,14 @@ async function reach(url, init) {
 }
 
 async function refusalOf(response) {
+  const { status, statusText } = response;
   try {
-    const { error } = await response.json();
-    return error || response.statusText;
-  } catch {
-    return response.statusText;
+    const { error, code } = await response.json();
+    return new ApiError(error || statusText, { status, code });
+  } catch (error) {
+    if (error instanceof SyntaxError) {
+      return new ApiError(statusText, { status });
+    }
+    throw error;
   }
 }

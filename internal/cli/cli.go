@@ -26,13 +26,16 @@ type Env struct {
 	StderrIsTerminal bool
 	Getenv           func(string) string
 	Cwd              string
+	Parent           int
 	Home             string
 	Executable       string
 	Version          string
 	Detach           func(dir, logFile string, args ...string) error
-	Site             string
-	Clients          map[string]string
-	ReleaseKey       string
+	// RunSelf runs fusen with args and waits for it to exit.
+	RunSelf    func(ctx context.Context, args ...string) error
+	Site       string
+	Clients    map[string]string
+	ReleaseKey string
 }
 
 type app struct {
@@ -71,12 +74,12 @@ Environment variables:
   FUSEN_HOME          where fusen keeps its files (default ~/.fusen)
   FUSEN_SESSION       the agent session, if the agent doesn't say
   FUSEN_NO_BROWSER=1  open never starts a browser
-  FUSEN_LISTEN_WAIT   seconds a stop hook waits to wake an agent with comments
-  FUSEN_HOOK_WAIT     seconds a stop hook holds an agent's turn open for comments
+  FUSEN_LISTEN_WAIT   seconds a listener waits for comments to hand to its agent
   FUSEN_UPDATE_URL    where releases are looked up (default fusen's GitHub releases)
   FUSEN_NO_UPDATE_CHECK=1  never look for a new release by itself
   CLOUDFLARE_API_TOKEN     a Cloudflare token to use instead of logging in (for CI)
   GITHUB_TOKEN, GH_TOKEN   a GitHub token to use instead of logging in (for CI)
+  NO_COLOR, ACCESSIBLE=1   plain text output, no spinner or picker
 `
 
 type exitError struct{ code int }
@@ -134,7 +137,7 @@ func newRoot(ctx context.Context, a *app) *cobra.Command {
 	root.SetUsageTemplate(root.UsageTemplate() + "{{if not .HasParent}}" + envNotes + "{{end}}")
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return fmt.Errorf("%w: %w", errUsage, err) })
 	root.AddCommand(
-		openCmd(ctx, a), replyCmd(ctx, a), pullCmd(ctx, a), doneCmd(ctx, a), listCmd(ctx, a), sharesCmd(ctx, a),
+		openCmd(ctx, a), replyCmd(ctx, a), listCmd(ctx, a), sharesCmd(ctx, a),
 		connectCmd(ctx, a), disconnectCmd(ctx, a), viewerCmd(a), installCmd(a), doctorCmd(ctx, a),
 		serveCmd(ctx, a), stopCmd(ctx, a), versionCmd(a), updateCmd(ctx, a), hookCmd(ctx, a),
 	)
@@ -174,8 +177,8 @@ func (a *app) fail(cmd *cobra.Command, err error) int {
 	if errors.Is(err, errUsage) {
 		_, _ = fmt.Fprintf(a.env.Stderr, "usage: %s\n", usageOf(cmd))
 	}
-	var closed failClosedError
-	if failsOpen(cmd) && !errors.As(err, &closed) {
+	_, closed := errors.AsType[failClosedError](err)
+	if failsOpen(cmd) && !closed {
 		return 0
 	}
 	return 1

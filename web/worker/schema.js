@@ -45,6 +45,17 @@ const STEPS = [
       crypto.getRandomValues(new Uint32Array(1))[0],
     );
   },
+  (sql) => {
+    sql.exec(`
+      -- Devices whose phone link a new code replaced, so the old phone says so instead of quietly turning into a
+      -- guest. A row goes when that device opens a code again, or when the page's phone link is turned off.
+      CREATE TABLE IF NOT EXISTS replaced_phones (
+        page_id TEXT NOT NULL,
+        device TEXT NOT NULL,
+        PRIMARY KEY (page_id, device)
+      );
+    `);
+  },
 ];
 
 export function migrate(sql, steps = STEPS) {

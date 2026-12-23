@@ -20,12 +20,12 @@ This adds the fusen extension to `~/.pi/agent/extensions/` (or `$PI_CODING_AGENT
 
 ## What you see
 
-The extension listens while the session is open. When you send a comment, Pi gets it as a new
+The extension listens from your first message in a session. When you send a comment, Pi gets it as a new
 message as soon as it is idle. Pi edits the file and answers under your comment.
 
 oh-my-pi uses the same extension and works the same way.
 
 ## Good to know
 
-- Pi can't tell fusen which session it is. If you run two sessions in the same folder, pass
-  `--session` to `fusen open`.
+- You need Pi {{< min-version "pi" >}} or newer, or oh-my-pi {{< min-version "omp" >}} or newer. On an older
+  version the page says the agent isn't connected.

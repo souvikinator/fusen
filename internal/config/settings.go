@@ -5,11 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/souvikinator/fusen/internal/safefile"
 	"github.com/souvikinator/fusen/web"
@@ -22,7 +19,6 @@ const DefaultGistViewer = "https://gistpreview.github.io/"
 type Settings struct {
 	GistViewer string            `json:"gistViewer,omitempty"`
 	Limits     Limits            `json:"limits,omitzero"`
-	Hold       []string          `json:"hold,omitempty"`
 	Clients    map[string]string `json:"clients,omitempty"`
 }
 
@@ -68,18 +64,6 @@ func (s Settings) PageLimits() Limits {
 	}
 }
 
-// Holds reports whether the agent's turns should hold for comments rather than be woken.
-func (s Settings) Holds(agent string) bool { return slices.Contains(s.Hold, agent) }
-
-// WithHold returns the settings with the agent's turns holding for comments, or not.
-func (s Settings) WithHold(agent string, hold bool) Settings {
-	s.Hold = slices.DeleteFunc(slices.Clone(s.Hold), func(name string) bool { return name == agent })
-	if hold {
-		s.Hold = append(s.Hold, agent)
-	}
-	return s
-}
-
 // Viewer is the gist viewer to link to.
 func (s Settings) Viewer() string {
 	if s.GistViewer == "" {
@@ -92,12 +76,9 @@ func (c Config) settingsFile() string { return filepath.Join(c.Home, "settings.j
 
 // LoadSettings reads the settings; a missing file means the defaults.
 func (c Config) LoadSettings() (Settings, error) {
-	data, err := os.ReadFile(c.settingsFile())
-	if errors.Is(err, fs.ErrNotExist) {
-		return Settings{}, nil
-	}
-	if err != nil {
-		return Settings{}, fmt.Errorf("read settings: %w", err)
+	data, exists, err := safefile.Read(c.settingsFile())
+	if err != nil || !exists {
+		return Settings{}, err
 	}
 	var settings Settings
 	err = json.Unmarshal(data, &settings)
@@ -121,9 +102,5 @@ func (c Config) SaveSettings(settings Settings) error {
 	if err != nil {
 		return fmt.Errorf("write settings: %w", err)
 	}
-	err = os.MkdirAll(c.Home, safefile.PrivateDir)
-	if err != nil {
-		return fmt.Errorf("write settings: %w", err)
-	}
-	return safefile.Write(c.settingsFile(), append(data, '\n'), safefile.PrivateFile)
+	return safefile.WritePrivate(c.settingsFile(), append(data, '\n'))
 }

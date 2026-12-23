@@ -3,6 +3,7 @@ package agents
 import (
 	"encoding/json"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,31 +14,40 @@ import (
 const (
 	// ListenTimeout is for the background listener.
 	ListenTimeout = 24 * time.Hour
-	// HoldTimeout is for the Stop hook that holds the end of a turn.
-	HoldTimeout = time.Hour
+	// TurnEndTimeout is for the hooks that only signal that a turn ended.
+	TurnEndTimeout = 10 * time.Second
 )
 
 const commandHookType = "command"
 
 type commandHook struct {
-	Type          string `json:"type"`
-	Command       string `json:"command"`
-	AsyncRewake   bool   `json:"asyncRewake,omitempty"`
-	Timeout       int    `json:"timeout,omitempty"`
-	StatusMessage string `json:"statusMessage,omitempty"`
+	Type        string `json:"type"`
+	Command     string `json:"command"`
+	AsyncRewake bool   `json:"asyncRewake,omitempty"`
+	Timeout     int    `json:"timeout,omitempty"`
 }
 
-var (
-	fusenHook = regexp.MustCompile(`fusen(\.js)?["']? hook (listen|stop|prompt)( --agent [\w-]+)?$`)
-	shellSafe = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
-)
+// hookRow is a hook fusen installs on one of an agent's events. The matcher narrows which of those events run it;
+// rows of one event share it.
+type hookRow struct {
+	event   string
+	matcher string
+	hook    commandHook
+}
+
+// hookGroup is a hooks.json entry: the hooks an event runs when it matches.
+type hookGroup struct {
+	Matcher string        `json:"matcher,omitempty"`
+	Hooks   []commandHook `json:"hooks"`
+}
+
+var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
+
+// hookNames are every hook fusen has installed, so installing again replaces what older versions wrote.
+var hookNames = []string{"listen", "resumed", "turn-ended", "session-ended", "pending-comments", "stop", "prompt", "ended", "interrupt"}
 
 func hookCommand(executable, event, agent string) string {
-	command := shellQuote(executable) + " hook " + event
-	if agent != "" {
-		command += " --agent " + agent
-	}
-	return command
+	return shellQuote(executable) + " hook " + event + " --agent " + agent
 }
 
 func shellQuote(text string) string {
@@ -47,23 +57,29 @@ func shellQuote(text string) string {
 	return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'"
 }
 
-func setFusenHooks(settings *object, stop, prompt commandHook) (bool, error) {
+func setFusenHooks(settings *object, rows []hookRow) (bool, error) {
 	hooks, err := parseObject(settings.get("hooks"))
 	if err != nil {
 		return false, fmt.Errorf("hooks: %w", err)
 	}
-	events := []struct {
-		name string
-		hook commandHook
-	}{{"Stop", stop}, {"UserPromptSubmit", prompt}}
+	byEvent := map[string]hookGroup{}
+	var events []string
+	for _, row := range rows {
+		group, seen := byEvent[row.event]
+		if !seen {
+			events = append(events, row.event)
+		}
+		group.Matcher, group.Hooks = row.matcher, append(group.Hooks, row.hook)
+		byEvent[row.event] = group
+	}
 	found := false
 	for _, event := range events {
-		groups, had, eventErr := withFusenHook(hooks.get(event.name), event.hook)
+		groups, had, eventErr := withFusenHooks(hooks.get(event), byEvent[event])
 		if eventErr != nil {
-			return false, fmt.Errorf("hooks.%s: %w", event.name, eventErr)
+			return false, fmt.Errorf("hooks.%s: %w", event, eventErr)
 		}
 		found = found || had
-		hooks.set(event.name, groups)
+		hooks.set(event, groups)
 	}
 	raw, err := json.Marshal(hooks)
 	if err != nil {
@@ -73,7 +89,8 @@ func setFusenHooks(settings *object, stop, prompt commandHook) (bool, error) {
 	return found, nil
 }
 
-func withFusenHook(raw json.RawMessage, hook commandHook) (groups json.RawMessage, had bool, err error) {
+// withFusenHooks drops the event's fusen hooks, whatever version wrote them, and adds installing.
+func withFusenHooks(raw json.RawMessage, installing hookGroup) (groups json.RawMessage, had bool, err error) {
 	var old []object
 	if len(raw) > 0 {
 		err = json.Unmarshal(raw, &old)
@@ -84,7 +101,7 @@ func withFusenHook(raw json.RawMessage, hook commandHook) (groups json.RawMessag
 	kept := make([]any, 0, len(old)+1)
 	for i := range old {
 		group := &old[i]
-		others, dropped, groupErr := othersHooks(group.get("hooks"), hook)
+		others, dropped, groupErr := othersHooks(group.get("hooks"), installing.Hooks)
 		if groupErr != nil {
 			return nil, false, groupErr
 		}
@@ -94,7 +111,7 @@ func withFusenHook(raw json.RawMessage, hook commandHook) (groups json.RawMessag
 			kept = append(kept, group)
 		}
 	}
-	kept = append(kept, map[string][]commandHook{"hooks": {hook}})
+	kept = append(kept, installing)
 	groups, err = json.Marshal(kept)
 	if err != nil {
 		return nil, false, fmt.Errorf("write hook groups: %w", err)
@@ -102,7 +119,7 @@ func withFusenHook(raw json.RawMessage, hook commandHook) (groups json.RawMessag
 	return groups, had, nil
 }
 
-func othersHooks(raw json.RawMessage, installing commandHook) (others json.RawMessage, dropped bool, err error) {
+func othersHooks(raw json.RawMessage, installing []commandHook) (others json.RawMessage, dropped bool, err error) {
 	var hooks []object
 	if len(raw) > 0 {
 		err = json.Unmarshal(raw, &hooks)
@@ -121,11 +138,34 @@ func othersHooks(raw json.RawMessage, installing commandHook) (others json.RawMe
 	return others, len(kept) < len(hooks), nil
 }
 
-func isFusenHook(other object, installing commandHook) bool {
+func isFusenHook(other object, installing []commandHook) bool {
 	var command string
 	err := json.Unmarshal(other.get("command"), &command)
 	if err != nil {
 		return false
 	}
-	return command == installing.Command || fusenHook.MatchString(command)
+	return slices.ContainsFunc(installing, func(hook commandHook) bool { return hook.Command == command }) ||
+		runsFusenHook(command)
+}
+
+// runsFusenHook reports whether command runs one of fusen's hooks, from any install path and any version: the program
+// is fusen (or the fusen.js older versions ran with node), its arguments are hook and a hook's name, then at most
+// --agent and the agent. A command that only mentions fusen, like `echo fusen hook stop`, is someone else's.
+func runsFusenHook(command string) bool {
+	words, ok := shellWords(command)
+	if !ok {
+		return false
+	}
+	if len(words) > 0 && words[0] == "node" {
+		words = words[1:]
+	}
+	if len(words) < 3 {
+		return false
+	}
+	program, args := path.Base(words[0]), words[1:]
+	if program != "fusen" && program != "fusen.js" || args[0] != "hook" || !slices.Contains(hookNames, args[1]) {
+		return false
+	}
+	rest := args[2:]
+	return len(rest) == 0 || len(rest) == 2 && rest[0] == "--agent"
 }
