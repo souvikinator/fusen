@@ -51,13 +51,18 @@ func (t *gistTarget) isLive(pageID string) bool {
 }
 
 func (t *gistTarget) view(ctx context.Context, pageID string, out *publishJob) targetView {
-	view := newView(targetGist, t.ready())
+	notReady := t.ready()
+	view := newView(targetGist, notReady)
+	view.NotSetUp = errors.Is(notReady, errNoGitHub)
 	published, ok := t.s.store.GistOf(pageID)
 	if ok {
 		view.State, view.Link = stateLive, published.Link
 		view.Version = published.Version
 	}
 	if !view.Ready {
+		if ok {
+			view.CutOff, view.Warnings = true, append(view.Warnings, lostGitHub(notReady))
+		}
 		return view
 	}
 	if out != nil {
@@ -94,6 +99,14 @@ func (t *gistTarget) copySize(pageID string, out *publishJob, gistVersion int) (
 		return 0, false
 	}
 	return int(latest.Bytes), true
+}
+
+// lostGitHub is what a gist that is on says when fusen can no longer change it.
+func lostGitHub(err error) notice {
+	if errors.Is(err, errNoGitHub) {
+		return notice{Text: "fusen lost access to GitHub, so updates don't reach this gist. Run `fusen connect gist`."}
+	}
+	return notice{Text: err.Error()}
 }
 
 func (t *gistTarget) ready() error {

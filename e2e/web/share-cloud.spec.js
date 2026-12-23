@@ -21,6 +21,7 @@ import {
 test.describe.configure({ mode: 'default' });
 
 const PRIVATE = 'Draft a rollback note for me';
+const LOST_WORKER = "fusen lost access to your Worker, so updates and comments don't get through.";
 const DRAFT = 'Here is the draft.';
 
 async function shareOnCloudflare(page) {
@@ -578,7 +579,8 @@ test('a Worker whose secret changed is named in Share, until fusen has the right
   await expect.poll(warnings).toBe(1);
   await review.open();
   await share.open();
-  await expect(row.locator('.note.warn')).toContainText("Guests' comments can't reach you.");
+  await expect(row.locator('.note.warn')).toContainText(LOST_WORKER);
+  await expectLearnMore(row, 'troubleshooting/#a-cloudflare-link-has-a-problem');
 
   await sandbox.fusen(['stop']);
   fs.writeFileSync(file, secret);
@@ -588,6 +590,56 @@ test('a Worker whose secret changed is named in Share, until fusen has the right
   await expect(share.place('Cloudflare')).toBeChecked();
   await expect(row.getByRole('textbox', { name: 'Link' })).toBeVisible();
   await expect(row.locator('.note.warn')).toHaveCount(0);
+});
+
+test('a link whose Worker fusen lost says only that, and offers the update once the Worker is back', async ({
+  site,
+  sandbox,
+  page,
+  cloud: _cloud,
+}) => {
+  site.write('report.html', reportPage());
+  const review = await site.open('report.html', { title: 'Rollout plan' });
+  await needsWifi(sandbox, review.pageId);
+  const share = sharePanel(page);
+  await share.open();
+  await share.turnOn('Same wifi');
+  await share.place('Cloudflare').click();
+  await share.confirm.getByRole('button', { name: 'Turn on' }).click();
+  await expect(share.place('Cloudflare')).toBeChecked();
+  const file = path.join(sandbox.env.FUSEN_HOME, 'cloudflare.secret');
+  const secret = fs.readFileSync(file, 'utf8');
+  const isCutOff = async () => {
+    const { targets } = await sandbox.api(`/api/pages/${review.pageId}/sharing`);
+    return targets.find((target) => target.name === 'cloudflare').cutOff === true;
+  };
+  const notes = share.row('Cloudflare').locator('.note.warn');
+  const publish = share.panel.getByRole('button', { name: 'Publish update' });
+
+  await sandbox.fusen(['stop']);
+  fs.writeFileSync(file, 'another-secret\n');
+  await sandbox.serve();
+  await expect.poll(isCutOff).toBe(true);
+  site.write('report.html', reportPage({ version: 'v2' }));
+  await review.open();
+  await share.open();
+  await publish.click();
+
+  await expect(share.version).toHaveText('Version 2');
+  await expect(share.note).toHaveText('Not on Cloudflare yet');
+  await expect(notes).toHaveCount(1);
+  await expect(notes).toContainText(LOST_WORKER);
+
+  await sandbox.fusen(['stop']);
+  fs.writeFileSync(file, secret);
+  await sandbox.serve();
+  await review.open();
+  await share.open();
+  await expect(notes).toHaveText('Still on version 1. Publish again to update it.');
+  await publish.click();
+
+  await expect(share.note).toHaveText('Up to date');
+  await expect(notes).toHaveCount(0);
 });
 
 test('a link that ran out is simply off, and turning it on brings it back', async ({

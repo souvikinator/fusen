@@ -18,6 +18,20 @@ import (
 
 type cloudflareTarget struct{ s *Server }
 
+// lostWorker is what a link says when fusen can no longer talk to its Worker: fusen isn't connected to one, or the
+// Worker no longer knows fusen.
+var lostWorker = notice{
+	Text: "fusen lost access to your Worker, so updates and comments don't get through.", Help: helpCloudflare,
+}
+
+// noWorker is what a link says when fusen has no Worker to talk to, which err says why.
+func noWorker(err error) notice {
+	if errors.Is(err, cloudflare.ErrNotConnected) {
+		return lostWorker
+	}
+	return notice{Text: err.Error(), Help: helpCloudflare}
+}
+
 func (s *Server) worker() (*cloudflare.Client, error) {
 	conn, err := cloudflare.Load(s.cfg.CloudflareFile())
 	if err != nil {
@@ -68,12 +82,14 @@ func (t cloudflareTarget) view(ctx context.Context, pageID string, _ *publishJob
 	switch {
 	case isExpired(record.ExpiresAt, time.Now()):
 		view.State = stateOff
-	case client != nil && !onWorker(&record, &conn):
-		view.Warnings = append(view.Warnings, notice{
+	case client == nil:
+		view.CutOff, view.Warnings = true, append(view.Warnings, noWorker(err))
+	case !onWorker(&record, &conn):
+		view.CutOff, view.Warnings = true, append(view.Warnings, notice{
 			Text: "This link is on another Worker, so updates and comments can't reach it.", Help: helpCloudflare,
 		})
-	case client != nil && t.s.cloudSync.stillLost(ctx, client):
-		view.Warnings = append(view.Warnings, notice{Text: "Guests' comments can't reach you.", Help: helpCloudflare})
+	case t.s.cloudSync.stillLost(ctx, client):
+		view.CutOff, view.Warnings = true, append(view.Warnings, lostWorker)
 	case t.s.cloudSync.isGone(pageID):
 		view.State = statePaused
 		view.Warnings = append(view.Warnings, notice{Text: "Your Worker no longer has this page.", Help: helpCloudflare})

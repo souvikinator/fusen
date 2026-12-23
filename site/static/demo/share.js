@@ -59,7 +59,7 @@ const SHARING = {
         qr: qrRows(WIFI_LINK),
         expiresAt: new Date(Date.now() + 7 * 24 * 3_600_000).toISOString(),
       },
-      { ...OFF, name: 'cloudflare', expires: true, notSetUp: true },
+      { ...OFF, name: 'cloudflare', expires: true },
       { ...OFF, name: 'gist', where: '@you' },
     ],
   },

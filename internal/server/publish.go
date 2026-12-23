@@ -66,11 +66,15 @@ type target interface {
 }
 
 type targetView struct {
-	Name      string      `json:"name"`
-	Expires   bool        `json:"expires"`
-	Ready     bool        `json:"ready"`
-	Reason    string      `json:"reason,omitempty"`
-	NotSetUp  bool        `json:"notSetUp,omitempty"`
+	Name    string `json:"name"`
+	Expires bool   `json:"expires"`
+	Ready   bool   `json:"ready"`
+	Reason  string `json:"reason,omitempty"`
+	// NotSetUp says the place isn't ready because nobody connected it, which Share says in its own words.
+	NotSetUp bool `json:"notSetUp,omitempty"`
+	// CutOff says no update reaches the place's link until the problem in Warnings is fixed, so Share doesn't offer
+	// publishing again as the way to bring it up to date.
+	CutOff    bool        `json:"cutOff,omitempty"`
 	State     string      `json:"state"`
 	Link      string      `json:"link,omitempty"`
 	QR        []string    `json:"qr,omitempty"`

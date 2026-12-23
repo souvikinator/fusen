@@ -511,8 +511,8 @@ func TestALinkOnAnotherWorkerIsLeftAlone(t *testing.T) {
 		}
 	})
 	cloud := targetNamed(t, h.preview(id).Targets, targetCloudflare)
-	if cloud.State != stateLive || len(cloud.Warnings) != 1 || cloud.Warnings[0].Help != helpCloudflare ||
-		!strings.Contains(cloud.Warnings[0].Text, "another Worker") {
+	if cloud.State != stateLive || !cloud.CutOff || len(cloud.Warnings) != 1 ||
+		cloud.Warnings[0].Help != helpCloudflare || !strings.Contains(cloud.Warnings[0].Text, "another Worker") {
 		t.Errorf("a link on another Worker: %+v", cloud)
 	}
 	var refused struct{ Error string }
@@ -631,6 +631,10 @@ func TestADisconnectedPlaceDoesntHoldThePublish(t *testing.T) {
 	}
 	h.write("plan.html", "<p>y</p>")
 
+	cloud := targetNamed(t, h.preview(id).Targets, targetCloudflare)
+	if cloud.State != stateLive || !cloud.CutOff || len(cloud.Warnings) != 1 || cloud.Warnings[0] != lostWorker {
+		t.Errorf("a link whose Worker fusen is no longer connected to: %+v", cloud)
+	}
 	h.publish(id, targetWifi)
 	status, out := h.publish(id)
 	if status != http.StatusOK || out.Version.Number != 2 || len(out.Missed) != 1 || out.Missed[0].Name != targetCloudflare {
@@ -832,8 +836,7 @@ func TestALostWorkerIsNotTriedAgain(t *testing.T) {
 	}
 	eventually(t, "fusen finds the Worker lost", func() bool {
 		cloud := targetNamed(t, h.preview(id).Targets, targetCloudflare)
-		return len(cloud.Warnings) == 1 && cloud.Warnings[0].Help == helpCloudflare &&
-			strings.Contains(cloud.Warnings[0].Text, "comments can't reach you")
+		return cloud.CutOff && len(cloud.Warnings) == 1 && cloud.Warnings[0] == lostWorker
 	})
 	before := knocks()
 	time.Sleep(3 * retryAfter)

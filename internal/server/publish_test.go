@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -770,8 +771,11 @@ func TestGistPublishingNeedsAGitHubLogin(t *testing.T) {
 	id := h.open("report.htm", "<p>x</p>")
 
 	view := targetNamed(t, h.preview(id).Targets, targetGist)
-	if view.Ready || !strings.Contains(view.Reason, "fusen connect gist") {
+	if view.Ready || !view.NotSetUp || !strings.Contains(view.Reason, "fusen connect gist") {
 		t.Errorf("without a login the gist target says how to log in: %+v", view)
+	}
+	if view.CutOff || len(view.Warnings) != 0 {
+		t.Errorf("a gist that was never on has nothing to warn about: %+v", view)
 	}
 	status, out := h.publish(id, targetGist)
 	if status != http.StatusConflict || out.Error != view.Reason || out.Code != "" {
@@ -779,6 +783,34 @@ func TestGistPublishingNeedsAGitHubLogin(t *testing.T) {
 	}
 	if len(h.gist.requests) != 0 {
 		t.Errorf("nothing should reach GitHub: %+v", h.gist.requests)
+	}
+}
+
+func TestAGistWhoseLoginIsGoneSaysUpdatesDontReachIt(t *testing.T) {
+	t.Parallel()
+	var isLoggedOut atomic.Bool
+	h := newHarnessWithEnv(t, func(name string) string {
+		if name == "GITHUB_TOKEN" && !isLoggedOut.Load() {
+			return "ghp_test"
+		}
+		return ""
+	})
+	id := h.open("report.htm", "<p>x</p>")
+	h.publish(id, targetGist)
+	view := targetNamed(t, h.preview(id).Targets, targetGist)
+	if view.State != stateLive || view.CutOff || len(view.Warnings) != 0 {
+		t.Fatalf("a gist with a working login: %+v", view)
+	}
+
+	isLoggedOut.Store(true)
+
+	view = targetNamed(t, h.preview(id).Targets, targetGist)
+	if view.State != stateLive || !view.CutOff || len(view.Warnings) != 1 {
+		t.Fatalf("a gist whose login is gone is still on, and cut off: %+v", view)
+	}
+	if !strings.Contains(view.Warnings[0].Text, "updates don't reach this gist") ||
+		!strings.Contains(view.Warnings[0].Text, "fusen connect gist") {
+		t.Errorf("what the gist says: %q", view.Warnings[0].Text)
 	}
 }
 
