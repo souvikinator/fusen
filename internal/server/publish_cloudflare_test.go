@@ -44,8 +44,10 @@ type fakeWorker struct {
 	limits    config.Limits
 	sockets   []*websocket.Conn
 	failSyncs int
-	forgot    bool
-	knocks    int
+	// midSync, when set, runs once, while the next sync is on its way.
+	midSync func()
+	forgot  bool
+	knocks  int
 }
 
 func (f *fakeWorker) redeploy() {
@@ -128,7 +130,12 @@ func (f *fakeWorker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if forgot {
 		f.knocks++
 	}
+	midSync := func() {}
+	if r.URL.Path == "/_owner/sync" && f.midSync != nil {
+		midSync, f.midSync = f.midSync, nil
+	}
 	f.mu.Unlock()
+	midSync()
 	if forgot || r.Header.Get("Authorization") != "Bearer s3cret" {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -504,8 +511,8 @@ func TestALinkOnAnotherWorkerIsLeftAlone(t *testing.T) {
 		}
 	})
 	cloud := targetNamed(t, h.preview(id).Targets, targetCloudflare)
-	if cloud.State != stateLive || len(cloud.Warnings) != 1 || cloud.Warnings[0].Help != helpCloudflare ||
-		!strings.Contains(cloud.Warnings[0].Text, "another Worker") {
+	if cloud.State != stateLive || !cloud.CutOff || len(cloud.Warnings) != 1 ||
+		cloud.Warnings[0].Help != helpCloudflare || !strings.Contains(cloud.Warnings[0].Text, "another Worker") {
 		t.Errorf("a link on another Worker: %+v", cloud)
 	}
 	var refused struct{ Error string }
@@ -559,7 +566,59 @@ func TestThePhoneHearsHowTheAgentIsOnTheLaptop(t *testing.T) {
 	}
 }
 
-func TestALiveTargetThatCantTakeAVersionHoldsThePublish(t *testing.T) {
+func TestAPlaceThatFailsMissesTheVersionUntilTheNextPublish(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	worker := newFakeWorker(t)
+	worker.connect(h.server)
+	id := h.open("plan.html", "<h1>v1</h1>")
+	h.publish(id, targetCloudflare)
+	h.publish(id, targetGist)
+	h.write("plan.html", "<h1>v2</h1>")
+	h.gist.fail = errors.New("GitHub is down")
+	otherTab := openTab(t, h.http.Client(), h.http.URL+"/api/pages/"+id+"/socket")
+
+	status, half := h.publish(id)
+	if status != http.StatusOK || half.Version.Number != 2 {
+		t.Fatalf("publishing while GitHub is down: %d %+v", status, half)
+	}
+	if len(half.Missed) != 1 || half.Missed[0] != (missedPlace{Name: targetGist, Reason: "GitHub is down"}) {
+		t.Errorf("the places that missed version 2: %+v", half.Missed)
+	}
+	if !strings.Contains(worker.page(id).content, "v2") {
+		t.Error("Cloudflare didn't get version 2")
+	}
+	for heard := ""; heard != eventSharing; {
+		// What the publish wrote is news of its own, before or after this.
+		heard = otherTab.next().Event
+	}
+	versions := func(views []targetView) [2]int {
+		return [2]int{targetNamed(t, views, targetCloudflare).Version, targetNamed(t, views, targetGist).Version}
+	}
+	if versions(half.Targets) != [2]int{2, 1} {
+		t.Errorf("Cloudflare and the gist show versions %v, want 2 and 1", versions(half.Targets))
+	}
+	sent, _ := h.server.store.CloudflareOf(id)
+
+	status, still := h.publish(id)
+	if status != http.StatusBadGateway || !strings.Contains(still.Error, "GitHub is down") {
+		t.Errorf("publishing again while GitHub is still down: %d %+v", status, still)
+	}
+	h.gist.fail = nil
+	status, whole := h.publish(id)
+	if status != http.StatusOK || whole.Version.Number != 2 || len(whole.Missed) != 0 || versions(whole.Targets) != [2]int{2, 2} {
+		t.Errorf("publishing again with GitHub back: %d %+v", status, whole)
+	}
+	if len(h.gist.requests) != 2 || !strings.Contains(string(h.gist.requests[1].HTML), "v2") {
+		t.Errorf("the gist didn't catch up: %+v", h.gist.requests)
+	}
+	record, _ := h.server.store.CloudflareOf(id)
+	if record.UpdatedAt != sent.UpdatedAt {
+		t.Error("Cloudflare was sent the version it already had")
+	}
+}
+
+func TestADisconnectedPlaceDoesntHoldThePublish(t *testing.T) {
 	t.Parallel()
 	h := newSharingHarness(t)
 	worker := newFakeWorker(t)
@@ -572,14 +631,17 @@ func TestALiveTargetThatCantTakeAVersionHoldsThePublish(t *testing.T) {
 	}
 	h.write("plan.html", "<p>y</p>")
 
+	cloud := targetNamed(t, h.preview(id).Targets, targetCloudflare)
+	if cloud.State != stateLive || !cloud.CutOff || len(cloud.Warnings) != 1 || cloud.Warnings[0] != lostWorker {
+		t.Errorf("a link whose Worker fusen is no longer connected to: %+v", cloud)
+	}
 	h.publish(id, targetWifi)
 	status, out := h.publish(id)
-	if status != http.StatusConflict || !strings.Contains(out.Error, "live on cloudflare") {
-		t.Fatalf("publishing past a disconnected Cloudflare: %d %q", status, out.Error)
+	if status != http.StatusOK || out.Version.Number != 2 || len(out.Missed) != 1 || out.Missed[0].Name != targetCloudflare {
+		t.Fatalf("publishing past a disconnected Cloudflare: %d %+v", status, out)
 	}
-	version := h.server.latestVersion(id)
-	if version == nil || version.Number != 1 {
-		t.Errorf("a refused publish made a version: %+v", version)
+	if !strings.Contains(out.Missed[0].Reason, "fusen connect cloudflare") {
+		t.Errorf("why Cloudflare missed it: %q", out.Missed[0].Reason)
 	}
 	var refused struct{ Error string }
 	status = h.browser("DELETE", "/api/pages/"+id+"/publish/cloudflare", nil, &refused)
@@ -596,7 +658,7 @@ func TestALiveTargetThatCantTakeAVersionHoldsThePublish(t *testing.T) {
 		t.Fatalf("turning the link off once connected again: %d", status)
 	}
 	status, out = h.publish(id)
-	if status != http.StatusOK || out.Version.Number != 2 {
+	if status != http.StatusOK || out.Version.Number != 2 || len(out.Missed) != 0 {
 		t.Errorf("publishing after turning the link off: %d %+v", status, out)
 	}
 }
@@ -713,6 +775,22 @@ func TestAFailedSyncIsTriedAgain(t *testing.T) {
 	})
 }
 
+func TestACommentWrittenDuringASyncGoesUpToo(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	worker := newFakeWorker(t)
+	worker.connect(h.server)
+	id := h.open("plan.html", "<p>x</p>")
+	h.publish(id, targetCloudflare)
+	eventually(t, "fusen listens to the Worker", func() bool { return worker.listeners() == 1 })
+	comment := func(body string) { h.do("POST", "/api/pages/"+id+"/comments", map[string]any{"body": body}, nil) }
+
+	worker.seen(func() { worker.midSync = func() { comment("written while the first goes up") } })
+	comment("first")
+
+	eventually(t, "both comments are on the Worker", func() bool { return len(worker.lastPushed(id)) == 2 })
+}
+
 func TestAChangeElsewhereCostsNoRequest(t *testing.T) {
 	t.Parallel()
 	h := newSharingHarness(t)
@@ -758,8 +836,7 @@ func TestALostWorkerIsNotTriedAgain(t *testing.T) {
 	}
 	eventually(t, "fusen finds the Worker lost", func() bool {
 		cloud := targetNamed(t, h.preview(id).Targets, targetCloudflare)
-		return len(cloud.Warnings) == 1 && cloud.Warnings[0].Help == helpCloudflare &&
-			strings.Contains(cloud.Warnings[0].Text, "comments can't reach you")
+		return cloud.CutOff && len(cloud.Warnings) == 1 && cloud.Warnings[0] == lostWorker
 	})
 	before := knocks()
 	time.Sleep(3 * retryAfter)

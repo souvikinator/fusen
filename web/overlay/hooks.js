@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from '/_fusen/vendor/htm-preact.js';
-import { commentUrl, IS_GUEST, IS_ON_LINK, IS_PHONE, PAGE_API, PAGE_ID, request, SHIPPED_VIEW } from './api.js';
+import {
+  commentUrl,
+  IS_GUEST,
+  IS_ON_LINK,
+  IS_PHONE,
+  PAGE_API,
+  PAGE_ID,
+  request,
+  SHIPPED_VIEW,
+  UnreachableError,
+} from './api.js';
 import { KEYS_FORMAT } from './changes.js';
 import { mountPoint } from './host.js';
 import { listen } from './live.js';
@@ -205,7 +215,7 @@ export function useVisibleLayer() {
 
 export function useOverview() {
   const [overview, setOverview] = useState(null);
-  const [problem, setProblem] = useState('');
+  const [failure, setFailure] = useState(null);
   const latest = useRef(0);
   const reload = useCallback(async () => {
     latest.current += 1;
@@ -214,15 +224,16 @@ export function useOverview() {
       const next = await request('GET', '/api/overview');
       if (asked === latest.current) {
         setOverview(next);
-        setProblem('');
+        setFailure(null);
       }
     } catch (error) {
       if (asked === latest.current) {
-        setProblem(error.message);
+        setFailure(error);
       }
     }
   }, []);
-  return { overview, problem, reload };
+  // isLost says the list couldn't be loaded because fusen didn't answer at all.
+  return { overview, problem: failure?.message ?? '', isLost: failure instanceof UnreachableError, reload };
 }
 
 const PRINT_KEY = `fusen:published:${KEYS_FORMAT}:${PAGE_ID}`;

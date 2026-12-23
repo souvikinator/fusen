@@ -451,13 +451,17 @@ export function heardVersion(first, heard) {
 }
 
 // The one thing to say about updates: that one failed, else that fusen is back as another version, else that it is
-// updating, by name in the tab the update was started from.
+// updating, by name in the tab the update was started from. A fusen that didn't come back isn't updating any more: the
+// toolbar says that it isn't running.
 export function updateNews({ own, isReplaced, serverLost }) {
   if (own?.tone === 'bad') {
     return 'own';
   }
   if (isReplaced && serverLost === null) {
     return 'updated';
+  }
+  if (serverLost === 'stopped') {
+    return null;
   }
   if (own) {
     return 'own';

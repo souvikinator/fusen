@@ -100,11 +100,17 @@ func (c *ChangeSet) Hooks(file string, rows []hookRow) error {
 		return fmt.Errorf("update %s: %w", file, err)
 	}
 	c.Found = c.Found || found
-	content, err := json.MarshalIndent(settings, "", "  ")
+	raw, err := marshal(settings)
 	if err != nil {
 		return fmt.Errorf("write %s: %w", file, err)
 	}
-	return c.replace(file, old, exists, append(content, '\n'))
+	var content bytes.Buffer
+	err = json.Indent(&content, raw, "", "  ")
+	if err != nil {
+		return fmt.Errorf("write %s: %w", file, err)
+	}
+	content.WriteByte('\n')
+	return c.replace(file, old, exists, content.Bytes())
 }
 
 var instructionsBlock = regexp.MustCompile(`(?s)<!-- fusen:begin -->.*?<!-- fusen:end -->\n?`)

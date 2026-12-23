@@ -504,7 +504,9 @@ const BASE = `
   .home-docs:hover { background: var(--wash); color: var(--ink); }
   .home-docs .ic { width: 12px; height: 12px; }
   .home-main { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; padding: 6vh 20px 48px; }
-  .home-error { margin: 10vh 0 0; color: var(--muted); }
+  .home-lost { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; color: var(--ink); font-size: 13.5px; }
+  .home-lost .pdot.stuck { background: var(--red-strong); }
+  .home-lost code { padding: 1px 5px; border-radius: 4px; font: 12px var(--mono); background: color-mix(in srgb, currentColor 9%, transparent); }
   .pal.page { --row: 54px; width: min(720px, 100%); max-height: calc(94vh - 122px); border-radius: 16px; box-shadow: var(--lift); animation: none; }
   .pal.page .controls { padding: 12px 14px 4px; }
   .pal.page .list { padding: 0 10px 10px; }

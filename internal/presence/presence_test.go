@@ -3,6 +3,7 @@ package presence
 import (
 	"errors"
 	"os/exec"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -441,6 +442,32 @@ func TestATurnThatNeverEndsStopsWorkingAfterTheGrace(t *testing.T) {
 	}
 	if told == 0 {
 		t.Error("the page was never told the turn ran out")
+	}
+}
+
+func TestASessionIsNotForgottenInTheMiddleOfATurn(t *testing.T) {
+	t.Parallel()
+	tracker, c, procs := newTrackerWithProcesses(func(string) {})
+	var gone []int
+	tracker.WhenOwnerGone(func(_ string, owner int) { gone = append(gone, owner) })
+	tracker.Attach("s", "claude")
+	tracker.Detach("s", ReasonIdle, 7)
+	c.Advance(forgetAfter - time.Minute)
+
+	tracker.TurnStarted("s", "claude", 7)
+	c.Advance(2 * time.Minute)
+
+	got := tracker.Of("s")
+	if got.State != Working || !tracker.InTurn("s", 7) {
+		t.Errorf("two minutes into the turn: %+v, in turn %v", got, tracker.InTurn("s", 7))
+	}
+	procs.exit(7)
+	if !slices.Equal(gone, []int{7}) {
+		t.Errorf("told of these agents exiting in a turn: %v, want 7", gone)
+	}
+	c.Advance(forgetAfter)
+	if tracker.Of("s").Agent != "" {
+		t.Errorf("a session nobody used since is still remembered: %+v", tracker.Of("s"))
 	}
 }
 

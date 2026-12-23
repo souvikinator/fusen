@@ -397,6 +397,39 @@ func TestAThreadResolvedBeforeTheAgentHadItWaitsAgainWhenReopened(t *testing.T) 
 	}
 }
 
+func TestAFollowUpInAResolvedThreadWaitsUntilItIsReopened(t *testing.T) {
+	t.Parallel()
+	s, dir := newStore(t)
+	page := mustOpenPage(t, s, filepath.Join(dir, "a.html"))
+	root := mustComment(t, s, page.ID, NewComment{Body: "root", Ask: true})
+	handoffID, _, err := s.TakePending([]string{page.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.Confirm(handoffID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	followUp := mustComment(t, s, page.ID, NewComment{Body: "and this?", Ask: true, ParentID: root.ID})
+	_, err = s.Resolve(page.ID, root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, taken, err := s.TakePending([]string{page.ID})
+	if err != nil || len(taken) != 0 {
+		t.Fatalf("the agent got a follow-up from a resolved thread: %+v %v", taken, err)
+	}
+	_, err = s.Reopen(page.ID, root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, taken, err = s.TakePending([]string{page.ID})
+	if err != nil || len(taken) != 1 || taken[0].ID != followUp.ID {
+		t.Errorf("after reopening, the agent got %+v %v, want the follow-up", taken, err)
+	}
+}
+
 func TestAsksGoOutAtOnceAndTakingDeliversOnce(t *testing.T) {
 	t.Parallel()
 	s, dir := newStore(t)

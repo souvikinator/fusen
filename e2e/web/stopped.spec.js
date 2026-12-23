@@ -149,6 +149,34 @@ test('while fusen is updated its open pages say so, and offer to reload only onc
   await expect(review.status).toHaveAccessibleName(/^Agent/);
 });
 
+test('the tab an update was started from stops saying so when fusen doesn’t come back', async ({
+  site,
+  sandbox,
+  page,
+}) => {
+  const to = 'v99.0.0';
+  await page.route('**/api/overview', async (route) => {
+    const response = await route.fetch();
+    const overview = await response.json();
+    Object.assign(overview.update, { available: true, latest: to });
+    await route.fulfill({ response, json: overview });
+  });
+  await page.route('**/api/update', (route) => route.fulfill({ json: { to } }));
+  site.write('report.html', '<!doctype html><title>Report</title><p id="first">Latency went up.</p>');
+  const review = await site.open('report.html');
+  const toast = page.locator('.toast', { hasText: 'fusen' });
+  await review.tool('More').click();
+  await page.getByRole('menuitem', { name: 'Update fusen' }).click();
+  await page.getByRole('dialog', { name: 'Update fusen' }).getByRole('button', { name: 'Update' }).click();
+  await expect(toast).toHaveText(`Updating fusen to ${to}…`);
+  await page.unroute('**/api/overview');
+
+  await sandbox.fusen(['stop']);
+
+  await expect(review.status).toHaveAccessibleName('fusen isn’t running');
+  await expect(toast).toHaveCount(0);
+});
+
 test('a fusen stopped while the agent works is said to be stopped, with no error about comments', async ({
   site,
   sandbox,

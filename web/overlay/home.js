@@ -1,5 +1,6 @@
 import { html, render, useEffect } from '/_fusen/vendor/htm-preact.js';
 import { SITE } from './api.js';
+import { Text } from './components.js';
 import { attachPage, mountPoint } from './host.js';
 import { useOverview, useTheme } from './hooks.js';
 import { Icon, Logo, LOGO } from './icons.js';
@@ -35,14 +36,23 @@ const NoPages = () => html`
   </div>
 `;
 
-function Pages({ overview, problem, reload }) {
+const LOST = 'fusen isn’t running. Run `fusen open` to start it again.';
+
+// Why the list can't be loaded: nothing while it can.
+const LostLine = ({ problem, isLost }) =>
+  problem &&
+  html`<p class="home-lost" role="alert"><span class="pdot stuck" /><span><${Text} text=${isLost ? LOST : problem} /></span></p>`;
+
+// A list that can't be loaded again stays as it was when fusen last answered, with the reason above it.
+function Pages({ overview, problem, isLost, reload }) {
+  const lost = html`<${LostLine} problem=${problem} isLost=${isLost} />`;
   if (overview === null) {
-    return problem && html`<p class="home-error" role="alert">${problem}</p>`;
+    return lost;
   }
   if (overview.pages.length === 0) {
-    return html`<${NoPages} />`;
+    return html`${lost}<${NoPages} />`;
   }
-  return html`<${PagesPalette} isPage overview=${overview}
+  return html`${lost}<${PagesPalette} isPage overview=${overview}
     onOpen=${(item) => location.assign(item.url)} onRemoved=${() => void reload()} />`;
 }
 

@@ -275,10 +275,15 @@ func (t *Tracker) forgetLater(session string, gone *entry) {
 	t.arm(gone, forgetAfter, func() { t.forget(session, gone) })
 }
 
+// forget drops a session nobody listened for in a while. One in a turn is in use: it gets as long again.
 func (t *Tracker) forget(session string, gone *entry) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.sessions[session] != gone {
+		return
+	}
+	if gone.isInTurn(t.now()) {
+		t.forgetLater(session, gone)
 		return
 	}
 	for owner := range gone.turns {

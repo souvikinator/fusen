@@ -6,11 +6,12 @@ import { ERROR_TOAST_MS, placeTitle, plural } from './util.js';
 
 // paused is what a place that is on but doesn't work says in its row, and stuck what the Share icon's tip says then. A
 // paused wifi link has one cause and one fix, so it says what it means and offers the fix (again); a Cloudflare link
-// can stop for several reasons, so the server says which in one line and the docs say what to do.
+// can stop for several reasons, so the server says which in one line and the docs say what to do. notSetUp is what a
+// place nobody connected yet says once its switch is pressed: until then it is only a place to share to.
 const PLACES = {
   cloudflare: {
     where: 'Anyone with the link, anywhere',
-    notSetUp: 'Not set up. Run `fusen connect cloudflare` once.',
+    notSetUp: 'Cloudflare isn’t connected yet. Run `fusen connect cloudflare` in a terminal, then turn this on.',
     off: 'The link stops working for everyone.',
     yes: 'Turn off',
     paused: 'The link doesn’t work',
@@ -30,6 +31,7 @@ const PLACES = {
   },
   gist: {
     where: 'Unlisted, view only',
+    notSetUp: 'GitHub isn’t connected yet. Run `fusen connect gist` in a terminal, then turn this on.',
     off: 'Deletes the gist from GitHub.',
     yes: 'Delete the gist',
   },
@@ -63,6 +65,15 @@ function Notice({ notice }) {
 const isOn = (target) => target.state !== 'off';
 const isLive = (target) => target.state === 'live';
 
+// A place that missed the latest version shows people an older one, until a publish reaches it.
+const isBehind = (target, version) => isLive(target) && target.version !== version?.number;
+
+const titlesOf = (targets) => targets.map((target) => placeTitle(target.name));
+
+// placesBehind names the places people see an older version on, or is '' when every live place has the latest.
+export const placesBehind = (state) =>
+  state ? titlesOf(state.targets.filter((target) => isBehind(target, state.version))).join(' or ') : '';
+
 const formatDate = (iso) => {
   const date = new Date(iso);
   const day = date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
@@ -74,6 +85,13 @@ function publishedText(result, to) {
   const done = to.length > 0 ? `${placeTitle(to[0])} is on with version` : 'Published version';
   const missing = result.skipped.length > 0 ? ` · ${plural(result.skipped.length, 'reference')} left out` : '';
   return `${done} ${result.version.number}${missing}`;
+}
+
+// Some places took the version and some didn't: which, and why.
+function missedText({ version, targets, missed }) {
+  const took = titlesOf(targets.filter((target) => isLive(target) && !isBehind(target, version))).join(' and ');
+  const reasons = missed.map(({ name, reason }) => `${placeTitle(name)}: ${reason}`).join('; ');
+  return `Version ${version.number} is on ${took}, but not on ${reasons}`;
 }
 
 // The sharing state loads with the page, when Share opens, and whenever the server says a place works differently now
@@ -139,6 +157,10 @@ function usePublish({ flash, onPublished, setConfirm }) {
       const result = await request('POST', `${PAGE_API}/publish`, { checksum: preview.checksum, to, expires });
       setConfirm(null);
       await onPublished(result.version.number);
+      if (result.missed.length > 0) {
+        flash(missedText(result), ERROR_TOAST_MS);
+        return;
+      }
       flash(publishedText(result, to));
     } catch (error) {
       setConfirm((current) => current && failedConfirm(current, error));
@@ -219,7 +241,16 @@ export function useSharing(isOpen, { news, loads, flash, onPublished, onNeedsChe
   useFreshConfirm({ confirm, setConfirm, loads, flash });
   const publish = usePublish({ flash, onPublished, setConfirm });
   const save = useSave();
-  const ask = async (name, kind) => setConfirm({ name, kind, preview: await prepare({ name, kind }), loads });
+  // A place that can't be turned on says why, in place of asking what to send there.
+  const ask = async (name, kind) => {
+    const preview = await prepare({ name, kind });
+    const place = preview.targets.find((target) => target.name === name);
+    if (place.notSetUp) {
+      setConfirm({ name, kind: 'setup' });
+      return;
+    }
+    setConfirm(place.ready ? { name, kind, preview, loads } : { name, kind: 'failed', reason: place.reason });
+  };
   const update = async () => {
     const asked = { name: 'update', kind: 'update' };
     const preview = await prepare(asked);
@@ -383,30 +414,39 @@ const TurnOffStrip = ({ target, sharing }) => html`
   </div>
 `;
 
+// A place that is off only says what it is. A paused one says why it doesn't work: the reason it can't work right
+// now, when there is one.
 function placeNote(target) {
   const place = PLACES[target.name];
-  if (target.notSetUp) {
-    return { text: place.notSetUp, isWarning: false };
-  }
-  if (!target.ready) {
-    return { text: target.reason, isWarning: true };
-  }
   if (target.state === 'paused') {
-    return { text: place.paused, isWarning: true };
+    return { text: target.ready ? place.paused : target.reason, isWarning: true };
   }
   return { text: target.where ? `${place.where} · ${target.where}` : place.where, isWarning: false };
 }
 
+const FailedNote = ({ sharing }) => html`<p class="note warn"><${Text} text=${sharing.confirm.reason} /></p>`;
+
+// Nothing is broken when a place was never connected, so this one isn't red.
+const SetupNote = ({ target }) => html`<p class="note"><${Text} text=${PLACES[target.name].notSetUp} /></p>`;
+
+// What a place shows while it is asked about, by the kind of its confirm.
+const ASKED = { on: TurnOnStrip, off: TurnOffStrip, failed: FailedNote, setup: SetupNote };
+
+function LiveBody({ target, sharing, flash }) {
+  // Publishing again doesn't help a place that is cut off, and its notice says what does.
+  const canCatchUp = isBehind(target, sharing.state.version) && !target.cutOff;
+  return html`
+    ${target.addressChanged && html`<p class="note warn">${ADDRESS_CHANGED}</p>`}
+    <${LinkBody} target=${target} sharing=${sharing} flash=${flash} />
+    ${target.warnings.map((notice) => html`<${Notice} notice=${notice} />`)}
+    ${canCatchUp && html`<p class="note warn">Still on version ${target.version}. Publish again to update it.</p>`}
+  `;
+}
+
 function PlaceBody({ target, sharing, flash }) {
-  const asked = sharing.confirm?.name === target.name ? sharing.confirm.kind : null;
-  if (asked === 'on') {
-    return html`<${TurnOnStrip} target=${target} sharing=${sharing} />`;
-  }
-  if (asked === 'off') {
-    return html`<${TurnOffStrip} target=${target} sharing=${sharing} />`;
-  }
-  if (asked === 'failed') {
-    return html`<p class="note warn"><${Text} text=${sharing.confirm.reason} /></p>`;
+  if (sharing.confirm?.name === target.name) {
+    const Asked = ASKED[sharing.confirm.kind];
+    return html`<${Asked} target=${target} sharing=${sharing} />`;
   }
   if (target.state === 'paused') {
     return html`<${PausedBody} target=${target} sharing=${sharing} />`;
@@ -414,11 +454,7 @@ function PlaceBody({ target, sharing, flash }) {
   if (!isLive(target) || !target.link) {
     return null;
   }
-  return html`
-    ${target.addressChanged && html`<p class="note warn">${ADDRESS_CHANGED}</p>`}
-    <${LinkBody} target=${target} sharing=${sharing} flash=${flash} />
-    ${target.warnings.map((notice) => html`<${Notice} notice=${notice} />`)}
-  `;
+  return html`<${LiveBody} target=${target} sharing=${sharing} flash=${flash} />`;
 }
 
 // A paused place has no working link to show: only why, and the fix when there is one fix.
@@ -437,7 +473,6 @@ function PausedBody({ target, sharing }) {
 function PlaceRow({ target, sharing, flash }) {
   const note = placeNote(target);
   const isTurnedOn = isOn(target);
-  const canTurnOn = target.ready && !target.notSetUp;
   const toggle = () => (isTurnedOn ? sharing.askOff(target.name) : sharing.askOn(target.name));
   const hasBody =
     sharing.confirm?.name === target.name || target.state === 'paused' || (isLive(target) && Boolean(target.link));
@@ -446,7 +481,7 @@ function PlaceRow({ target, sharing, flash }) {
       <div class="ph">
         <span class="sdot" />
         <span class="pt"><b>${placeTitle(target.name)}</b><small class=${note.isWarning ? 'warn' : ''}><${Text} text=${note.text} /></small></span>
-        <${Toggle} isOn=${isTurnedOn} label=${placeTitle(target.name)} isDisabled=${sharing.busy !== null || (!isTurnedOn && !canTurnOn)} onToggle=${toggle} />
+        <${Toggle} isOn=${isTurnedOn} label=${placeTitle(target.name)} isDisabled=${sharing.busy !== null} onToggle=${toggle} />
       </div>
       ${hasBody && html`<div class="pb"><${PlaceBody} target=${target} sharing=${sharing} flash=${flash} /></div>`}
     </div>
@@ -482,11 +517,15 @@ function footState({ state, unpublished }) {
   if (state.targets.every((target) => !isLive(target))) {
     return { text: 'Not shared anywhere', canPublish: false };
   }
-  if (unpublished === null) {
-    return { text: `Published ${formatDate(state.version.createdAt)}`, canPublish: true };
+  if (unpublished > 0) {
+    return { text: `${plural(unpublished, 'change')} not published`, hasDot: true, canPublish: true };
   }
-  return unpublished > 0
-    ? { text: `${plural(unpublished, 'change')} not published`, hasDot: true, canPublish: true }
+  const behind = placesBehind(state);
+  if (behind) {
+    return { text: `Not on ${behind} yet`, hasDot: true, canPublish: true };
+  }
+  return unpublished === null
+    ? { text: `Published ${formatDate(state.version.createdAt)}`, canPublish: true }
     : { text: 'Up to date', canPublish: false };
 }
 

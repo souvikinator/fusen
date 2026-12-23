@@ -66,11 +66,15 @@ type target interface {
 }
 
 type targetView struct {
-	Name      string      `json:"name"`
-	Expires   bool        `json:"expires"`
-	Ready     bool        `json:"ready"`
-	Reason    string      `json:"reason,omitempty"`
-	NotSetUp  bool        `json:"notSetUp,omitempty"`
+	Name    string `json:"name"`
+	Expires bool   `json:"expires"`
+	Ready   bool   `json:"ready"`
+	Reason  string `json:"reason,omitempty"`
+	// NotSetUp says the place isn't ready because nobody connected it, which Share says in its own words.
+	NotSetUp bool `json:"notSetUp,omitempty"`
+	// CutOff says no update reaches the place's link until the problem in Warnings is fixed, so Share doesn't offer
+	// publishing again as the way to bring it up to date.
+	CutOff    bool        `json:"cutOff,omitempty"`
 	State     string      `json:"state"`
 	Link      string      `json:"link,omitempty"`
 	QR        []string    `json:"qr,omitempty"`
@@ -343,83 +347,117 @@ func (s *Server) publish(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	version, err := s.deliver(r.Context(), job, targets)
+	sent, err := s.deliver(r.Context(), job, targets)
 	if err != nil {
 		return nil, err
 	}
+	// The owner's other tabs show which places are behind, too.
+	s.hub.publish(page.ID, eventSharing)
 	return map[string]any{
-		versionKey: version, "inlined": job.inlined, "skipped": job.skipped,
+		versionKey: sent.version, "missed": sent.missed, "inlined": job.inlined, "skipped": job.skipped,
 		"targets": s.publishing.views(r.Context(), page.ID, nil),
 	}, nil
 }
 
 // publishTargets is where a job goes: the places asked for when turning places on, and otherwise every place that is
-// on, when the job is a new version.
+// on and shows people another version. That is all of them for a new version, and only those that missed it when the
+// latest one goes out again.
 func (s *Server) publishTargets(ctx context.Context, job *publishJob, asked []string) ([]target, error) {
+	if len(asked) > 0 {
+		return s.askedTargets(ctx, job, asked)
+	}
+	targets := make([]target, 0, len(s.publishing.targets))
+	isShared := false
+	for _, place := range s.publishing.targets {
+		view := place.view(ctx, job.page.ID, nil)
+		if view.State != stateLive {
+			continue
+		}
+		isShared = true
+		if view.Version != job.number {
+			targets = append(targets, place)
+		}
+	}
+	if !isShared {
+		return nil, errorf(http.StatusBadRequest, "choose where to publish")
+	}
+	return targets, nil
+}
+
+func (s *Server) askedTargets(ctx context.Context, job *publishJob, asked []string) ([]target, error) {
 	for _, name := range asked {
 		_, err := s.publishing.target(name)
 		if err != nil {
 			return nil, err
 		}
 	}
-	targets := make([]target, 0, len(s.publishing.targets))
-	reached := false
+	targets := make([]target, 0, len(asked))
 	for _, place := range s.publishing.targets {
-		view := place.view(ctx, job.page.ID, job)
-		wanted := slices.Contains(asked, view.Name)
-		isLive := view.State == stateLive
-		reached = reached || wanted || isLive
-		isUpdated := len(asked) == 0 && isLive && job.out == nil
-		if !wanted && !isUpdated {
+		if !slices.Contains(asked, place.name()) {
 			continue
 		}
-		err := whyNot(&view, wanted)
-		if err != nil {
-			return nil, err
+		view := place.view(ctx, job.page.ID, job)
+		if !view.Ready {
+			// The panel shows this under the place it asked for, so the reason stands alone.
+			return nil, errorf(http.StatusConflict, "%s", view.Reason)
 		}
 		targets = append(targets, place)
-	}
-	if !reached {
-		return nil, errorf(http.StatusBadRequest, "choose where to publish")
 	}
 	return targets, nil
 }
 
-func whyNot(view *targetView, wanted bool) error {
-	switch {
-	case view.Ready:
-		return nil
-	case wanted:
-		// The panel shows this under the place it asked for, so the reason stands alone.
-		return errorf(http.StatusConflict, "%s", view.Reason)
-	default:
-		return errorf(http.StatusConflict,
-			"the page is live on %s, which can't take a new version now (%s); fix that or turn that link off, then publish again",
-			view.Name, view.Reason)
-	}
+// A missedPlace is a place that didn't take a version other places took, and why.
+type missedPlace struct {
+	Name   string `json:"name"`
+	Reason string `json:"reason"`
 }
 
-func (s *Server) deliver(ctx context.Context, job *publishJob, targets []target) (store.Version, error) {
-	records := make([]func() error, 0, len(targets))
-	for _, place := range targets {
-		record, err := place.upload(ctx, job)
-		if err != nil {
-			return store.Version{}, err
-		}
-		records = append(records, record)
+// A delivery is the version that went out, and the places that are still without it.
+type delivery struct {
+	version store.Version
+	missed  []missedPlace
+}
+
+// deliver sends a job to its targets and keeps what went out. One place that fails holds back no other: people already
+// see the job where it arrived, so it is the version from then on. A job that arrived nowhere is no version.
+func (s *Server) deliver(ctx context.Context, job *publishJob, targets []target) (delivery, error) {
+	records, missed, err := s.uploadTo(ctx, job, targets)
+	if err != nil {
+		return delivery{}, err
 	}
 	version, err := s.versionOf(job)
 	if err != nil {
-		return store.Version{}, err
+		return delivery{}, err
 	}
 	var failed error
 	for _, record := range records {
 		failed = errors.Join(failed, record())
 	}
 	if failed != nil {
-		return store.Version{}, failed
+		return delivery{}, failed
 	}
-	return version, nil
+	return delivery{version: version, missed: missed}, nil
+}
+
+// uploadTo sends a job to its targets and returns how to record each place that took it, and the places that didn't.
+// It fails when there were targets and none took it.
+func (s *Server) uploadTo(ctx context.Context, job *publishJob, targets []target) ([]func() error, []missedPlace, error) {
+	records, missed := make([]func() error, 0, len(targets)), []missedPlace{}
+	var failed error
+	for _, place := range targets {
+		record, err := place.upload(ctx, job)
+		if err != nil {
+			s.log.Warn("publish", "page", job.page.ID, "place", place.name(), "err", err)
+			missed = append(missed, missedPlace{Name: place.name(), Reason: messageOf(err)})
+			failed = errors.Join(failed, err)
+			continue
+		}
+		records = append(records, record)
+	}
+	if failed != nil && len(records) == 0 {
+		return nil, nil, failed
+	}
+	return records, missed, nil
 }
 
 func (s *Server) versionOf(job *publishJob) (store.Version, error) {

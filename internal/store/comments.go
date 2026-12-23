@@ -382,14 +382,21 @@ func (s *Store) TakePending(pageIDs []string) (handoffID string, taken []Comment
 	return handoffID, taken, err
 }
 
+// waitingOn returns the pages' comments that no agent has yet. Those in a resolved thread wait only once it is open
+// again.
 func (d *state) waitingOn(pageIDs []string, now Time) []*Comment {
 	var waiting []*Comment
 	for _, comment := range d.Comments {
-		if slices.Contains(pageIDs, comment.PageID) && comment.waiting(now.Time) {
+		if slices.Contains(pageIDs, comment.PageID) && comment.waiting(now.Time) && !d.isResolved(comment) {
 			waiting = append(waiting, comment)
 		}
 	}
 	return waiting
+}
+
+func (d *state) isResolved(comment *Comment) bool {
+	root := d.rootOf(comment.ID)
+	return root != nil && root.Status == CommentResolved
 }
 
 func (c *Comment) waiting(now time.Time) bool {

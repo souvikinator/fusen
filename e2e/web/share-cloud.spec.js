@@ -21,6 +21,7 @@ import {
 test.describe.configure({ mode: 'default' });
 
 const PRIVATE = 'Draft a rollback note for me';
+const LOST_WORKER = "fusen lost access to your Worker, so updates and comments don't get through.";
 const DRAFT = 'Here is the draft.';
 
 async function shareOnCloudflare(page) {
@@ -409,6 +410,58 @@ test('one Publish update reaches the wifi link and the Cloudflare link, and swit
   await expect(share.place('GitHub gist')).not.toBeChecked();
 });
 
+test('a place that can’t take an update holds back no other, and catches up on the next publish', async ({
+  site,
+  sandbox,
+  page,
+  cloud: _cloud,
+  join,
+}) => {
+  site.write('report.html', reportPage());
+  const review = await site.open('report.html', { title: 'Rollout plan' });
+  await needsWifi(sandbox, review.pageId);
+  const share = sharePanel(page);
+  await share.open();
+  const wifi = await share.turnOn('Same wifi');
+  await share.place('Cloudflare').click();
+  await share.confirm.getByRole('button', { name: 'Turn on' }).click();
+  await expect(share.place('Cloudflare')).toBeChecked();
+  const cloudLink = await share.row('Cloudflare').getByRole('textbox', { name: 'Link' }).inputValue();
+  const near = await arrive(join, wifi);
+  const far = await arrive(join, cloudLink);
+  const behind = share.row('Cloudflare').locator('.note.warn').filter({ hasText: 'Still on version' });
+  const publish = share.panel.getByRole('button', { name: 'Publish update' });
+
+  // The Worker takes nothing from a fusen with another secret.
+  const file = path.join(sandbox.env.FUSEN_HOME, 'cloudflare.secret');
+  const secret = fs.readFileSync(file, 'utf8');
+  fs.writeFileSync(file, 'another-secret\n');
+  site.write('report.html', reportPage({ version: 'v2' }));
+  await expect(share.note).toHaveText(/not published$/);
+  await publish.click();
+
+  await expect(page.locator('.toast')).toContainText('Version 2 is on Same wifi, but not on Cloudflare: ');
+  await expect(share.version).toHaveText('Version 2');
+  await expect(share.note).toHaveText('Not on Cloudflare yet');
+  await expect(behind).toHaveText('Still on version 1. Publish again to update it.');
+  await expect(share.row('Same wifi').locator('.note.warn')).toHaveCount(0);
+  await expect(near.content.locator('h1')).toHaveText('Latency RCA v2');
+  await expect(far.content.locator('h1')).toHaveText('Latency RCA v1');
+  await share.close();
+  await expect(share.pill).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Share · not on Cloudflare yet' }).locator('.pdot')).toBeVisible();
+
+  fs.writeFileSync(file, secret);
+  await share.open();
+  await publish.click();
+
+  await expect(share.note).toHaveText('Up to date');
+  await expect(share.version).toHaveText('Version 2');
+  await expect(behind).toHaveCount(0);
+  await expect(publish).toBeDisabled();
+  await expect(far.content.locator('h1')).toHaveText('Latency RCA v2');
+});
+
 test('a new phone code shuts out the old phone, and a code opens on one device only', async ({
   site,
   sandbox,
@@ -526,7 +579,8 @@ test('a Worker whose secret changed is named in Share, until fusen has the right
   await expect.poll(warnings).toBe(1);
   await review.open();
   await share.open();
-  await expect(row.locator('.note.warn')).toContainText("Guests' comments can't reach you.");
+  await expect(row.locator('.note.warn')).toContainText(LOST_WORKER);
+  await expectLearnMore(row, 'troubleshooting/#a-cloudflare-link-has-a-problem');
 
   await sandbox.fusen(['stop']);
   fs.writeFileSync(file, secret);
@@ -536,6 +590,56 @@ test('a Worker whose secret changed is named in Share, until fusen has the right
   await expect(share.place('Cloudflare')).toBeChecked();
   await expect(row.getByRole('textbox', { name: 'Link' })).toBeVisible();
   await expect(row.locator('.note.warn')).toHaveCount(0);
+});
+
+test('a link whose Worker fusen lost says only that, and offers the update once the Worker is back', async ({
+  site,
+  sandbox,
+  page,
+  cloud: _cloud,
+}) => {
+  site.write('report.html', reportPage());
+  const review = await site.open('report.html', { title: 'Rollout plan' });
+  await needsWifi(sandbox, review.pageId);
+  const share = sharePanel(page);
+  await share.open();
+  await share.turnOn('Same wifi');
+  await share.place('Cloudflare').click();
+  await share.confirm.getByRole('button', { name: 'Turn on' }).click();
+  await expect(share.place('Cloudflare')).toBeChecked();
+  const file = path.join(sandbox.env.FUSEN_HOME, 'cloudflare.secret');
+  const secret = fs.readFileSync(file, 'utf8');
+  const isCutOff = async () => {
+    const { targets } = await sandbox.api(`/api/pages/${review.pageId}/sharing`);
+    return targets.find((target) => target.name === 'cloudflare').cutOff === true;
+  };
+  const notes = share.row('Cloudflare').locator('.note.warn');
+  const publish = share.panel.getByRole('button', { name: 'Publish update' });
+
+  await sandbox.fusen(['stop']);
+  fs.writeFileSync(file, 'another-secret\n');
+  await sandbox.serve();
+  await expect.poll(isCutOff).toBe(true);
+  site.write('report.html', reportPage({ version: 'v2' }));
+  await review.open();
+  await share.open();
+  await publish.click();
+
+  await expect(share.version).toHaveText('Version 2');
+  await expect(share.note).toHaveText('Not on Cloudflare yet');
+  await expect(notes).toHaveCount(1);
+  await expect(notes).toContainText(LOST_WORKER);
+
+  await sandbox.fusen(['stop']);
+  fs.writeFileSync(file, secret);
+  await sandbox.serve();
+  await review.open();
+  await share.open();
+  await expect(notes).toHaveText('Still on version 1. Publish again to update it.');
+  await publish.click();
+
+  await expect(share.note).toHaveText('Up to date');
+  await expect(notes).toHaveCount(0);
 });
 
 test('a link that ran out is simply off, and turning it on brings it back', async ({

@@ -529,6 +529,7 @@ test('one thing is said about updates: it failed, then it is done, then it is un
   assert.equal(news(null, true, null), 'updated');
   assert.equal(news(null, true, 'updating'), 'updating', 'a second update, before the tab was loaded again');
   assert.equal(news(busy, false, 'updating'), 'own', 'the tab it was started from names the version');
+  assert.equal(news(busy, false, 'stopped'), null, 'an update fusen didn’t come back from is over');
   assert.equal(news(busy, true, null), 'updated');
   assert.equal(news(failed, true, null), 'own');
 });

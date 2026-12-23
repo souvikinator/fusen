@@ -28,7 +28,8 @@ Not sure? Use wifi for people in the same room, and Cloudflare for everyone else
 
 ### Turn a place on
 
-In **Share**, flip the switch next to the place you want.
+In **Share**, flip the switch next to the place you want. If you haven't connected that place yet,
+Share shows the command to run first.
 
 </li>
 <li>
@@ -61,6 +62,9 @@ The link shows a copy. When the page changes, the copy stays the same until you 
 fusen tells you when the copy is behind: the Share icon gets a dot, and a small bar next to the
 toolbar counts the changes. Press **Publish update** to send the new version to every place that is
 on. People who have the link open see the page change, with the new parts lit up for a moment.
+
+If one place can't take the update, the others still get it. Share says which place is behind and
+what went wrong. Fix that, then press **Publish update** again to send it only there.
 
 Turning on another place later shares the version that is already out, not changes you haven't
 published yet.
@@ -113,7 +117,8 @@ fusen viewer export ~/code/me.github.io/viewer   # push it, then:
 fusen viewer set https://me.github.io/viewer/
 ```
 
-`fusen viewer reset` goes back to gistpreview. `fusen disconnect gist` logs you out of GitHub.
+`fusen viewer reset` goes back to gistpreview. `fusen disconnect gist` logs you out of GitHub. Gists
+you already made stay up, and Share says that updates don't reach them until you connect again.
 On a server or in CI, set `GITHUB_TOKEN` and fusen skips the login.
 
 ## Turn a link off
