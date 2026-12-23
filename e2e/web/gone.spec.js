@@ -1,0 +1,138 @@
+// What happens to a comment's pin when the part of the page it is on is rewritten, moved or removed.
+import { expect, test } from '../lib/web-fixtures.js';
+
+// Sections without ids, as agents write them: a comment's place is then only its position among the others.
+const section = (heading, ...paragraphs) =>
+  `<section class="s"><h2>${heading}</h2>${paragraphs.map((text) => `<p>${text}</p>`).join('\n')}</section>`;
+const COST = section('Cost', 'Four thousand requests a day.', 'About two hundred dollars.');
+const WATCH = section('What to watch', 'Deploy the schema first.', 'Then the clients.');
+const SCHEMA = section('Schema', 'One new column.', 'Two old ones go away.');
+const NEXT = section('Next steps', 'Ask the data team.', 'Pick a date.');
+
+const pageOf = (...sections) => `<!doctype html><title>Rollout</title>
+<style>body { font: 16px/1.6 system-ui; margin: 40px; } .s { padding: 12px 0; }</style>
+<main><h1>Rollout plan</h1>${sections.join('\n')}</main>`;
+
+const GONE = 'Can’t find this part on the page anymore';
+
+async function openPage(site, ...sections) {
+  site.write('plan.html', pageOf(...sections));
+  const review = await site.open('plan.html');
+  const on = (text) => review.frame.getByText(text, { exact: true });
+  // Comments on the text by selecting it, or on the element by clicking it.
+  const select = async (text) => {
+    await on(text).click({ clickCount: 3 });
+    await review.page.getByRole('button', { name: 'Comment', exact: true }).click();
+    await review.send(`Selected ${text}`, 'Comment');
+    await expect(review.card).toHaveCount(0);
+  };
+  const click = async (text) => {
+    await review.tool('Comment (C)').click();
+    await expect(review.frame.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
+    await on(text).click();
+    await review.send(`Clicked ${text}`, 'Comment');
+    await expect(review.card).toHaveCount(0);
+  };
+  const edit = (...next) => site.write('plan.html', pageOf(...next));
+  const isOn = async (number, text) => {
+    await expect
+      .poll(async () => {
+        const pin = await review.pin(number).boundingBox();
+        const spot = await on(text).boundingBox();
+        return Math.abs(pin.y + pin.height - (spot.y + spot.height / 2));
+      }, `pin ${number} is on “${text}”`)
+      .toBeLessThan(24);
+  };
+  const list = review.page.getByRole('dialog', { name: 'Comments' });
+  const openList = () => review.page.getByRole('button', { name: /^Comments, \d+ open/ }).click();
+  return { ...review, on, select, click, edit, isOn, list, openList };
+}
+
+test('removing a section takes its pins away, and the list says that part is gone', async ({ site, page }) => {
+  const review = await openPage(site, COST, WATCH, SCHEMA, NEXT);
+  await review.select('What to watch');
+  await review.click('Deploy the schema first.');
+  await review.click('Four thousand requests a day.');
+  await review.click('One new column.');
+  await review.select('Ask the data team.');
+  await expect(review.pins).toHaveText(['1', '2', '3', '4', '5']);
+
+  review.edit(COST, SCHEMA, NEXT);
+
+  await expect(review.on('What to watch')).toHaveCount(0);
+  await expect(review.pins).toHaveText(['3', '4', '5']);
+  await review.isOn(3, 'Four thousand requests a day.');
+  await review.isOn(4, 'One new column.');
+  await review.isOn(5, 'Ask the data team.');
+  await review.openList();
+  const rows = review.list.getByRole('button', { name: GONE });
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0)).toContainText('Selected What to watch');
+  await expect(rows.nth(1)).toContainText('Clicked Deploy the schema first.');
+
+  // Its thread still opens, says the same, and can be resolved.
+  await rows.nth(0).click();
+  await expect(review.card).toContainText(GONE);
+  await review.card.getByRole('button', { name: 'Resolve' }).click();
+  await review.openList();
+  await expect(review.list.getByRole('button', { name: GONE })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+
+  // A section that comes back gets its pin back.
+  review.edit(COST, WATCH, SCHEMA, NEXT);
+  await expect(review.pins).toHaveText(['2', '3', '4', '5']);
+  await review.isOn(2, 'Deploy the schema first.');
+});
+
+test('a pin stays on its spot when the words there are rewritten', async ({ site }) => {
+  const review = await openPage(site, COST, WATCH, SCHEMA, NEXT);
+  await review.select('What to watch');
+  await review.click('Two old ones go away.');
+  await review.select('Four thousand requests a day.');
+
+  const watch = section('Three risks', 'Deploy the schema first.', 'Then the clients.');
+  const schema = section('Schema', 'One new column.', 'The two phone columns are dropped a week later.');
+  const cost = section('Cost', 'It serves 4,000 requests every day.', 'About two hundred dollars.');
+  review.edit(cost, watch, schema, NEXT);
+
+  await expect(review.on('Three risks')).toBeVisible();
+  await review.isOn(1, 'Three risks');
+  await review.isOn(2, 'The two phone columns are dropped a week later.');
+  await review.isOn(3, 'It serves 4,000 requests every day.');
+
+  // Rewritten again, in edits that also remove the section between the two and then add one before them.
+  review.edit(cost, section('Schema', 'One new column.', 'The phone columns go last.'), NEXT);
+  await expect(review.on('The phone columns go last.')).toBeVisible();
+  await expect(review.pins).toHaveText(['2', '3']);
+  await review.isOn(2, 'The phone columns go last.');
+  await review.isOn(3, 'It serves 4,000 requests every day.');
+
+  // As many sections as at first again: the removed one's pin doesn't come back on another.
+  review.edit(section('Why', 'Sign-up needs a phone.'), COST, schema, NEXT);
+  await expect(review.on('Sign-up needs a phone.')).toBeVisible();
+  await expect(review.pins).toHaveText(['2', '3']);
+  await review.isOn(2, 'The two phone columns are dropped a week later.');
+  await review.isOn(3, 'Four thousand requests a day.');
+});
+
+test('a pin follows its text when sections swap places', async ({ site }) => {
+  const review = await openPage(site, COST, WATCH, SCHEMA);
+  await review.click('One new column.');
+  await review.select('Four thousand requests a day.');
+
+  review.edit(SCHEMA, WATCH, COST);
+
+  await expect(review.frame.locator('h2').first()).toHaveText('Schema');
+  await review.isOn(1, 'One new column.');
+  await review.isOn(2, 'Four thousand requests a day.');
+});
+
+test('a comment whose saved place only holds other parts loses its pin with its text', async ({ site }) => {
+  const review = await openPage(site, COST, SCHEMA);
+  // As fusen saved a triple click before: the place is what holds both this block and the next.
+  await review.post({ body: 'Drop this', anchor: { quote: 'What to watch\n\n', selector: 'main' } });
+
+  await review.openList();
+  await expect(review.list.getByRole('button', { name: GONE })).toHaveCount(1);
+  await expect(review.pins).toHaveCount(0);
+});

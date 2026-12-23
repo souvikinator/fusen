@@ -15,7 +15,7 @@ import { useFrame } from './frame.js';
 import { fanOut, keepClear, roomForBar, roomUnder } from './geometry.js';
 import { attachShell, mountPoint } from './host.js';
 import { useIsPhone, usePageActions, usePageData, useShortcuts, useTheme, useVisibleLayer } from './hooks.js';
-import { initialUi, isSpotGone, numberThreads, uiReducer } from './state.js';
+import { initialUi, numberThreads, spotNote, uiReducer } from './state.js';
 import { useBarSpot, useGuestName, useRememberFold, useSeen, withRememberedFold } from './storage.js';
 import { ComposerPop, Pin, ThreadPop } from './thread.js';
 import { useNews, usePeopleNews, useStartHint, useToast } from './toasts.js';
@@ -37,7 +37,8 @@ const OFFLINE_ASK = 'Saved. It goes to the agent once one is listening.';
 const forProbe = (threads) => threads.map(({ id, anchor, status }) => ({ id, anchor, status }));
 
 function usePins(numbered, ui, frame) {
-  const { post, isReady, points } = frame;
+  const { post, isReady } = frame;
+  const { points } = frame.spots;
   const shown = useMemo(
     () => numbered.filter(({ thread }) => thread.status !== 'resolved' || thread.id === ui.openId),
     [numbered, ui.openId],
@@ -122,7 +123,7 @@ function openOf({ pins, numbered, openId, points }) {
 
 function PinLayer({ app, pins, clear, reveal }) {
   const { ui, dispatch, frame, look, actions, guest, isPhone, isUnread, numbered } = app;
-  const open = openOf({ pins, numbered, openId: ui.openId, points: frame.points });
+  const open = openOf({ pins, numbered, openId: ui.openId, points: frame.spots.points });
   useRevealOnPhone(isPhone, open?.point?.y ?? ui.composer?.y, reveal);
   const scroll = frame.scroll.current;
   const close = () => dispatch({ type: 'closePopovers' });
@@ -144,7 +145,7 @@ function PinLayer({ app, pins, clear, reveal }) {
           !isPhone &&
           html`<${ThreadPop} key=${open.thread.id} thread=${open.thread} number=${open.number} point=${open.point}
             scroll=${scroll} clear=${clear} look=${look} guest=${guest} actions=${actions}
-            isSpotGone=${isSpotGone(open.thread, frame.points)} onClose=${close} />`
+            spotNote=${spotNote(open.thread, frame.spots)} onClose=${close} />`
         }
         ${ui.composer && isPhone && html`<div class="pin draft" style=${placeAt(ui.composer.x, ui.composer.y)}>+</div>`}
         ${

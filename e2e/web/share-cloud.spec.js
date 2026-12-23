@@ -185,6 +185,16 @@ test('comments, replies and published updates travel between the owner and a col
   await sharePanel(page).pill.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(heading).toHaveCSS('color', 'rgb(0, 128, 0)');
   await expect.poll(() => markedTags(guest.content)).toBe('H1');
+
+  // A part the owner removes takes its pin with it for the collaborator too, and their list says so.
+  site.write('report.html', reportPage({ version: 'v3' }).replace('<p id="end">The end.</p>', ''));
+  await sharePanel(page).pill.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(heading).toHaveText('Latency RCA v3');
+  await expect(guest.pins).toHaveText(['1']);
+  await guest.page.getByRole('button', { name: /^Comments, 2 open/ }).click();
+  const gone = guest.page.getByRole('button', { name: 'Can’t find this part on the page anymore' });
+  await expect(gone).toHaveCount(1);
+  await expect(gone).toContainText('I do, from the runbook.');
 });
 
 test('the owner’s phone has owner rights: private messages, and deleting what a collaborator wrote', async ({

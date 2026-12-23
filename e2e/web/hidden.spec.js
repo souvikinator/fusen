@@ -43,7 +43,7 @@ const KINDS = `<!doctype html><title>Hidden kinds</title>
   document.getElementById('found').addEventListener('beforematch', () => { document.body.dataset.matched = 'yes'; });
 </script>`;
 
-test('pins on hidden text stay away until the tab or section opens', async ({ site }) => {
+test('pins on hidden text stay away until the tab or section opens', async ({ site, page }) => {
   site.write('tabs.html', TABS);
   const review = await site.open('tabs.html');
   await review.post({ body: 'Here', anchor: { quote: 'Above the tabs' } });
@@ -57,6 +57,12 @@ test('pins on hidden text stay away until the tab or section opens', async ({ si
     expect(Math.abs(pin.y - text.y), `pin ${number} is on its text`).toBeLessThan(50);
   };
   await expect(review.pins).toHaveText(['1', '3']);
+  // Hidden is not gone: the list has nothing to say about it.
+  await page.getByRole('button', { name: /^Comments, 5 open/ }).click();
+  const list = page.getByRole('dialog', { name: 'Comments' });
+  await expect(list.getByRole('button', { name: 'Shut element' })).toBeVisible();
+  await expect(list).not.toContainText('Can’t find this part');
+  await page.keyboard.press('Escape');
 
   await review.frame.getByText('Open at first').click();
   await expect(review.pins).toHaveText(['1']);

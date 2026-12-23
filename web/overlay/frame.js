@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
 import { FRAME_ORIGIN } from './api.js';
 import { cleanKeys } from './changes.js';
-import { cleanAnchor, cleanBubble, cleanChanges, cleanPoints, point, text } from './clean.js';
+import { cleanAnchor, cleanBubble, cleanChanges, cleanIds, cleanPoints, point, text } from './clean.js';
 import { SHORTCUT_KEYS } from './keys.js';
 import { DARKEN } from './styles.js';
 
@@ -14,6 +14,8 @@ const REMEMBER_PATIENCE_MS = 400;
 
 const STATE_MESSAGES = new Set(['threads', 'open', 'mode', 'theme', 'compare', 'room']);
 
+// Where the page placed each thread, and the threads whose spot was removed from it.
+const NO_SPOTS = { points: {}, gone: new Set() };
 const NO_CHANGES = { count: 0, position: -1, isUpdate: false, unpublished: null };
 
 const tell = (type, data = {}) => frameElement.contentWindow?.postMessage({ fusen: type, ...data }, target);
@@ -37,7 +39,7 @@ const heard = (shell) => ({
   },
   leave: () => shell.become('loading'),
   points: (message) => {
-    shell.setPoints(cleanPoints(message.points, message.missing));
+    shell.setSpots({ points: cleanPoints(message.points, message.missing), gone: cleanIds(message.gone) });
     shell.moveTo(point(message.scroll));
   },
   scroll: (message) => shell.moveTo(point(message)),
@@ -159,7 +161,7 @@ export function useFrame(dispatch) {
   const [status, setStatus] = useState('loading');
   const statusNow = useRef(status);
   const wasAnswered = useRef(false);
-  const [points, setPoints] = useState({});
+  const [spots, setSpots] = useState(NO_SPOTS);
   const [changes, setChanges] = useState(NO_CHANGES);
   const [loads, setLoads] = useState(0);
   const { scroll, scrollerRef, moveTo } = useScroller();
@@ -183,12 +185,12 @@ export function useFrame(dispatch) {
         wasAnswered.current = true;
         setLoads((count) => count + 1);
       } else {
-        setPoints({});
+        setSpots(NO_SPOTS);
         setChanges(NO_CHANGES);
       }
     };
     const replay = () => replayTo(sent.current, toMark);
-    const stopListening = listen(heard({ dispatch, become, replay, moveTo, setPoints, setChanges, onBlocks }));
+    const stopListening = listen(heard({ dispatch, become, replay, moveTo, setSpots, setChanges, onBlocks }));
     const stopGreeting = greet(wasAnswered, () => become('away'));
     return () => {
       stopListening();
@@ -216,7 +218,7 @@ export function useFrame(dispatch) {
     isReady: status === 'ready',
     loads,
     isAway: status === 'away',
-    points,
+    spots,
     changes,
     scroll,
     scrollerRef,
