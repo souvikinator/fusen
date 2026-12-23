@@ -12,8 +12,9 @@ either finishes or leaves the old version exactly as it was.
 
 ## Releases
 
-`make release VERSION=v1.2.3` builds into `dist/release/v1.2.3/`. It needs `FUSEN_SITE_URL`, the
-docs site's address, which every release links to from the toolbar:
+`make release VERSION=v1.2.3` builds into `dist/release/v1.2.3/`. It needs the docs site's address
+(`FUSEN_SITE_URL`), the two OAuth client IDs (`FUSEN_CLOUDFLARE_CLIENT_ID`, `FUSEN_GITHUB_CLIENT_ID`)
+and the release key pair below, and stops if one is missing. It makes:
 
 - `fusen_1.2.3_<os>_<arch>.tar.gz` for darwin and linux, amd64 and arm64. Each archive holds one
   file, `fusen`. Builds use `CGO_ENABLED=0 -trimpath`.
@@ -66,8 +67,9 @@ has the old Worker.
 2. Show what will change and ask (skipped with `--yes`): the binary, the agent integrations, the
    Worker (if Cloudflare is connected), and a restart.
 3. Download `checksums.txt` and `checksums.txt.sig` and check the signature. Download the
-   archive for this OS and architecture, check its sha256 against `checksums.txt`, extract `fusen` into a temporary folder next to the executable, and check that
-   `fusen --version` prints the new version.
+   archive for this OS and architecture, check its sha256 against `checksums.txt`, extract `fusen`
+   into a temporary folder next to the executable, and check that `fusen --version` prints the new
+   version.
 4. Keep the old ones: copy the executable to `<executable>.prev`, link every file of `pages/` into
    `pages.prev/` (a hard link costs no space, and it is a true snapshot because a `page.json` is only
    ever replaced by a rename and a version file is never edited), and copy `state.json` to
@@ -84,8 +86,8 @@ has the old Worker.
    5. checks that the server reports the new version.
 7. If the finish step fails, the old binary puts back `<executable>.prev`, stops the new server if
    it runs (it saves its data until it is down), puts back `pages.prev/` as `pages/` (and
-   `state.json.prev` if there was one), redeploys its own
-   Worker, starts its own server, and says which step failed.
+   `state.json.prev` if there was one), redeploys its own Worker, starts its own server, and says
+   which step failed.
 8. On success, delete the `.prev` files and `pages.prev/`.
 
 ## Migrations
@@ -99,9 +101,9 @@ above its number, in one go, then records the new number. A store already curren
   `page.json.broken-<time>` and that page is skipped; the other pages load.
 - **Local, older layout** (`~/.fusen/state.json` and `versions/`): all pages in one file, format 1
   or 2. When `state.json` exists, opening the store reads it, runs the steps, replaces `pages/` with
-  one folder per page, hard-links each version file into its page's `versions/` folder (it never copies: a version whose
-  file is gone from `versions/` is dropped and named in the start-up note, and any other link
-  failure stops the start), renames `state.json` to `state.json.migrated` and removes
+  one folder per page, hard-links each version file into its page's `versions/` folder (it never
+  copies: a version whose file is gone from `versions/` is dropped and named in the start-up note, and
+  any other link failure stops the start), renames `state.json` to `state.json.migrated` and removes
   `state.json.bak`. The old `versions/` folder stays. If an update is rolled back, the old binary
   gets `state.json` back and reads `versions/` as before; the next start with the new binary
   migrates again from `state.json`, replacing `pages/`.
@@ -131,10 +133,10 @@ another version, the tab shows "fusen was updated · Reload", for owners and gue
 the owner's tabs show "fusen is updating…": whoever stops fusen to start another version says so
 (`fusen update`, a newer fusen taking over, `fusen stop --updating`), and fusen closes each tab's
 connection with a code that says why. A tab that waited about five minutes in vain says that fusen
-isn't running. Guests are not told that the owner's fusen is away. Nothing
-reloads by itself, so a half-written comment is never lost. A Worker code update doesn't always
-hang up on open tabs, so the Worker also tells tabs that joined under an older version which
-version runs now, the first time it starts after an update.
+isn't running. Guests are not told that the owner's fusen is away. Nothing reloads by itself, so a
+half-written comment is never lost. A Worker code update doesn't always hang up on open tabs, so the
+Worker also tells tabs that joined under an older version which version runs now, the first time it
+starts after an update.
 
 ## Testing
 

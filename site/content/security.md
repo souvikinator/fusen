@@ -2,7 +2,7 @@
 title: Security
 group: Reference
 weight: 60
-lead: "fusen treats every page as untrusted. Here's how it keeps them away from your files and agent."
+lead: "fusen treats every page as untrusted. Here's how it keeps them away from your comments and your agent."
 description: "How fusen keeps agent-written pages sandboxed, who can act as you, what the agent reads, and what sharing on wifi, Cloudflare and gists exposes."
 ---
 

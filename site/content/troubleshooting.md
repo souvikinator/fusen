@@ -33,13 +33,13 @@ file.
 
 ## A shared link doesn't open
 
-| What you see                       | What to do                                                           |
-| ---------------------------------- | -------------------------------------------------------------------- |
-| "Paused: made on another network"  | Press **Share on this network** in Share, or go back to that network |
-| A phone can't open a wifi link     | Some networks block this. Use [Cloudflare](../share-cloudflare/)     |
-| A gist page is cut off             | The page is too big. See [Big pages](../sharing/#big-pages)          |
-| A Cloudflare link has a problem    | See [below](#a-cloudflare-link-has-a-problem)                        |
-| "Already opened on another device" | Press **New code** under **On my phone** in Share                    |
+| What you see                                           | What to do                                                           |
+| ------------------------------------------------------ | -------------------------------------------------------------------- |
+| "Paused: made on another network"                      | Press **Share on this network** in Share, or go back to that network |
+| A phone can't open a wifi link                         | Some networks block this. Use [Cloudflare](../share-cloudflare/)     |
+| A gist page is cut off                                 | The page is too big. See [Big pages](../sharing/#big-pages)          |
+| A Cloudflare link has a problem                        | See [below](#a-cloudflare-link-has-a-problem)                        |
+| "This phone link was already opened on another device" | Press **New code** under **On my phone** in Share                    |
 
 ## A Cloudflare link has a problem
 

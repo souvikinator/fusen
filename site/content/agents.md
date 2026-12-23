@@ -6,29 +6,32 @@ lead: "The agents fusen works with, and how your comments reach them."
 description: "fusen works with Claude Code, Codex, OpenCode, Pi, oh-my-pi and Hermes. How your comments reach the agent session, and which session gets them."
 ---
 
-| Agent                          | Version                                 | What `fusen install` adds           | How your comments arrive                       |
-| ------------------------------ | --------------------------------------- | ----------------------------------- | ---------------------------------------------- |
-| [Claude Code](../claude-code/) | {{< min-version "claude" >}} or newer   | Hooks and a skill                   | A hook wakes Claude, even when it's idle       |
-| [Codex](../codex/)             | {{< min-version "codex" >}} or newer    | Hooks, a note in `AGENTS.md`        | A new turn, through Codex's background service |
-| [OpenCode](../opencode/)       | {{< min-version "opencode" >}} or newer | A plugin, a note in `AGENTS.md`     | A new prompt, when the session is idle         |
-| [Pi](../pi/)                   | {{< min-version "pi" >}} or newer       | An extension, a note in `AGENTS.md` | A new turn                                     |
-| [oh-my-pi](../pi/)             | {{< min-version "omp" >}} or newer      | An extension, a note in `AGENTS.md` | A new turn                                     |
-| [Hermes](../hermes/)           | {{< min-version "hermes" >}} or newer   | A plugin and a skill                | A new turn                                     |
+| Agent                          | Version                                 | What `fusen install` adds           | How your comments arrive                                                     |
+| ------------------------------ | --------------------------------------- | ----------------------------------- | ---------------------------------------------------------------------------- |
+| [Claude Code](../claude-code/) | {{< min-version "claude" >}} or newer   | Hooks and a skill                   | A hook wakes Claude, even when it's idle                                     |
+| [Codex](../codex/)             | {{< min-version "codex" >}} or newer    | Hooks, a note in `AGENTS.md`        | A new turn, through Codex's background service or, in its app, its own queue |
+| [OpenCode](../opencode/)       | {{< min-version "opencode" >}} or newer | A plugin, a note in `AGENTS.md`     | A new prompt, when the session is idle                                       |
+| [Pi](../pi/)                   | {{< min-version "pi" >}} or newer       | An extension, a note in `AGENTS.md` | A new turn                                                                   |
+| [oh-my-pi](../pi/)             | {{< min-version "omp" >}} or newer      | An extension, a note in `AGENTS.md` | A new turn                                                                   |
+| [Hermes](../hermes/)           | {{< min-version "hermes" >}} or newer   | A plugin and a skill                | A new turn                                                                   |
 
 It works the same way in all of them. You comment on the page. The comment arrives as a new
 message in the agent session that opened the page, even if the agent was idle. The agent edits the
 file, the page reloads, and the agent answers under your comment.
 
 fusen starts, if it isn't running yet, and listens from the first message you send in a session. If
-you restart an agent, the page says it isn't connected until you send it a message. Claude Code is
-the exception: it listens again as soon as you resume the session. Comments you sent in between
-arrive then.
+you quit an agent, the page says it isn't connected. Open the session again and send it a message:
+comments you sent in between arrive then. Two agents don't need that message:
+
+- **Claude Code** listens again as soon as you resume the session.
+- **Codex** in the terminal stays connected after you quit, because its background service keeps the
+  session open.
 
 If you start a new chat in the same window (`/clear` or `/new`), the pages of the old one may say the
 agent isn't connected. To go on with a page in the new chat, ask the agent to open it again.
 
-Each agent's page has a video: the page in the browser on one side, the agent in its terminal on
-the other.
+The pages about Claude Code, Codex, OpenCode and Pi each have a video: the page in the browser on one
+side, the agent in its terminal on the other.
 
 ## What the agent runs
 
@@ -48,5 +51,5 @@ Every agent tells fusen which session it is. fusen relies on that, and on each a
 or plugins, so it needs the versions in the table at the top. On an older version your comments
 may not reach the agent.
 
-fusen keeps each comment until the agent confirms it got it. If a session closes, the next one
-that listens gets the comment. So you might see a comment twice, but you never lose one.
+fusen keeps each comment until the agent confirms it got it. If the session closes first, the comment
+waits until you open that session again. So the agent might get a comment twice, but never misses one.

@@ -6,7 +6,7 @@ open an issue first so we can agree on the shape before you write it.
 ## Setup
 
 You need Go (the version in `go.mod`), Node 22.18 or newer, Python 3.10 or newer (for the Hermes
-plugin's lint and tests), and Chrome or Chromium for the browser tests, on macOS or Linux (set `CHROME` to its path if it isn't found).
+plugin's lint and tests), and Google Chrome for the browser tests, on macOS or Linux.
 
 ```bash
 npm ci        # the JavaScript checks
@@ -44,29 +44,36 @@ make e2e      # the page's own tests in a headless browser, against dist/fusen
 make fmt      # format the Go and Python code
 ```
 
-CI runs `make check` and `make e2e`. `make e2e` needs Chrome. `make e2e-worker` runs the Worker in `wrangler dev`, and
-`make e2e-cloud` deploys a throwaway Worker to a Cloudflare account you name (see the Makefile).
+CI runs `make check`, `make e2e` and `make vuln`, which looks for known security holes in the
+libraries. `make e2e-worker` runs the Worker in `wrangler dev`, and `make e2e-cloud` deploys a
+throwaway Worker to a Cloudflare account you name (see the Makefile).
 
-`make e2e-agents` runs the same tests, then real agents, in a terminal and as their desktop apps run them. It clicks
-through the page as you would, and the model is a fake one, so it costs nothing to run. It needs `tmux`, Chrome and every
-agent fusen supports. To run one agent, use
-`npx playwright test -c e2e/playwright.config.js --project=claude-terminal`. [Its README](e2e/README.md) has the rest.
+`make e2e-agents` runs the same tests, then real agents, in a terminal and as their desktop apps run
+them. It clicks through the page as you would, and the model is a fake one, so it costs nothing to
+run. It needs `tmux`, Chrome and the agents. To run one agent, use
+`npx playwright test -c e2e/playwright.config.js --project=claude-terminal`.
+[Its README](e2e/README.md) has the rest.
+
+`make docs` shows the docs site on your machine. If you change how the page looks, `make doc-shots`
+takes the docs' screenshots again.
 
 ## Where things are
 
-| Path              | What it is                                                                               |
-| ----------------- | ---------------------------------------------------------------------------------------- |
-| `cmd/fusen`       | the binary                                                                               |
-| `internal/cli`    | the commands                                                                             |
-| `internal/server` | the local server: the owner API, guest links, publishing, the Worker sync                |
-| `internal/store`  | pages and comments, one folder per page in `~/.fusen/pages`                              |
-| `internal/agents` | one driver per coding agent; [its README](internal/agents/README.md) says how to add one |
-| `web/overlay`     | the comment layer in the browser                                                         |
-| `web/worker`      | the Cloudflare Worker that serves shared links                                           |
-| `web/viewer`      | the viewer for pages published as gists                                                  |
-| `site`            | the docs site (Hugo)                                                                     |
-| `e2e`             | End-to-end tests with real agents                                                        |
-| `test`, `scripts` | JavaScript tests and the browser end-to-end scripts                                      |
+| Path               | What it is                                                                               |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| `cmd/fusen`        | the binary                                                                               |
+| `cmd/release-sign` | makes the release key pair and signs releases                                            |
+| `internal/cli`     | the commands                                                                             |
+| `internal/server`  | the local server: the owner API, guest links, publishing, the Worker sync                |
+| `internal/store`   | pages and comments, one folder per page in `~/.fusen/pages`                              |
+| `internal/agents`  | one driver per coding agent; [its README](internal/agents/README.md) says how to add one |
+| `web/overlay`      | the comment layer in the browser                                                         |
+| `web/worker`       | the Cloudflare Worker that serves shared links                                           |
+| `web/viewer`       | the viewer for pages published as gists                                                  |
+| `site`             | the docs site (Hugo)                                                                     |
+| `e2e`              | end-to-end tests: the page in a browser, and real agents                                 |
+| `test`             | JavaScript tests, and the cases guest rules share                                        |
+| `scripts`          | what the Makefile runs: releases, tools, the docs' screenshots, the Cloudflare test      |
 
 ## Rules
 

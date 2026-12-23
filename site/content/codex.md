@@ -54,6 +54,8 @@ The app doesn't use the daemon, so fusen puts your comments in Codex's own messa
 ## Good to know
 
 - You need Codex {{< min-version "codex" >}} or newer.
+- After you quit Codex in the terminal, the daemon keeps the session open. The page stays connected, and
+  Codex still answers your comments.
 - fusen never interrupts a turn you started. Comments that arrive during it wait until it ends.
 - If Codex shows "Reconnecting to server…", the daemon stopped. Run
   `codex app-server daemon start`, and open sessions come back with their history.

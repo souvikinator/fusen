@@ -17,6 +17,7 @@ internal/agents/
   changes.go        ChangeSet: the only way a driver writes files (dry runs, backups, idempotent),
                     and how `fusen doctor` knows whether an agent is installed
   jsonobject.go     a JSON object that keeps its key order, so settings files keep their layout
+  shellwords.go     splits a hook's command into words, to recognise fusen's own hooks
   yamllines.go      adds lines to a YAML file and leaves the rest of it byte for byte alone
   opencode/plugin.js  runs inside OpenCode (copied in by install, with the binary and agent filled in)
   pi/extension.ts     runs inside Pi and oh-my-pi (copied in the same way)
@@ -86,16 +87,16 @@ plugin's listener ends with the agent process.
 ### The server's rules
 
 `GET /api/wait` is the listener's long poll. It answers `comments`, `idle` (nothing is under
-review), `superseded` (a newer listener took over, or the agent left the session), `taken` (another live agent process listens for
-the session) or `timeout`. The server follows three rules:
+review), `superseded` (a newer listener took over, or the agent left the session), `taken` (another
+live agent process listens for the session) or `timeout`. The server follows three rules:
 
 1. Attaching a listener never ends a turn.
 2. Comments go to a listener only while its agent process (`owner`) is not in a turn.
 3. While the listener's agent process is in a turn, the listener gets no answer at all, not even
    `idle`: the agent may still open a page, and a page opened mid-turn shows the agent as working.
 
-So when the turn is over: waiting comments are handed over; with none and no page owned by the session the
-listener gets `idle` and exits; with none and a page it owns it keeps waiting.
+So when the turn is over: waiting comments are handed over; with none and no page owned by the session
+the listener gets `idle` and exits; with none and a page it owns it keeps waiting.
 
 `GET /api/pending` is the same check without waiting and without the turn rule. `pending-comments`
 uses it to attach waiting comments to the prompt that starts a turn.
@@ -117,7 +118,8 @@ non-zero with the reason on stderr when fusen refuses them, so the plugin can te
 to do, or a fusen that can't start, is exit 0.
 
 The page treats a session as **working** while a turn runs, **listening** while a listener is
-attached and no turn runs, and **not connected** otherwise. The page then keeps what you ask until an agent listens.
+attached and no turn runs, and **not connected** otherwise. The page then keeps what you ask until an
+agent listens.
 
 ### Which session owns a page
 
@@ -198,10 +200,9 @@ inherit, and gives such a session a `Queue` in place of the daemon:
 ### Codex
 
 A terminal session's turns run in Codex's app-server daemon, which fusen can see and wake from
-outside, and Codex
-runs no hook when a turn is cut short or fails. So `listen` only starts `background-listen`, one
-process that does both jobs through the driver's `Waker.Watch`. The daemon pushes every thread's
-state to every client.
+outside, and Codex runs no hook when a turn is cut short or fails. So `listen` only starts
+`background-listen`, one process that does both jobs through the driver's `Waker.Watch`. The daemon
+pushes every thread's state to every client.
 
 `background-listen` leaves quietly, marking nothing, if the daemon can't reach the session
 (started outside it, or `codex exec`): nobody listens, and the page says so. Otherwise it

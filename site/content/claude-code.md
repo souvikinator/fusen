@@ -41,7 +41,7 @@ run on your computer. When you send a comment, a new turn appears in the session
 
 ## Good to know
 
-- The listening lasts one day after Claude's last turn. After that, it starts again with your next
+- fusen listens for about a day after Claude's last turn. After that, it starts again with your next
   message.
 - Comments go to the session that opened the page. Another Claude session in the same folder
   doesn't get them.

@@ -23,7 +23,7 @@ install = 'pi'
 min_version = '0.82'
 
 [[agents]]
-name = 'omp'
+name = 'oh-my-pi'
 runs_on = 'Any provider you have set up'
 install = 'omp'
 min_version = '18.19'

@@ -3,7 +3,7 @@ title: Get started
 group: Start
 weight: 10
 lead: "Install fusen, connect your agent and review your first page. It takes about five minutes."
-description: "Install fusen on macOS or Linux, connect Claude Code, Codex, OpenCode, Pi or Hermes, and review your first agent-written HTML page with comments."
+description: "Install fusen on macOS or Linux, connect Claude Code, Codex, OpenCode, Pi, oh-my-pi or Hermes, and review your first agent-written HTML page with comments."
 aliases: ["/quickstart/", "/install/"]
 ---
 
@@ -20,7 +20,7 @@ fusen runs on macOS and Linux. Pick one way.
 curl -fsSL https://raw.githubusercontent.com/souvikinator/fusen/main/install.sh | sh
 ```
 
-**With your agent.** Paste this into Claude Code, Codex, OpenCode, Pi or Hermes:
+**With your agent.** Paste this into your coding agent:
 
 > {{< agent-prompt >}}
 
@@ -100,8 +100,9 @@ page's **⋯** menu. You can also run:
 fusen update
 ```
 
-This updates fusen, your agents' hooks and your Cloudflare Worker in one go. If a step fails, it
-puts everything back. To stop the checks, set `FUSEN_NO_UPDATE_CHECK=1`.
+This updates fusen, your agents' hooks and your Cloudflare Worker in one go. Pages you have open say
+"fusen is updating…", then ask you to reload. If a step fails, fusen puts everything back. To stop the
+checks, set `FUSEN_NO_UPDATE_CHECK=1`.
 
 ## Next
 
