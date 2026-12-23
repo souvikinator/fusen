@@ -1,5 +1,7 @@
 import { expect, test } from '../lib/fixtures.js';
 
+const NO_HEADLESS = 'it always has a window';
+
 test('two chats in one folder each answer their own page', async ({ world }) => {
   const first = await world.openPage(await world.startChat(), 'first');
   const second = await world.openPage(await world.startChat(), 'second');
@@ -53,6 +55,7 @@ test('a new chat in the window takes the page over by opening it again', async (
 });
 
 test('a headless run that opens a page answers and exits', async ({ world }) => {
+  test.skip(!world.agent.headless, NO_HEADLESS);
   world.writePage('headless');
 
   const said = await world.headless('[[run fusen open headless.html > headless.opened]] [[say headless-done]]');
@@ -66,7 +69,8 @@ test('a headless run that opens a page answers and exits', async ({ world }) => 
 });
 
 test('a headless run of a chat with a page answers and exits', async ({ world }) => {
-  const { turnsSurviveClose, openChatRefusal } = world.agent;
+  const { headless, turnsSurviveClose, openChatRefusal } = world.agent;
+  test.skip(!headless, NO_HEADLESS);
   test.skip(turnsSurviveClose && Boolean(openChatRefusal), 'it keeps a quit chat open, and refuses to run an open one');
   const chat = await world.startChat();
   const review = await world.openPage(chat);

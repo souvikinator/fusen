@@ -6,10 +6,9 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { AGENTS } from '../agents/index.js';
 import { base } from './base.js';
-import { chatIn } from './chat.js';
+import { terminalChats } from './chat.js';
 import { handOvers, startModel, transcript } from './fake-model.js';
 import { reviewPage } from './review-page.js';
-import { createTerminals } from './terminal.js';
 
 const run = promisify(execFile);
 const isOlder = (version, than) => version.localeCompare(than, 'en', { numeric: true }) < 0;
@@ -24,7 +23,7 @@ const PAGE = `<!doctype html><title>Pricing</title>
 <p id="third">The third plan costs fifty.</p>
 `;
 
-function createWorld({ sandbox, agent, version, env, model, page, terminals }) {
+function createWorld({ sandbox, agent, version, env, model, page, chats }) {
   let gates = 0;
   let outputs = 0;
   let outages = 0;
@@ -42,8 +41,7 @@ function createWorld({ sandbox, agent, version, env, model, page, terminals }) {
   const startChat = async (session, command = agent.command(session)) => {
     // What a closed window started can go on for a moment, and keep the chat to itself.
     await expect.poll(() => Boolean(session) && Boolean(agent.isHeld?.(env, session))).toBe(false);
-    const terminal = terminals.open({ command, cwd: sandbox.project, env });
-    const chat = chatIn(terminal, agent);
+    const chat = chats.open({ agent, command, env });
     await chat.ready();
     return chat;
   };
@@ -132,14 +130,16 @@ export const test = base.extend({
     await model.stop();
   },
 
-  terminals: async ({ sandbox }, use) => {
-    const terminals = createTerminals(path.join(sandbox.root, 'tmux.sock'));
-    await use(terminals);
-    terminals.closeAll();
+  chats: async ({ agentName, sandbox }, use) => {
+    const { chatsIn = terminalChats } = AGENTS[agentName];
+    const chats = chatsIn(sandbox);
+    await use(chats);
+    await chats.closeAll();
   },
 
-  world: async ({ agentName, serverRunning, page, sandbox, model, terminals }, use, testInfo) => {
+  world: async ({ agentName, serverRunning, page, sandbox, model, chats }, use, testInfo) => {
     const known = AGENTS[agentName];
+    testInfo.skip(!known.program, 'the app isn’t installed');
     // Set up first: Hermes only starts, even to name its version, in a home it was set up in.
     const env = { ...sandbox.env, ...(await known.setUp(sandbox, model.url)) };
     const agent = { ...known, ...known.traits?.(env) };
@@ -152,13 +152,13 @@ export const test = base.extend({
       await sandbox.serve();
     }
 
-    await use(createWorld({ sandbox, agent, version, env, model, page, terminals }));
+    await use(createWorld({ sandbox, agent, version, env, model, page, chats }));
 
     if (testInfo.status === testInfo.expectedStatus) {
       return;
     }
-    for (const [index, terminal] of terminals.all.entries()) {
-      await keep(testInfo, `terminal-${index}.txt`, terminal.log());
+    for (const [index, log] of chats.logs().entries()) {
+      await keep(testInfo, `chat-${index}.txt`, log);
     }
     await keep(testInfo, 'model.txt', transcript(model));
   },

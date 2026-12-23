@@ -1,6 +1,9 @@
 import { expect, test } from '../lib/fixtures.js';
 
+const NO_HEADLESS = 'it always has a window';
+
 test('a headless run of an open chat exits, and the window still gets the next ask', async ({ world }) => {
+  test.skip(!world.agent.headless, NO_HEADLESS);
   const chat = await world.startChat();
   const review = await world.openPage(chat);
   const ask = 'Still the window? [[say still the window]]';
@@ -27,7 +30,7 @@ async function reopen(world, session) {
 }
 
 test('with two windows on one chat, an ask is answered once', async ({ world }) => {
-  test.skip(world.agent.oneWindowPerChat, 'it refuses to open a chat that another window has open');
+  test.skip(world.agent.oneWindowPerChat, 'a chat can only be open in one window');
   const first = await world.startChat();
   const review = await world.openPage(first);
   const second = await world.startChat(review.session);
@@ -40,7 +43,7 @@ test('with two windows on one chat, an ask is answered once', async ({ world }) 
   await review.leave(next, { on: '#second' });
   await expect.poll(() => review.answers(next)).toContain('after');
 
-  await expect.poll(() => [first, second].some((chat) => world.agent.isWorking(chat.screen()))).toBe(false);
+  await expect.poll(() => [first, second].some((chat) => chat.isWorking())).toBe(false);
   await expect(review.status).toHaveAccessibleName(/^Agent is listening/);
   expect([await review.answers(ask), await review.answers(next)]).toEqual([['once'], ['after']]);
   expect(world.read('runs.log')).toBe('ran');

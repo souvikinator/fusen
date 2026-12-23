@@ -1,18 +1,21 @@
 // One chat with an agent in a terminal: what you type and what you see, the same for every agent.
 import { expect } from '@playwright/test';
+import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { isRunning } from './sandbox.js';
+import { createTerminals } from './terminal.js';
 
 // Agents draw boxes and wrap lines, so text is looked for with both taken out.
 const squash = (text) => text.replaceAll(/[\s│┃▌▐▏▕|]+/g, '');
 
-export function chatIn(terminal, agent) {
+function chatIn(terminal, agent) {
   let typed = 0;
   const onScreen = (check, message) => expect.poll(() => check(terminal.screen()), { message }).toBe(true);
   const shows = (text) => onScreen((screen) => squash(screen).includes(squash(text)), `the prompt box shows ${text}`);
 
   const ready = () => onScreen(agent.isReady, 'the agent is at its prompt');
-  const working = () => onScreen(agent.isWorking, 'the agent is working');
+  const isWorking = () => agent.isWorking(terminal.screen());
+  const working = () => expect.poll(isWorking, { message: 'the agent is working' }).toBe(true);
 
   // Enter goes only once the text is on the screen: agents take keys that arrive in one burst for a paste.
   const enter = async (text) => {
@@ -34,7 +37,7 @@ export function chatIn(terminal, agent) {
       await onScreen(agent.asksToStopAgain, 'the agent asks for the stop key again');
       terminal.press(agent.stopKey);
     }
-    await onScreen((screen) => !agent.isWorking(screen), 'the agent stopped');
+    await expect.poll(isWorking, { message: 'the agent stopped' }).toBe(false);
   };
   // What the agent said, not the `[[say ...]]` you typed: there the text runs into the brackets.
   const says = (text) =>
@@ -63,5 +66,11 @@ export function chatIn(terminal, agent) {
     await ready();
   };
 
-  return { ...terminal, ready, working, type, command, stop, says, quit, close, startNew, compact };
+  return { pid: terminal.pid, isWorking, ready, working, type, stop, says, quit, close, startNew, compact };
+}
+
+export function terminalChats(sandbox) {
+  const terminals = createTerminals(path.join(sandbox.root, 'tmux.sock'));
+  const open = ({ agent, command, env }) => chatIn(terminals.open({ command, cwd: sandbox.project, env }), agent);
+  return { open, logs: () => terminals.all.map((terminal) => terminal.log()), closeAll: terminals.closeAll };
 }
