@@ -145,6 +145,25 @@ func TestWhileAliveEndsWhenTheProcessIsKilled(t *testing.T) {
 	}
 }
 
+func TestWhileAliveEndsBeforeTheParentTakesNote(t *testing.T) {
+	t.Parallel()
+	cmd := startSleep(t)
+	ctx, cancel := proc.WhileAliveEvery(t.Context(), cmd.Process.Pid, tick)
+	defer cancel()
+	err := cmd.Process.Kill()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Until Wait, the killed process is a zombie of this one.
+	if !ended(ctx, 2*time.Second) {
+		t.Error("the context is still open after its process was killed")
+	}
+	_, killed := errors.AsType[*exec.ExitError](cmd.Wait())
+	if !killed {
+		t.Fatal("the killed process did not report an exit error")
+	}
+}
+
 func TestWhileAliveStaysOpenWhileTheProcessLives(t *testing.T) {
 	t.Parallel()
 	cmd := startSleep(t)
