@@ -44,8 +44,10 @@ type fakeWorker struct {
 	limits    config.Limits
 	sockets   []*websocket.Conn
 	failSyncs int
-	forgot    bool
-	knocks    int
+	// midSync, when set, runs once, while the next sync is on its way.
+	midSync func()
+	forgot  bool
+	knocks  int
 }
 
 func (f *fakeWorker) redeploy() {
@@ -128,7 +130,12 @@ func (f *fakeWorker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if forgot {
 		f.knocks++
 	}
+	midSync := func() {}
+	if r.URL.Path == "/_owner/sync" && f.midSync != nil {
+		midSync, f.midSync = f.midSync, nil
+	}
 	f.mu.Unlock()
+	midSync()
 	if forgot || r.Header.Get("Authorization") != "Bearer s3cret" {
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -762,6 +769,22 @@ func TestAFailedSyncIsTriedAgain(t *testing.T) {
 		_, ok := h.server.store.Comment("c_0000000a")
 		return ok
 	})
+}
+
+func TestACommentWrittenDuringASyncGoesUpToo(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	worker := newFakeWorker(t)
+	worker.connect(h.server)
+	id := h.open("plan.html", "<p>x</p>")
+	h.publish(id, targetCloudflare)
+	eventually(t, "fusen listens to the Worker", func() bool { return worker.listeners() == 1 })
+	comment := func(body string) { h.do("POST", "/api/pages/"+id+"/comments", map[string]any{"body": body}, nil) }
+
+	worker.seen(func() { worker.midSync = func() { comment("written while the first goes up") } })
+	comment("first")
+
+	eventually(t, "both comments are on the Worker", func() bool { return len(worker.lastPushed(id)) == 2 })
 }
 
 func TestAChangeElsewhereCostsNoRequest(t *testing.T) {

@@ -135,8 +135,8 @@ func (c *cloudSync) connected(ctx context.Context, client *cloudflare.Client) er
 
 	look := time.NewTicker(lookAgain)
 	defer look.Stop()
+	changed := c.s.store.Changed()
 	for {
-		changed := c.s.store.Changed()
 		isAsked := false
 		select {
 		case <-ctx.Done():
@@ -157,6 +157,8 @@ func (c *cloudSync) connected(ctx context.Context, client *cloudflare.Client) er
 		if !c.isCurrent(client) {
 			return nil
 		}
+		// Taken before the sync reads the comments, so one written while it runs starts the next.
+		changed = c.s.store.Changed()
 		err := c.sync(ctx, isAsked)
 		if err != nil {
 			return err
