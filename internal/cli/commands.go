@@ -393,19 +393,27 @@ func installOne(a *app, driver agents.Driver, dryRun, onlyIfPresent bool) error 
 }
 
 func stopCmd(ctx context.Context, a *app) *cobra.Command {
-	return a.configured(&cobra.Command{
+	var isUpdating bool
+	cmd := &cobra.Command{
 		Use:   "stop",
 		Short: "Stop the background fusen",
 		Args:  exactly(0),
-		RunE:  func(_ *cobra.Command, _ []string) error { return runStop(ctx, a) },
-	})
+		RunE: func(*cobra.Command, []string) error {
+			if isUpdating {
+				return runStop(ctx, a, a.client.StopToUpdate)
+			}
+			return runStop(ctx, a, a.client.Stop)
+		},
+	}
+	cmd.Flags().BoolVar(&isUpdating, "updating", false, "say on open pages that fusen is updating, as you start another version next")
+	return a.configured(cmd)
 }
 
-func runStop(ctx context.Context, a *app) error {
+func runStop(ctx context.Context, a *app, stop func(context.Context) (int, error)) error {
 	var pid int
 	err := a.spin(ctx, "Stopping…", func(ctx context.Context) error {
 		var stopErr error
-		pid, stopErr = a.client.Stop(ctx)
+		pid, stopErr = stop(ctx)
 		return stopErr
 	})
 	if errors.Is(err, client.ErrUnreachable) {

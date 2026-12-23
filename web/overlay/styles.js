@@ -112,7 +112,7 @@ const BASE = `
   .prow small { color: var(--muted); font-size: 12px; }
   .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; flex: none; }
   .dot.listening, .dot.working { background: var(--green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 22%, transparent); }
-  .dot.offline { box-shadow: inset 0 0 0 1.5px var(--faint); }
+  .dot.offline, .dot.updating { box-shadow: inset 0 0 0 1.5px var(--faint); }
   .dot.stopped { width: 9px; height: 9px; box-shadow: inset 0 0 0 1.5px var(--red-strong); }
   .status .state.stopped { color: var(--red-strong); }
   .dot.working { animation: pulse 1.3s ease-in-out infinite; }
@@ -162,7 +162,7 @@ const BASE = `
   .empty { margin: 0; padding: 18px 12px; color: var(--muted); text-align: center; }
 
   .toast { display: flex; align-items: center; gap: 10px; min-height: 38px; max-width: min(460px, calc(100vw - 24px)); padding: 4px 6px 4px 12px; border-radius: 19px; background: var(--ink); color: var(--card); font-weight: 500; line-height: 1.3; box-shadow: var(--shadow); animation: up .25s ease-out; }
-  .toast.hint { padding-right: 14px; }
+  .toast:not(:has(button)) { padding-right: 14px; }
   .toast > span { padding: 5px 0; }
   .toast.bad { background: #c9361b; color: #fff; }
   .toast .spin { width: 14px; height: 14px; border-color: color-mix(in srgb, var(--card) 35%, transparent); border-top-color: var(--card); }

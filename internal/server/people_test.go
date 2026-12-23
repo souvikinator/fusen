@@ -212,6 +212,32 @@ func closeOf(t *testing.T, opened *tab) (code int, reason string) {
 	return int(binary.BigEndian.Uint16(payload)), string(payload[2:])
 }
 
+func TestATabIsToldWhyFusenStopsAndHearsNothingAfter(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	id := h.open("live.html", "<p>x</p>")
+	address := h.http.URL + "/api/pages/" + id + "/socket"
+	dial := func() *tab {
+		opened, err := dialTab(t, h.http.Client(), address, ownOrigin(t, address))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return opened
+	}
+	open := dial()
+	open.next()
+
+	h.server.hub.leave(socketUpdating, time.Second)
+	h.server.hub.publish(id, eventThreads)
+
+	for who, told := range map[string]*tab{"the open tab": open, "a tab that came while fusen stopped": dial()} {
+		code, _ := closeOf(t, told)
+		if code != socketUpdating {
+			t.Errorf("%s was closed with %d, want %d", who, code, socketUpdating)
+		}
+	}
+}
+
 func TestAGuestHoldsOnlySoManyTabsOnAPage(t *testing.T) {
 	t.Parallel()
 	h := newSharingHarness(t)

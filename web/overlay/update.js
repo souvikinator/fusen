@@ -1,14 +1,21 @@
 import { html, useCallback, useEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
 import { request, UnreachableError } from './api.js';
-import { heardVersion, updateOutcome } from './state.js';
+import { heardVersion, updateNews, updateOutcome } from './state.js';
 import { ERROR_TOAST_MS } from './util.js';
 
 const POLL_MS = 2000;
 
-export const RELOAD_TOAST = {
+const RELOAD_TOAST = {
   text: 'fusen was updated',
   action: { label: 'Reload', run: () => location.reload() },
 };
+
+const UPDATING_TOAST = { text: 'fusen is updating…', isBusy: true };
+
+export function updateToastOf({ own, isReplaced, serverLost }) {
+  const news = updateNews({ own, isReplaced, serverLost });
+  return news && { own, updated: RELOAD_TOAST, updating: UPDATING_TOAST }[news];
+}
 
 export function useServerVersion() {
   const first = useRef(null);
@@ -16,9 +23,7 @@ export function useServerVersion() {
   const hear = useCallback((version) => {
     const heard = heardVersion(first.current, version);
     first.current = heard.first;
-    if (heard.isNew) {
-      setChanged(true);
-    }
+    setChanged(heard.isNew);
   }, []);
   return { isChanged, hear };
 }

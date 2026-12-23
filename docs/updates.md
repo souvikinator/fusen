@@ -127,7 +127,11 @@ rendered by another version, so shared pages run the new overlay in full.
 
 Every live connection (the local server's and the Worker's) starts with a message that carries
 the server's version. A tab remembers the first version it hears. When a later connection reports
-another version, the tab shows "fusen was updated · Reload", for owners and guests alike. Nothing
+another version, the tab shows "fusen was updated · Reload", for owners and guests alike. Until then
+the owner's tabs show "fusen is updating…": whoever stops fusen to start another version says so
+(`fusen update`, a newer fusen taking over, `fusen stop --updating`), and fusen closes each tab's
+connection with a code that says why. A tab that waited about five minutes in vain says that fusen
+isn't running. Guests are not told that the owner's fusen is away. Nothing
 reloads by itself, so a half-written comment is never lost. A Worker code update doesn't always
 hang up on open tabs, so the Worker also tells tabs that joined under an older version which
 version runs now, the first time it starts after an update.

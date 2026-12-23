@@ -159,7 +159,7 @@ func (c *Client) EnsureRunning(ctx context.Context, executable, version string) 
 	case err == nil && health.Version == version:
 		return nil
 	case err == nil:
-		err = c.halt(ctx, health.PID)
+		err = c.halt(ctx, health.PID, stopRequest{Updating: true})
 		if err != nil {
 			return err
 		}
@@ -228,17 +228,29 @@ func rotate(logFile string) {
 	}
 }
 
+type stopRequest struct {
+	Updating bool `json:"updating"`
+}
+
 // Stop ends the running fusen, waits until its process is gone, and returns its pid.
-func (c *Client) Stop(ctx context.Context) (pid int, err error) {
+func (c *Client) Stop(ctx context.Context) (pid int, err error) { return c.stopFor(ctx, stopRequest{}) }
+
+// StopToUpdate is Stop for a fusen about to come back as another version: open pages say that it is updating, and not
+// that it isn't running.
+func (c *Client) StopToUpdate(ctx context.Context) (pid int, err error) {
+	return c.stopFor(ctx, stopRequest{Updating: true})
+}
+
+func (c *Client) stopFor(ctx context.Context, why stopRequest) (pid int, err error) {
 	health, err := c.Health(ctx)
 	if err != nil {
 		return 0, err
 	}
-	return health.PID, c.halt(ctx, health.PID)
+	return health.PID, c.halt(ctx, health.PID, why)
 }
 
-func (c *Client) halt(ctx context.Context, pid int) error {
-	err := c.Do(ctx, http.MethodPost, "/api/stop", struct{}{}, nil)
+func (c *Client) halt(ctx context.Context, pid int, why stopRequest) error {
+	err := c.Do(ctx, http.MethodPost, "/api/stop", why, nil)
 	if err != nil {
 		return fmt.Errorf("stop fusen: %w", err)
 	}

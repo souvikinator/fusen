@@ -53,7 +53,7 @@ type fakeServer struct {
 	onStop  func()
 }
 
-func (f *fakeServer) Stop(context.Context) (int, error) {
+func (f *fakeServer) StopToUpdate(context.Context) (int, error) {
 	*f.log = append(*f.log, "stop")
 	if f.onStop != nil {
 		f.onStop()

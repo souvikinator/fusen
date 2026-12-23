@@ -422,7 +422,7 @@ export function Toast({ toast, onDone }) {
   `;
 }
 
-export const Hint = ({ text }) => html`<div class="toast hint" role="status"><span>${text}</span></div>`;
+export const Hint = ({ text }) => html`<div class="toast" role="status"><span>${text}</span></div>`;
 
 export function ChangesPill({ changes, onNext, onDismiss }) {
   const where =

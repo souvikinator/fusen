@@ -66,8 +66,18 @@ func (s *Server) health(*http.Request) (any, error) {
 	return map[string]any{"pid": os.Getpid(), versionKey: s.version}, nil
 }
 
-func (s *Server) stop(*http.Request) (any, error) {
-	s.stopRequests.Do(func() { close(s.stopping) })
+func (s *Server) stop(r *http.Request) (any, error) {
+	var req struct {
+		Updating bool `json:"updating"`
+	}
+	err := decode(r, &req)
+	if err != nil {
+		return nil, err
+	}
+	s.stopRequests.Do(func() {
+		s.isUpdating = req.Updating
+		close(s.stopping)
+	})
 	return map[string]any{"stopping": true}, nil
 }
 

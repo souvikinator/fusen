@@ -360,6 +360,44 @@ test('the page is told once when the server is lost and once when a connection r
   stop();
 });
 
+test('a server that closes to update is asked for often, and called stopped only once the tab gives up', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  t.mock.method(Math, 'random', () => 0.5);
+  const told = [];
+  const { stop, latest } = start({
+    onDown: (why) => {
+      told.push(why);
+    },
+    onUp: () => {
+      told.push('up');
+    },
+  });
+  latest().open();
+  latest().hangUp(4503);
+  for (const wait of [1000, 2000, 4000]) {
+    t.mock.timers.tick(wait);
+    latest().hangUp(1006);
+  }
+  const before = FakeSocket.made.length;
+  t.mock.timers.tick(5000);
+  assert.equal(FakeSocket.made.length, before + 1, 'never more than five seconds apart');
+  assert.deepEqual(told, ['updating'], 'a refused retry does not change why it is gone');
+  latest().open();
+  assert.deepEqual(told, ['updating', 'up']);
+
+  latest().say({ event: '', stamp: '1.0' });
+  latest().hangUp(4503);
+  for (let tries = 0; tries < 60; tries += 1) {
+    t.mock.timers.tick(5000);
+    latest().hangUp(1006);
+  }
+  assert.deepEqual(told, ['updating', 'up', 'updating', 'stopped']);
+  const made = FakeSocket.made.length;
+  t.mock.timers.tick(60 * 60_000);
+  assert.equal(FakeSocket.made.length, made, 'it no longer tries');
+  stop();
+});
+
 test('a link that is gone or a tab that is refused is not the server being down', () => {
   const told = [];
   const { stop, latest } = start({

@@ -1,9 +1,13 @@
 const PING_MS = 60_000;
 const HIDDEN_FOR_MS = 5 * 60_000;
 const RETRY_MS = 1000;
-const RETRY_MAX_MS = 60_000;
-// Ten failed tries in a row take about five minutes; then the tab stops trying until it is shown again.
-const RETRY_LIMIT = 10;
+// How the tab tries again while the server is stopped, or updating and so soon back. Either way it gives up after about
+// five minutes of failed tries in a row, until the tab is shown again.
+const RETRIES = {
+  stopped: { maxMs: 60_000, limit: 10 },
+  updating: { maxMs: 5000, limit: 60 },
+};
+const UPDATING = 4503;
 const GONE = new Set([4404, 4410]);
 const BUSY = 4429;
 
@@ -23,7 +27,8 @@ class Live {
   #received = 0;
   #stamped = 0;
   #heard = false;
-  #isDown = false;
+  // Why the server is lost, 'stopped' or 'updating', or null while it isn't.
+  #lost = null;
   #ping;
   #retry;
   #hidden;
@@ -108,20 +113,20 @@ class Live {
     socket.addEventListener('close', ({ code, reason }) => this.#onClose(code, reason), { signal });
   }
 
-  // Tells the page once when the server is lost and once when a connection reaches it again.
-  #markDown() {
-    if (this.#isDown) {
+  // Tells the page once when the server is lost, again if the reason changes, and once when a connection reaches it.
+  #markDown(why) {
+    if (this.#lost === why) {
       return;
     }
-    this.#isDown = true;
-    this.#onDown?.();
+    this.#lost = why;
+    this.#onDown?.(why);
   }
 
   #markUp() {
-    if (!this.#isDown) {
+    if (this.#lost === null) {
       return;
     }
-    this.#isDown = false;
+    this.#lost = null;
     this.#onUp?.();
   }
 
@@ -153,11 +158,16 @@ class Live {
       this.#onEvent('busy', reason);
       return;
     }
-    this.#markDown();
-    if (this.#isLetGo || this.#retries >= RETRY_LIMIT) {
+    this.#markDown(code === UPDATING ? 'updating' : (this.#lost ?? 'stopped'));
+    if (this.#isLetGo) {
       return;
     }
-    const wait = Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** this.#retries) * (0.5 + Math.random());
+    const { maxMs, limit } = RETRIES[this.#lost];
+    if (this.#retries >= limit) {
+      this.#markDown('stopped');
+      return;
+    }
+    const wait = Math.min(maxMs, RETRY_MS * 2 ** this.#retries) * (0.5 + Math.random());
     this.#retry = setTimeout(() => this.#connect(), wait);
     this.#retries += 1;
   }

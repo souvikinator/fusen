@@ -56,7 +56,7 @@ type releases interface {
 }
 
 type fusenServer interface {
-	Stop(ctx context.Context) (pid int, err error)
+	StopToUpdate(ctx context.Context) (pid int, err error)
 	EnsureRunning(ctx context.Context, executable, version string) error
 	Health(ctx context.Context) (client.Health, error)
 }
@@ -458,7 +458,7 @@ func (u *updater) finish(ctx context.Context) error {
 }
 
 func (u *updater) stopServer(ctx context.Context) error {
-	_, err := u.server.Stop(ctx)
+	_, err := u.server.StopToUpdate(ctx)
 	if err != nil && !errors.Is(err, client.ErrUnreachable) {
 		return fmt.Errorf("ask the running fusen to stop: %w", err)
 	}

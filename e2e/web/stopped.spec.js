@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, test } from '../lib/share-fixtures.js';
 import { collaborator, needsWifi, sharePanel, visit } from '../lib/sharing.js';
 
@@ -68,4 +72,99 @@ test('a collaborator’s tab never says that fusen isn’t running', async ({ si
   await expect(guest.page.locator('.toast')).toContainText("couldn't connect. Check your connection and try again.");
   await expect(guest.page.getByText(/isn’t running|isn't answering/)).toHaveCount(0);
   await expect(guest.page.getByRole('status', { name: /^(Agent|fusen)/ })).toHaveCount(0);
+});
+
+const REPO = fileURLToPath(new URL('../..', import.meta.url));
+
+// Puts a later version in place of this sandbox's fusen, as an update does. The running one stays the old one.
+function replaceProgram(sandbox) {
+  const program = path.join(sandbox.root, 'bin', 'fusen');
+  execFileSync('go', ['build', '-ldflags', '-X main.version=v99.0.0', '-o', `${program}.new`, './cmd/fusen'], {
+    cwd: REPO,
+  });
+  fs.renameSync(`${program}.new`, program);
+}
+
+// Every toast the page shows from now on, in order: one may be gone before a test looks.
+async function toastsOf(page) {
+  const seen = await page.locator('.ui').evaluateHandle((ui) => {
+    const texts = [];
+    const note = () => {
+      for (const toast of ui.querySelectorAll('.toast')) {
+        const text = toast.textContent.trim();
+        if (!texts.includes(text)) {
+          texts.push(text);
+        }
+      }
+    };
+    new MutationObserver(note).observe(ui, { childList: true, subtree: true, characterData: true });
+    return texts;
+  });
+  return async () => {
+    const texts = await seen.jsonValue();
+    return texts.filter((text) => /fusen|Couldn't/.test(text));
+  };
+}
+
+const UPDATING = 'fusen is updating…';
+const UPDATED = 'fusen was updatedReload';
+
+test('while fusen is updated its open pages say so, and offer to reload only once it is back', async ({
+  site,
+  sandbox,
+  page,
+  join,
+  agent,
+}) => {
+  site.write('report.html', '<!doctype html><title>Report</title><p id="first">Latency went up.</p>');
+  const review = await site.open('report.html');
+  await needsWifi(sandbox, review.pageId);
+  const share = sharePanel(page);
+  await share.open();
+  const link = await share.turnOn('Same wifi');
+  await share.close();
+  const guest = collaborator(await join());
+  await visit(guest.page, link);
+  // An agent at work hangs up when fusen stops, which open pages used to be told of too late to ask about.
+  agent.startTurn();
+  await expect(review.status).toHaveAccessibleName(/^Agent is working/);
+  const [ownerToasts, guestToasts] = await Promise.all([toastsOf(page), toastsOf(guest.page)]);
+  replaceProgram(sandbox);
+
+  await sandbox.fusen(['stop', '--updating']);
+
+  const toast = page.locator('.toast', { hasText: 'fusen' });
+  await expect(toast).toHaveText(UPDATING);
+  await expect(review.status).toHaveAccessibleName('fusen is updating');
+  await expect(page.getByText('fusen isn’t running')).toHaveCount(0);
+  await sandbox.serve();
+  await expect(toast).toHaveText(UPDATED);
+  await expect(review.status).toHaveAccessibleName(/^Agent/);
+  await expect(guest.page.locator('.toast', { hasText: 'fusen' })).toHaveText(UPDATED);
+  expect(await ownerToasts()).toEqual([UPDATING, UPDATED]);
+  expect(await guestToasts(), 'your fusen is not a collaborator’s to know about').toEqual([UPDATED]);
+
+  await toast.getByRole('button', { name: 'Reload' }).click();
+  await expect(toast).toHaveCount(0);
+  await expect(review.status).toHaveAccessibleName(/^Agent/);
+});
+
+test('a fusen stopped while the agent works is said to be stopped, with no error about comments', async ({
+  site,
+  sandbox,
+  page,
+  agent,
+}) => {
+  site.write('report.html', '<!doctype html><title>Report</title><p id="first">Latency went up.</p>');
+  const review = await site.open('report.html');
+  agent.startTurn();
+  await expect(review.status).toHaveAccessibleName(/^Agent is working/);
+  const toasts = await toastsOf(page);
+
+  await sandbox.fusen(['stop']);
+
+  await expect(review.status).toHaveAccessibleName('fusen isn’t running');
+  await sandbox.serve();
+  await expect(review.status).toHaveAccessibleName(/^Agent/);
+  expect(await toasts()).toEqual([]);
 });

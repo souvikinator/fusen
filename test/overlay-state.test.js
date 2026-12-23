@@ -52,6 +52,7 @@ import {
   seenAll,
   spotNote,
   threadState,
+  updateNews,
   updateOutcome,
   typingSpot,
   lastRow,
@@ -471,12 +472,17 @@ test('agent status: what the dot says', () => {
 
 test('agent status: a page that lost fusen says so, whatever the agent was doing', () => {
   const lost = { state: 'working', label: 'Claude Code' };
-  assert.deepEqual(agentStatus(lost, [ASKED], true), {
+  assert.deepEqual(agentStatus(lost, [ASKED], 'stopped'), {
     state: 'stopped',
     isWorking: false,
     tip: 'fusen isn’t running',
   });
-  assert.equal(agentStatus({ state: 'listening' }, [], false).state, 'listening', 'and it goes back once fusen is');
+  assert.deepEqual(agentStatus(lost, [ASKED], 'updating'), {
+    state: 'updating',
+    isWorking: false,
+    tip: 'fusen is updating',
+  });
+  assert.equal(agentStatus({ state: 'listening' }, [], null).state, 'listening', 'and it goes back once fusen is');
 });
 
 test('the bar and the menu per viewer', () => {
@@ -511,6 +517,21 @@ const overview = (current, status) => ({ current, latest: 'v0.2.0', available: t
 const status = (state) => ({ to: 'v0.2.0', state, step: 'worker', error: 'no', at: '2026-12-11T10:00:05Z' });
 
 const outcomeOf = (current, saved) => updateOutcome(overview(current, saved), 'v0.1.0');
+
+const news = (own, isReplaced, serverLost) => updateNews({ own, isReplaced, serverLost });
+
+test('one thing is said about updates: it failed, then it is done, then it is under way', () => {
+  const busy = { text: 'Updating fusen to v2…', isBusy: true };
+  const failed = { text: 'Update failed.', tone: 'bad' };
+  assert.equal(news(null, false, null), null);
+  assert.equal(news(null, false, 'updating'), 'updating');
+  assert.equal(news(null, false, 'stopped'), null, 'the toolbar says that fusen isn’t running');
+  assert.equal(news(null, true, null), 'updated');
+  assert.equal(news(null, true, 'updating'), 'updating', 'a second update, before the tab was loaded again');
+  assert.equal(news(busy, false, 'updating'), 'own', 'the tab it was started from names the version');
+  assert.equal(news(busy, true, null), 'updated');
+  assert.equal(news(failed, true, null), 'own');
+});
 
 test('an update is running until the server reports another version or the update failed', () => {
   assert.equal(outcomeOf('v0.1.0', null), 'running');

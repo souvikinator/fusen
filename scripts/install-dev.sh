@@ -22,7 +22,7 @@ go build -trimpath -ldflags "$("$root/scripts/ldflags.sh" "$version")" -o "$temp
 chmod 0755 "$temporary"
 mv -f "$temporary" "$target"
 
-fusen stop
+fusen stop --updating
 mkdir -p "$home"
 (nohup fusen serve >> "$home/server.log" 2>&1 < /dev/null &)
 
