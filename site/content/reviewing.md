@@ -17,7 +17,8 @@ aliases: ["/toolbar/"]
 ### Point at something
 
 Select some text. Or press <kbd>C</kbd> and click anything: a chart, a table cell, a button. Your
-comment stays on that spot, even when the page changes.
+comment stays on that spot, even when the page changes. If that part is removed, the pin goes away. The
+comment stays in the [Comments list](#the-comments-list), with a note that its part is gone.
 
 </li>
 <li>
@@ -90,9 +91,13 @@ From left to right:
 | **+**         | Adds a comment                                                                      |
 | **Comments**  | Lists every thread. A red dot means there is something new                          |
 | **Share**     | Puts a copy online. See [Share a page](../sharing/)                                 |
-| **⋯**         | More: dark page, hide the toolbar, update fusen                                     |
+| **⋯**         | More: dark page, hide the toolbar, and update fusen when there is a new version     |
 | **Faces**     | The other people who have the page open                                             |
-| **Dot**       | Green when the agent is listening. **Working** while the agent edits                |
+| **Dot**       | Shows what the agent is doing                                                       |
+
+The dot is green when the agent is listening, and turns into **Working** while it works. A grey ring
+means the agent isn't connected, and a red ring that fusen isn't running: see
+[Troubleshooting](../troubleshooting/#the-agent-isnt-connected).
 
 {{< shot name="menu" alt="The more menu above the toolbar: Dark page, Hide toolbar, and a link to the fusen website" narrow="true" >}}
 

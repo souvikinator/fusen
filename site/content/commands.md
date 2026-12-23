@@ -16,7 +16,7 @@ Your agent runs these. You rarely type them yourself.
 | Command                                                            | What it does                 |
 | ------------------------------------------------------------------ | ---------------------------- |
 | `fusen open <file> [--title] [--session] [--agent] [--no-browser]` | Show a page for review       |
-| `fusen reply [--session] <comment-id> <text>`                      | Answer a thread as the agent |
+| `fusen reply <comment-id> <text>`                                  | Answer a thread as the agent |
 
 Only the session that last opened a page can reply on it.
 

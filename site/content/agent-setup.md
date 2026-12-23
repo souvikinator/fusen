@@ -1,11 +1,10 @@
 ---
 title: Install with your agent
 lead: "Paste one line into your coding agent and it installs fusen for you. This page is what it reads."
-description: "Paste one line into Claude Code, Codex, OpenCode, Pi or Hermes and the agent installs and connects fusen for you, asking before each change."
+description: "Paste one line into Claude Code, Codex, OpenCode, Pi, oh-my-pi or Hermes and the agent installs and connects fusen for you, asking before each change."
 ---
 
-This page is written for your agent, not for you. To use it, paste this into Claude Code, Codex,
-OpenCode, Pi or Hermes:
+This page is written for your agent, not for you. To use it, paste this into your coding agent:
 
 > {{< agent-prompt >}}
 
@@ -40,8 +39,7 @@ make build
 ```
 
 This build has no login clients built in. Reviewing works as is; sharing on Cloudflare or as a
-gist needs their own OAuth client later ([how](../oauth-client/)). Tell them
-so.
+gist needs their own OAuth client later ([how](../oauth-client/)). Tell them so.
 
 ### 3. Put it on the PATH
 

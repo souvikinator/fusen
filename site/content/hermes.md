@@ -16,7 +16,7 @@ This adds to `~/.hermes` (or `$HERMES_HOME`):
 
 - the fusen plugin, in `plugins/fusen/`
 - the fusen skill, in `skills/fusen/`
-- five lines in `config.yaml` that switch the plugin on and let it start turns
+- a few lines in `config.yaml` that switch the plugin on and let it start turns
   (`allow_gateway_injection`). fusen uses that for your comments and nothing else. The rest of the
   file stays as it is.
 
@@ -29,15 +29,18 @@ first message in a chat. When you send a comment, Hermes gets it as a new messag
 idle, also when that chat isn't the one on your screen. It edits the file and answers under your
 comment.
 
-On newer Hermes (we tried 1.0.8), the plain `hermes` window doesn't show what you ask from the page. The
-answer still reaches the page. Use `hermes --tui` or the desktop app to watch or stop it.
+Newer Hermes runs its chats in a background service. We tried 1.0.8, and it changes two things:
+
+- The plain `hermes` window doesn't show what you ask from the page. The answer still reaches the
+  page. Use `hermes --tui` or the desktop app to watch or stop it.
+- A chat goes on after you close its window, so the page stays connected. `/quit` ends the chat.
 
 ## Good to know
 
 - You need Hermes {{< min-version "hermes" >}} or newer.
 - If you switch the plugin off with `hermes plugins disable fusen`, fusen leaves it off. Switch it on
   again with `hermes plugins enable fusen`.
-- If the page keeps saying the agent is working, look at Hermes: the model call may have failed. Send
-  Hermes any message and it goes on. Hermes 1.0.5 and newer don't have this problem.
+- Before Hermes 1.0.5, the page can keep saying the agent is working after a model call failed. Send
+  Hermes any message and it goes on.
 - Hermes has to run its commands on your computer, as it does unless you changed
   `terminal.backend`. From a container or another machine, `fusen open` can't reach fusen.

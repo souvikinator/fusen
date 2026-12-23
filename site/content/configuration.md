@@ -52,20 +52,21 @@ A guest who opens one tab too many is asked to close one. Their other tabs stay 
 
 ## Environment variables
 
-| Variable                   | Default    | Sets                                          |
-| -------------------------- | ---------- | --------------------------------------------- |
-| `FUSEN_PORT`               | `4747`     | fusen's own port                              |
-| `FUSEN_CONTENT_PORT`       | `4749`     | Where pages are served                        |
-| `FUSEN_GUEST_PORT`         | `4748`     | Wifi links                                    |
-| `FUSEN_HOME`               | `~/.fusen` | Where data lives                              |
-| `FUSEN_SESSION`            |            | The agent session (like `--session`)          |
-| `FUSEN_NO_BROWSER`         |            | Don't open a browser                          |
-| `FUSEN_LISTEN_WAIT`        |            | Seconds a hook waits to wake an agent         |
-| `FUSEN_UPDATE_URL`         | GitHub     | Where releases are looked up                  |
-| `FUSEN_NO_UPDATE_CHECK=1`  |            | Never look for a release by itself            |
-| `CLOUDFLARE_API_TOKEN`     |            | A Cloudflare token instead of logging in (CI) |
-| `GITHUB_TOKEN`, `GH_TOKEN` |            | A GitHub token instead of logging in (CI)     |
-| `NO_COLOR`, `ACCESSIBLE=1` |            | Plain text output, no spinner or picker       |
+| Variable                   | Default        | Sets                                          |
+| -------------------------- | -------------- | --------------------------------------------- |
+| `FUSEN_PORT`               | `4747`         | fusen's own port                              |
+| `FUSEN_CONTENT_PORT`       | `4749`         | Where pages are served                        |
+| `FUSEN_GUEST_PORT`         | `4748`         | Wifi links                                    |
+| `FUSEN_HOME`               | `~/.fusen`     | Where data lives                              |
+| `FUSEN_SESSION`            |                | The agent session (like `--session`)          |
+| `FUSEN_NO_BROWSER`         |                | Don't open a browser                          |
+| `FUSEN_LISTEN_WAIT`        | 23 hours       | Seconds fusen listens after your last message |
+| `FUSEN_INSTALL_DIR`        | `~/.local/bin` | Where the install script puts fusen           |
+| `FUSEN_UPDATE_URL`         | GitHub         | Where releases are looked up                  |
+| `FUSEN_NO_UPDATE_CHECK=1`  |                | Never look for a release by itself            |
+| `CLOUDFLARE_API_TOKEN`     |                | A Cloudflare token instead of logging in (CI) |
+| `GITHUB_TOKEN`, `GH_TOKEN` |                | A GitHub token instead of logging in (CI)     |
+| `NO_COLOR`, `ACCESSIBLE=1` |                | Plain text output, no spinner or picker       |
 
 ## Files in ~/.fusen
 
