@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cleanKeys } from '../web/overlay/changes.js';
-import { cleanAnchor, cleanBubble, cleanChanges, cleanIds, cleanPoints } from '../web/overlay/clean.js';
+import { cleanAnchor, cleanBubble, cleanChanges, cleanIds, cleanPoints, distance } from '../web/overlay/clean.js';
 
 test('an anchor keeps only the fields fusen uses, at the sizes it allows', () => {
   const anchor = cleanAnchor({ quote: 'q'.repeat(3000), selector: 'p', x: 4, y: -1, text: 7, onclick: 'evil()' });
@@ -31,6 +31,13 @@ test('a thread the page looked for and could not place is null, unless it also h
   assert.deepEqual({ ...cleanPoints([], 'nope') }, {});
   assert.deepEqual(cleanIds(['c_1', 7, null]), new Set(['c_1']));
   assert.deepEqual(cleanIds('nope'), new Set());
+});
+
+test('a distance is a real number, never negative', () => {
+  assert.equal(distance(1200.5), 1200.5);
+  for (const notADistance of [-40, NaN, Infinity, '9', undefined]) {
+    assert.equal(distance(notADistance), 0);
+  }
 });
 
 test('a selection bubble needs a place, a pin and an anchor', () => {

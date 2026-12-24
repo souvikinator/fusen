@@ -4,6 +4,7 @@ import limits from './limits.js';
 const isNumber = (value) => typeof value === 'number' && Number.isFinite(value);
 export const text = (value, limit) => (typeof value === 'string' ? value.slice(0, limit) : undefined);
 export const point = (value) => (isNumber(value?.x) && isNumber(value?.y) ? { x: value.x, y: value.y } : null);
+export const distance = (value) => (isNumber(value) ? Math.max(value, 0) : 0);
 const fraction = (value) => (isNumber(value) ? clamp(value, 0, 1) : undefined);
 
 const cleanOpens = (opens) => {

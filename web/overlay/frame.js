@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
 import { FRAME_ORIGIN } from './api.js';
 import { cleanKeys } from './changes.js';
-import { cleanAnchor, cleanBubble, cleanChanges, cleanIds, cleanPoints, point, text } from './clean.js';
+import { cleanAnchor, cleanBubble, cleanChanges, cleanIds, cleanPoints, distance, point, text } from './clean.js';
+import { clamp } from './geometry.js';
 import { SHORTCUT_KEYS } from './keys.js';
 import { DARKEN } from './styles.js';
 
@@ -35,9 +36,14 @@ const heard = (shell) => ({
   leave: () => shell.become('loading'),
   points: (message) => {
     shell.setSpots({ points: cleanPoints(message.points, message.missing), gone: cleanIds(message.gone) });
+    shell.setReach(distance(message.reach));
     shell.moveTo(point(message.scroll));
   },
   scroll: (message) => shell.moveTo(point(message)),
+  scrolled: (message) => {
+    shell.moveTo(point(message));
+    shell.land();
+  },
   pin: (message) => {
     const at = point(message);
     if (at) {
@@ -95,9 +101,13 @@ function greet(wasAnswered, onQuiet) {
   };
 }
 
+// useScroller follows the page's scroll. landing is the view the page is on its way to for a thread, until it stops:
+// a card that opens on the way is placed for that view, and so arrives beside its pin.
 function useScroller() {
   const scroller = useRef(null);
   const scroll = useRef({ x: 0, y: 0 });
+  const reach = useRef(0);
+  const [landing, setLanding] = useState(null);
   const moveTo = useCallback((at) => {
     if (!at) {
       return;
@@ -114,7 +124,15 @@ function useScroller() {
     },
     [moveTo],
   );
-  return { scroll, scrollerRef, moveTo };
+  const setReach = useCallback((furthest) => {
+    reach.current = furthest;
+  }, []);
+  const land = useCallback(() => setLanding(null), []);
+  const scrollFor = useCallback((id, top) => {
+    setLanding({ id, x: scroll.current.x, y: clamp(top, 0, reach.current) });
+    tell('reveal', { top });
+  }, []);
+  return { scroll, scrollerRef, landing, moveTo, setReach, land, scrollFor };
 }
 
 function replayTo(sent, toMark) {
@@ -159,7 +177,7 @@ export function useFrame(dispatch) {
   const [spots, setSpots] = useState(NO_SPOTS);
   const [changes, setChanges] = useState(NO_CHANGES);
   const [loads, setLoads] = useState(0);
-  const { scroll, scrollerRef, moveTo } = useScroller();
+  const { scroll, scrollerRef, landing, moveTo, setReach, land, scrollFor } = useScroller();
   const sent = useRef(new Map());
   const toMark = useRef(null);
   const isReadyNow = useCallback(() => statusNow.current === 'ready', []);
@@ -182,16 +200,19 @@ export function useFrame(dispatch) {
       } else {
         setSpots(NO_SPOTS);
         setChanges(NO_CHANGES);
+        land();
       }
     };
     const replay = () => replayTo(sent.current, toMark);
-    const stopListening = listen(heard({ dispatch, become, replay, moveTo, setSpots, setChanges, onBlocks }));
+    const stopListening = listen(
+      heard({ dispatch, become, replay, moveTo, setReach, land, setSpots, setChanges, onBlocks }),
+    );
     const stopGreeting = greet(wasAnswered, () => become('away'));
     return () => {
       stopListening();
       stopGreeting();
     };
-  }, [dispatch, moveTo, onBlocks]);
+  }, [dispatch, moveTo, setReach, land, onBlocks]);
 
   const reloadPage = useCallback(() => {
     if (isReadyNow()) {
@@ -214,6 +235,8 @@ export function useFrame(dispatch) {
     changes,
     scroll,
     scrollerRef,
+    landing,
+    scrollFor,
     post,
     pageKeys,
     reloadPage,

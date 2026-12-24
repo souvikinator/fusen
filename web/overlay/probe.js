@@ -66,7 +66,8 @@ function sendPoints() {
   const placed = new Set(state.placed.map(({ thread }) => thread.id));
   const missing = state.threads.filter((thread) => !placed.has(thread.id)).map((thread) => thread.id);
   const gone = state.gone.map((thread) => thread.id);
-  send('points', { points, missing, gone, scroll: { x: scrollX, y: scrollY } });
+  const reach = document.documentElement.scrollHeight - innerHeight;
+  send('points', { points, missing, gone, reach, scroll: { x: scrollX, y: scrollY } });
 }
 
 function place() {
@@ -304,9 +305,9 @@ const handlers = {
     send('ready', { title: document.title });
     reportChanges();
   },
-  reveal({ y, offset }) {
-    if (Number.isFinite(y) && Number.isFinite(offset)) {
-      scrollTo({ top: y - offset, behavior: 'smooth' });
+  reveal({ top }) {
+    if (Number.isFinite(top)) {
+      scrollTo({ top, behavior: 'smooth' });
     }
   },
   reload: reloadForEdit,
@@ -374,6 +375,7 @@ function start() {
   watchFrames(listenInFrame);
   addEventListener('message', onMessage);
   addEventListener('scroll', onScroll, { passive: true });
+  addEventListener('scrollend', () => send('scrolled', { x: scrollX, y: scrollY }));
   addEventListener('resize', place);
   addEventListener('load', place);
   addEventListener('load', refreshChanges);
