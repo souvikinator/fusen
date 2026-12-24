@@ -61,4 +61,9 @@ export function forOverlay(thread) {
 
 const SEEN_ALL = '9999-12-31T23:59:59.999Z';
 
+// Every spot a demo comment points at is on the page.
+export const SPOTS = { gone: new Set(), points: {} };
+
+export const composerOf = ({ composer }) => composer && { x: 0, y: 0, anchor: { quote: composer.anchor.quote } };
+
 export const lookOf = (state, viewer) => ({ viewer, agentState: state.agent, lastSeenOf: () => SEEN_ALL });
