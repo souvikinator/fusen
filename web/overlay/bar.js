@@ -18,7 +18,7 @@ import {
   threadState,
 } from './state.js';
 import { Avatar } from './thread.js';
-import { plural, trackPointer } from './util.js';
+import { initial, plural, trackPointer } from './util.js';
 
 const NUDGE = 0.04;
 
@@ -180,7 +180,7 @@ const FACES_SHOWN = 2;
 
 const Face = ({ person, name = personName(person) }) => html`
   <span class="face ${person.role}" aria-hidden="true">
-    ${name.slice(0, 1).toUpperCase()}
+    ${initial(name)}
   </span>
 `;
 
