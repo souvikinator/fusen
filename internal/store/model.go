@@ -18,8 +18,6 @@ const (
 	CommentSent      CommentStatus = "sent"
 	CommentDelivered CommentStatus = "delivered"
 	CommentResolved  CommentStatus = "resolved"
-
-	commentDraft CommentStatus = "draft"
 )
 
 // Author is who wrote a comment.

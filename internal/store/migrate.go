@@ -1,51 +1,22 @@
 package store
 
-import (
-	"crypto/rand"
-	"fmt"
-)
+// firstFormat is the format of the first release. Pages are never older.
+const firstFormat = 3
 
 type step func(d *state)
 
-// To change the saved shape, append a step.
-var steps = []step{upgradeToFormat2, upgradeToFormat3}
+// steps upgrade saved pages from one format to the next. To change the saved shape, append a step.
+var steps []step
 
-func newState() state {
-	d := state{Format: len(steps) + 1}
-	d.fillMissing()
-	return d
-}
+// formatAfter is the format of pages that have been through the steps.
+func formatAfter(steps []step) int { return firstFormat + len(steps) }
 
-// Format 3 keeps the shape of the data and moves it from state.json to one folder per page, which
-// Open does when it finds state.json; the step only gives the new layout its number.
-func upgradeToFormat3(*state) {}
-
-func upgradeToFormat2(d *state) {
-	for _, comment := range d.Comments {
-		switch {
-		case comment.Status == commentDraft:
-			comment.Status = CommentPosted
-			comment.Private = comment.Author == AuthorUser
-		case comment.Author == AuthorAgent && comment.Status == CommentDelivered:
-			comment.Status = CommentPosted
-		}
-	}
-	for _, page := range d.Pages {
-		if page.ContentKey == "" {
-			page.ContentKey = rand.Text()
-		}
-	}
-}
-
-func migrate(d *state, steps []step) (ran bool, err error) {
-	current := len(steps) + 1
-	format := max(d.Format, 1)
-	if format > current {
-		return false, fmt.Errorf("format %d, this fusen knows up to %d: %w", format, current, ErrNewerFormat)
-	}
-	for _, upgrade := range steps[format-1:] {
+// migrate runs the steps the state hasn't been through, and says whether there were any.
+func migrate(d *state, steps []step) (ran bool) {
+	missing := steps[d.Format-firstFormat:]
+	for _, upgrade := range missing {
 		upgrade(d)
 	}
-	d.Format = current
-	return format < current, nil
+	d.Format = formatAfter(steps)
+	return len(missing) > 0
 }

@@ -17,27 +17,18 @@ func recordStep(ran *[]string, name string) step {
 	}
 }
 
-func TestAStateWithoutAFormatIsFormatOne(t *testing.T) {
-	t.Parallel()
-	d := state{Pages: map[string]*Page{"p_1": {ID: "p_1"}}}
-	ran, err := migrate(&d, nil)
-	if err != nil || ran || d.Format != 1 || d.Pages["p_1"] == nil {
-		t.Fatalf("ran=%v err=%v state=%+v", ran, err, d)
-	}
-}
-
 func TestStepsRunInOrderOnce(t *testing.T) {
 	t.Parallel()
 	var order []string
 	list := []step{recordStep(&order, "one"), recordStep(&order, "two")}
-	d := state{}
-	ran, err := migrate(&d, list)
-	if err != nil || !ran || d.Format != 3 || !slices.Equal(order, []string{"one", "two"}) {
-		t.Fatalf("ran=%v err=%v format=%d order=%v", ran, err, d.Format, order)
+	d := state{Format: firstFormat}
+	ran := migrate(&d, list)
+	if !ran || d.Format != firstFormat+2 || !slices.Equal(order, []string{"one", "two"}) {
+		t.Fatalf("ran=%v format=%d order=%v", ran, d.Format, order)
 	}
-	ran, err = migrate(&d, list)
-	if err != nil || ran || len(order) != 2 {
-		t.Fatalf("second run: ran=%v err=%v order=%v", ran, err, order)
+	ran = migrate(&d, list)
+	if ran || len(order) != 2 {
+		t.Fatalf("second run: ran=%v order=%v", ran, order)
 	}
 }
 
@@ -45,27 +36,10 @@ func TestOnlyTheStepsAboveTheFormatRun(t *testing.T) {
 	t.Parallel()
 	var order []string
 	list := []step{recordStep(&order, "one"), recordStep(&order, "two")}
-	d := state{Format: 2}
-	_, err := migrate(&d, list)
-	if err != nil || d.Format != 3 || !slices.Equal(order, []string{"two"}) {
-		t.Fatalf("err=%v format=%d order=%v", err, d.Format, order)
-	}
-}
-
-func TestANewerFormatIsRefused(t *testing.T) {
-	t.Parallel()
-	d := state{Format: 5}
-	_, err := migrate(&d, []step{recordStep(new([]string), "one")})
-	if !errors.Is(err, ErrNewerFormat) {
-		t.Fatalf("err = %v", err)
-	}
-}
-
-func writeLegacy(t *testing.T, home, content string) {
-	t.Helper()
-	err := os.WriteFile(filepath.Join(home, "state.json"), []byte(content), safefile.PrivateFile)
-	if err != nil {
-		t.Fatal(err)
+	d := state{Format: firstFormat + 1}
+	ran := migrate(&d, list)
+	if !ran || d.Format != firstFormat+2 || !slices.Equal(order, []string{"two"}) {
+		t.Fatalf("ran=%v format=%d order=%v", ran, d.Format, order)
 	}
 }
 
@@ -95,23 +69,45 @@ func TestOpenUpgradesAPageFileOnce(t *testing.T) {
 	t.Parallel()
 	s, home := newStore(t)
 	page := mustOpenPage(t, s, "/x/a.html")
-	file := filepath.Join(home, "pages", page.ID, "page.json")
-	older := strings.Replace(readFile(t, file), `"format": 3`, `"format": 2`, 1)
-	err := os.WriteFile(file, []byte(older), safefile.PrivateFile)
+	upgrades := []step{func(d *state) {
+		for _, page := range d.Pages {
+			page.Title += ", upgraded"
+		}
+	}}
+	for range 2 {
+		reopened, err := openWith(home, nil, upgrades)
+		if err != nil {
+			t.Fatal(err)
+		}
+		upgraded, _ := reopened.Page(page.ID)
+		saved := readFile(t, pageFileOf(home, page.ID))
+		if upgraded.Title != page.Title+", upgraded" || !strings.Contains(saved, upgraded.Title) || !strings.Contains(saved, `"format": 4`) {
+			t.Fatalf("title = %q, saved file = %s", upgraded.Title, saved)
+		}
+	}
+	_, err := Open(home, nil)
+	if !errors.Is(err, ErrNewerFormat) {
+		t.Errorf("a fusen without the upgrade opened its pages: %v", err)
+	}
+}
+
+func TestOpenSetsAsideAPageOfNoRelease(t *testing.T) {
+	t.Parallel()
+	s, home := newStore(t)
+	page := mustOpenPage(t, s, "/x/a.html")
+	file := pageFileOf(home, page.ID)
+	unknown := strings.Replace(readFile(t, file), `"format": 3`, `"format": 2`, 1)
+	err := os.WriteFile(file, []byte(unknown), safefile.PrivateFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = Open(home, nil)
-	if err != nil {
-		t.Fatal(err)
+	reopened, err := Open(home, nil)
+	if err != nil || len(reopened.Pages()) != 0 || !strings.Contains(reopened.Recovered(), "no release saved format 2") {
+		t.Fatalf("err=%v pages=%v recovered=%q", err, reopened.Pages(), reopened.Recovered())
 	}
-	upgraded := readFile(t, file)
-	if !strings.Contains(upgraded, `"format": 3`) {
-		t.Fatalf("saved file = %s", upgraded)
-	}
-	_, err = Open(home, nil)
-	if err != nil || readFile(t, file) != upgraded {
-		t.Fatalf("a second open changed the file: err=%v", err)
+	aside, err := filepath.Glob(file + ".broken-*")
+	if err != nil || len(aside) != 1 || readFile(t, aside[0]) != unknown {
+		t.Errorf("the file was not kept aside: %v %v", aside, err)
 	}
 }
 
@@ -135,57 +131,6 @@ func TestOpenRefusesANewerPageFormatAndLeavesItBe(t *testing.T) {
 	aside, globErr := filepath.Glob(file + ".broken-*")
 	if globErr != nil || len(aside) != 0 {
 		t.Fatalf("the newer file was set aside: %v %v", aside, globErr)
-	}
-}
-
-func TestOpenUpgradesTheOldFileAndKeepsItAside(t *testing.T) {
-	t.Parallel()
-	old := `{
-  "pages": {"p_1": {"id": "p_1", "file": "/x/r.html", "title": "R", "status": "review"}},
-  "comments": {
-    "c_1": {"id": "c_1", "pageId": "p_1", "author": "user", "body": "mine", "status": "draft"},
-    "c_2": {"id": "c_2", "pageId": "p_1", "parentId": "c_1", "author": "agent", "body": "ok", "status": "delivered"}}
-}`
-	home := t.TempDir()
-	writeLegacy(t, home, old)
-	s, err := Open(home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if readFile(t, filepath.Join(home, "state.json.migrated")) != old {
-		t.Fatal("the old file was not kept as state.json.migrated")
-	}
-	page, _ := s.Page("p_1")
-	if page.ContentKey == "" {
-		t.Fatal("the page got no content key")
-	}
-	file := filepath.Join(home, "pages", "p_1", "page.json")
-	saved := readFile(t, file)
-	if !strings.Contains(saved, `"format": 3`) || strings.Contains(saved, `"draft"`) || strings.Contains(saved, `"delivered"`) {
-		t.Fatalf("saved file = %s", saved)
-	}
-	reopened, err := Open(home, nil)
-	if err != nil || readFile(t, file) != saved {
-		t.Fatalf("a second open changed the file: err=%v", err)
-	}
-	kept, _ := reopened.Page("p_1")
-	if kept.ContentKey != page.ContentKey {
-		t.Fatal("the content key changed on reopen")
-	}
-}
-
-func TestOpenRefusesANewerOldFileAndLeavesItBe(t *testing.T) {
-	t.Parallel()
-	newer := `{"format": 9, "pages": {}, "comments": {}, "future": true}`
-	home := t.TempDir()
-	writeLegacy(t, home, newer)
-	_, err := Open(home, nil)
-	if !errors.Is(err, ErrNewerFormat) || readFile(t, filepath.Join(home, "state.json")) != newer {
-		t.Fatalf("err=%v", err)
-	}
-	entries, dirErr := os.ReadDir(home)
-	if dirErr != nil || len(entries) != 1 {
-		t.Fatalf("the folder changed: %v %v", entries, dirErr)
 	}
 }
 

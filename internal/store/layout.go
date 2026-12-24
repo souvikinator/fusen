@@ -14,22 +14,16 @@ import (
 //
 //	pages/<page-id>/page.json         the page, its comments, links and version records
 //	pages/<page-id>/versions/v-*.html the published copies
-//
-// The older layout, read only to migrate from it, was state.json and versions/<page-id>/.
 const (
-	pagesName       = "pages"
-	pageFileName    = "page.json"
-	versionsName    = "versions"
-	legacyStateName = "state.json"
+	pagesName    = "pages"
+	pageFileName = "page.json"
+	versionsName = "versions"
 )
 
 type layout struct{ home string }
 
 // PagesDir is the folder that holds one folder per page.
 func PagesDir(home string) string { return layout{home}.pagesDir() }
-
-// LegacyStateFile is where the older layout kept every page; while it exists, Open migrates from it.
-func LegacyStateFile(home string) string { return layout{home}.legacyState() }
 
 func (l layout) pagesDir() string { return filepath.Join(l.home, pagesName) }
 
@@ -42,12 +36,6 @@ func (l layout) versionsDir(pageID string) string {
 }
 
 func (l layout) versionFile(v Version) string { return filepath.Join(l.versionsDir(v.PageID), v.File) }
-
-func (l layout) legacyState() string { return filepath.Join(l.home, legacyStateName) }
-
-func (l layout) legacyVersionsDir(pageID string) string {
-	return filepath.Join(l.home, versionsName, pageID)
-}
 
 // writeSnapshot saves html as a new file in the page's versions folder and returns its name.
 func (l layout) writeSnapshot(pageID string, html []byte) (string, error) {

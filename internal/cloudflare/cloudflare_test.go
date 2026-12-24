@@ -212,13 +212,8 @@ func TestConnectionKeepsItsAccountAndLoadsOldFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := `{"name":"fusen","url":"https://fusen.me.workers.dev","secret":"s","configHome":"/cfg/x"}`
-	err = os.WriteFile(file, []byte(old), 0o600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err = Load(file)
-	if err != nil || got.Name != "fusen" || got.Secret != "s" || got.AccountID != "" || got.Account() != "your Cloudflare account" {
-		t.Errorf("old file: %+v %v", got, err)
+	_, err = Load(file)
+	if !errors.Is(err, ErrNotConnected) {
+		t.Errorf("a connection without its secret: %v", err)
 	}
 }

@@ -69,26 +69,11 @@ func (d *state) addPage(file *pageFile) {
 // dropPage removes a page and its records from the state.
 func (d *state) dropPage(pageID string) {
 	delete(d.Pages, pageID)
-	d.dropRecords(func(id string) bool { return id == pageID })
-}
-
-// dropOrphans removes the records of pages the state does not have and says how many there were.
-func (d *state) dropOrphans() int {
-	return d.dropRecords(func(id string) bool { return d.Pages[id] == nil })
-}
-
-func (d *state) dropRecords(gone func(pageID string) bool) int {
-	return dropWhere(d.Comments, func(c *Comment) string { return c.PageID }, gone) +
-		dropWhere(d.Shares, func(s *Share) string { return s.PageID }, gone) +
-		dropWhere(d.Versions, func(v *Version) string { return v.PageID }, gone) +
-		dropWhere(d.Gists, func(g *Gist) string { return g.PageID }, gone) +
-		dropWhere(d.Cloudflare, func(c *Cloudflare) string { return c.PageID }, gone)
-}
-
-func dropWhere[T any](table map[string]*T, pageOf func(*T) string, gone func(pageID string) bool) int {
-	before := len(table)
-	maps.DeleteFunc(table, func(_ string, record *T) bool { return gone(pageOf(record)) })
-	return before - len(table)
+	delete(d.Gists, pageID)
+	delete(d.Cloudflare, pageID)
+	maps.DeleteFunc(d.Comments, func(_ string, comment *Comment) bool { return comment.PageID == pageID })
+	maps.DeleteFunc(d.Shares, func(_ string, share *Share) bool { return share.PageID == pageID })
+	maps.DeleteFunc(d.Versions, func(_ string, version *Version) bool { return version.PageID == pageID })
 }
 
 func encodePage(file *pageFile) ([]byte, error) {
@@ -99,9 +84,9 @@ func encodePage(file *pageFile) ([]byte, error) {
 	return raw, nil
 }
 
-// decodePage reads a page.json that belongs in the folder of pageID. A format newer than this fusen's
-// is ErrNewerFormat, and anything else wrong with the file is errUnreadable.
-func decodePage(raw []byte, pageID string) (pageFile, error) {
+// decodePage reads a page.json that belongs in the folder of pageID. A format newer than current, this fusen's, is
+// ErrNewerFormat, and anything else wrong with the file is errUnreadable.
+func decodePage(raw []byte, pageID string, current int) (pageFile, error) {
 	var header struct {
 		Format int `json:"format"`
 	}
@@ -109,8 +94,11 @@ func decodePage(raw []byte, pageID string) (pageFile, error) {
 	if err != nil {
 		return pageFile{}, fmt.Errorf("%w: %w", errUnreadable, err)
 	}
-	if header.Format > len(steps)+1 {
-		return pageFile{}, fmt.Errorf("page %s has format %d, this fusen knows up to %d: %w", pageID, header.Format, len(steps)+1, ErrNewerFormat)
+	switch {
+	case header.Format > current:
+		return pageFile{}, fmt.Errorf("page %s has format %d, this fusen knows up to %d: %w", pageID, header.Format, current, ErrNewerFormat)
+	case header.Format < firstFormat:
+		return pageFile{}, fmt.Errorf("%w: no release saved format %d", errUnreadable, header.Format)
 	}
 	var file pageFile
 	err = json.Unmarshal(raw, &file)

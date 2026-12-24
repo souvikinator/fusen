@@ -24,7 +24,6 @@ const (
 	newVersion = "v1.1.0"
 	oldProgram = "old program"
 	newProgram = "new program"
-	oldState   = `{"format":1}`
 )
 
 var (
@@ -75,7 +74,6 @@ type updateWorld struct {
 	u        *updater
 	out      *bytes.Buffer
 	exe      string
-	state    string
 	pages    string
 	releases *fakeReleases
 	server   *fakeServer
@@ -85,7 +83,6 @@ type updateWorld struct {
 
 type updateOptions struct {
 	version   string
-	state     string
 	pages     map[string]string // files to put in the pages folder, by path inside it
 	connected bool
 	terminal  bool
@@ -109,12 +106,6 @@ func newUpdateWorld(t *testing.T, opts updateOptions) *updateWorld {
 	err = os.WriteFile(exe, []byte(oldProgram), 0o600)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if opts.state != "" {
-		err = os.WriteFile(store.LegacyStateFile(fusenHome), []byte(opts.state), 0o600)
-		if err != nil {
-			t.Fatal(err)
-		}
 	}
 	for name, content := range opts.pages {
 		file := filepath.Join(store.PagesDir(fusenHome), name)
@@ -146,7 +137,7 @@ func newUpdateWorld(t *testing.T, opts updateOptions) *updateWorld {
 		env: Env{Executable: exe, Version: version, Stdout: &out, StdinIsTerminal: opts.terminal, StdoutIsTerminal: opts.terminal},
 	}
 	world := &updateWorld{
-		out: &out, exe: exe, state: store.LegacyStateFile(fusenHome), pages: store.PagesDir(fusenHome), log: &log, cf: deployer,
+		out: &out, exe: exe, pages: store.PagesDir(fusenHome), log: &log, cf: deployer,
 		releases: &fakeReleases{latest: update.Release{Version: newVersion}},
 		server:   &fakeServer{log: &log, health: newVersion},
 	}
@@ -228,7 +219,7 @@ func TestUpdateSaysWhenThisIsTheLatest(t *testing.T) {
 
 func TestUpdateDeclinedChangesNothing(t *testing.T) {
 	t.Parallel()
-	w := newUpdateWorld(t, updateOptions{terminal: true, answers: []string{"n"}, state: oldState, connected: true})
+	w := newUpdateWorld(t, updateOptions{terminal: true, answers: []string{"n"}, pages: seededPages, connected: true})
 	err := w.u.run(context.Background(), false)
 	if err != nil {
 		t.Fatal(err)
@@ -239,8 +230,8 @@ func TestUpdateDeclinedChangesNothing(t *testing.T) {
 		}
 	}
 	hasContent(t, w.exe, oldProgram)
-	hasContent(t, w.state, oldState)
-	isGone(t, w.exe+".prev", w.state+".prev", w.u.a.cfg.UpdateStatusFile())
+	w.hasSeededPages(t)
+	isGone(t, w.exe+".prev", w.pages+".prev", w.u.a.cfg.UpdateStatusFile())
 	if w.releases.fetches != 0 || len(*w.log) != 0 {
 		t.Errorf("declined, yet: %d fetches, %v", w.releases.fetches, *w.log)
 	}
@@ -284,11 +275,10 @@ func TestUpdateRefusesAFolderItCannotWriteBeforeAsking(t *testing.T) {
 
 func TestUpdateSwapsTheProgramAndCleansUp(t *testing.T) {
 	t.Parallel()
-	w := newUpdateWorld(t, updateOptions{state: oldState})
+	w := newUpdateWorld(t, updateOptions{})
 	w.u.runFinish = func(_ context.Context, exe string) error {
 		hasContent(t, exe, newProgram)
 		hasContent(t, exe+".prev", oldProgram)
-		hasContent(t, w.state+".prev", oldState)
 		return nil
 	}
 	err := w.u.run(context.Background(), true)
@@ -296,7 +286,7 @@ func TestUpdateSwapsTheProgramAndCleansUp(t *testing.T) {
 		t.Fatalf("update: %v, %q", err, w.out)
 	}
 	hasContent(t, w.exe, newProgram)
-	isGone(t, w.exe+".prev", w.state+".prev")
+	isGone(t, w.exe+".prev")
 	status := w.status(t)
 	if status.State != update.Done || status.To != newVersion {
 		t.Errorf("status: %+v", status)
@@ -309,12 +299,8 @@ func TestUpdateSwapsTheProgramAndCleansUp(t *testing.T) {
 
 func (w *updateWorld) failFinish() {
 	w.u.runFinish = func(context.Context, string) error {
-		err := os.WriteFile(w.state, []byte(`{"format":2}`), 0o600)
-		if err != nil {
-			return err
-		}
 		failed := update.Status{To: newVersion, State: update.Failed, Step: stepWorker, Error: "boom", At: time.Now()}
-		err = update.WriteStatus(w.u.a.cfg.UpdateStatusFile(), failed)
+		err := update.WriteStatus(w.u.a.cfg.UpdateStatusFile(), failed)
 		if err != nil {
 			return err
 		}
@@ -324,7 +310,7 @@ func (w *updateWorld) failFinish() {
 
 func TestUpdateRollsBackWhenTheFinishStepFails(t *testing.T) {
 	t.Parallel()
-	w := newUpdateWorld(t, updateOptions{state: oldState, connected: true})
+	w := newUpdateWorld(t, updateOptions{pages: seededPages, connected: true})
 	w.failFinish()
 	err := w.u.run(context.Background(), true)
 	if exitCode(t, err) != 1 {
@@ -335,8 +321,8 @@ func TestUpdateRollsBackWhenTheFinishStepFails(t *testing.T) {
 		t.Errorf("missing %q in %q", want, w.out)
 	}
 	hasContent(t, w.exe, oldProgram)
-	hasContent(t, w.state, oldState)
-	isGone(t, w.exe+".prev", w.state+".prev")
+	w.hasSeededPages(t)
+	isGone(t, w.exe+".prev", w.pages+".prev")
 	got := len(w.cf.deploys)
 	if got != 1 {
 		t.Errorf("the old Worker was deployed %d times", got)
@@ -353,10 +339,10 @@ func TestUpdateRollsBackWhenTheFinishStepFails(t *testing.T) {
 
 func TestRollbackStopsTheNewFusenBeforeItPutsTheOldDataBack(t *testing.T) {
 	t.Parallel()
-	w := newUpdateWorld(t, updateOptions{state: oldState})
+	w := newUpdateWorld(t, updateOptions{pages: seededPages})
 	w.failFinish()
 	w.server.onStop = func() {
-		err := os.WriteFile(w.state, []byte(`{"format":99}`), 0o600)
+		err := safefile.Write(filepath.Join(w.pages, "p_1", "page.json"), []byte(`{"format":99}`), safefile.PrivateFile)
 		if err != nil {
 			t.Error(err)
 		}
@@ -365,22 +351,7 @@ func TestRollbackStopsTheNewFusenBeforeItPutsTheOldDataBack(t *testing.T) {
 	if exitCode(t, err) != 1 {
 		t.Fatalf("exit: %v", err)
 	}
-	hasContent(t, w.state, oldState)
-}
-
-func TestUpdateRollbackRemovesTheDataTheNewVersionMade(t *testing.T) {
-	t.Parallel()
-	w := newUpdateWorld(t, updateOptions{})
-	w.failFinish()
-	err := w.u.run(context.Background(), true)
-	if exitCode(t, err) != 1 {
-		t.Fatalf("exit: %v", err)
-	}
-	hasContent(t, w.exe, oldProgram)
-	isGone(t, w.state, w.state+".prev", w.exe+".prev")
-	if len(w.cf.deploys) != 0 {
-		t.Error("deployed a Worker that isn't connected")
-	}
+	w.hasSeededPages(t)
 }
 
 func TestUpdateNamesTheFinishStepWhenTheNewProgramDiesQuietly(t *testing.T) {
@@ -418,14 +389,14 @@ func TestUpdateTellsWhenTheRollbackFailsToo(t *testing.T) {
 
 func TestUpdateRejectsADownloadThatPrintsAnotherVersion(t *testing.T) {
 	t.Parallel()
-	w := newUpdateWorld(t, updateOptions{state: oldState})
+	w := newUpdateWorld(t, updateOptions{pages: seededPages})
 	w.u.versionOf = func(context.Context, string) (string, error) { return "fusen v9.9.9", nil }
 	err := w.u.run(context.Background(), true)
 	if exitCode(t, err) != 1 {
 		t.Fatalf("exit: %v", err)
 	}
 	hasContent(t, w.exe, oldProgram)
-	isGone(t, w.exe+".prev", w.state+".prev")
+	isGone(t, w.exe+".prev", w.pages+".prev")
 	status := w.status(t)
 	if status.State != update.Failed || status.Step != stepCheck || !strings.Contains(status.Error, "fusen v9.9.9") {
 		t.Errorf("status: %+v", status)
@@ -472,7 +443,7 @@ func TestFinishRunsTheStepsInOrder(t *testing.T) {
 
 func TestFinishStopsWhenTheLocalDataIsFromANewerFusen(t *testing.T) {
 	t.Parallel()
-	w := newUpdateWorld(t, updateOptions{version: newVersion, state: `{"format":999}`})
+	w := newUpdateWorld(t, updateOptions{version: newVersion, pages: map[string]string{"p_1/page.json": `{"format":999}`}})
 	err := w.u.finish(context.Background())
 	if err == nil || w.status(t).Step != stepData || !slices.Equal(*w.log, []string{"stop"}) {
 		t.Errorf("newer local data: %v, %+v, %v", err, w.status(t), *w.log)
@@ -593,6 +564,11 @@ func TestUpdateKeepsThePagesAsLinksAndDropsThemWhenItWorked(t *testing.T) {
 		t.Fatal(err)
 	}
 	isGone(t, w.pages+".prev")
+	w.hasSeededPages(t)
+}
+
+func (w *updateWorld) hasSeededPages(t *testing.T) {
+	t.Helper()
 	for name, content := range seededPages {
 		hasContent(t, filepath.Join(w.pages, name), content)
 	}
@@ -635,15 +611,13 @@ func TestUpdateRollbackPutsTheKeptPagesBack(t *testing.T) {
 	if exitCode(t, err) != 1 {
 		t.Fatalf("exit: %v", err)
 	}
-	for name, content := range seededPages {
-		hasContent(t, filepath.Join(w.pages, name), content)
-	}
+	w.hasSeededPages(t)
 	isGone(t, w.pages+".prev", filepath.Join(w.pages, "p_3"))
 }
 
 func TestUpdateRollbackRemovesThePagesTheNewVersionMade(t *testing.T) {
 	t.Parallel()
-	w := newUpdateWorld(t, updateOptions{state: oldState})
+	w := newUpdateWorld(t, updateOptions{})
 	w.u.runFinish = func(context.Context, string) error {
 		err := os.MkdirAll(filepath.Join(w.pages, "p_1"), 0o700)
 		if err != nil {
@@ -655,6 +629,9 @@ func TestUpdateRollbackRemovesThePagesTheNewVersionMade(t *testing.T) {
 	if exitCode(t, err) != 1 {
 		t.Fatalf("exit: %v", err)
 	}
-	hasContent(t, w.state, oldState)
-	isGone(t, w.pages, w.pages+".prev")
+	hasContent(t, w.exe, oldProgram)
+	isGone(t, w.pages, w.pages+".prev", w.exe+".prev")
+	if len(w.cf.deploys) != 0 {
+		t.Error("deployed a Worker that isn't connected")
+	}
 }

@@ -563,7 +563,7 @@ func TestDoctorTellsNotInstalledFromOutOfDate(t *testing.T) {
 	if !strings.Contains(got.out, "Claude Code: installed\n") || !strings.Contains(got.out, "Codex: not installed") {
 		t.Errorf("after installing for Claude Code:\n%s", got.out)
 	}
-	stale := strings.ReplaceAll(mine, "say done", "/old/place/fusen hook stop --agent claude")
+	stale := strings.ReplaceAll(mine, "say done", "/old/place/fusen hook listen --agent claude")
 	err = os.WriteFile(settings, []byte(stale), 0o644)
 	if err != nil {
 		t.Fatal(err)
