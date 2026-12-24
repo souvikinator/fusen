@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,8 @@ type fakeGist struct {
 	requests []gist.Request
 	deleted  []string
 	fail     error
+	// remade is the id of the gist made when the page's own is gone from GitHub.
+	remade string
 }
 
 func (*fakeGist) Account(context.Context) (string, error) { return "octo", nil }
@@ -45,7 +48,7 @@ func (f *fakeGist) Publish(_ context.Context, req *gist.Request) (gist.Published
 		return gist.Published{}, f.fail
 	}
 	f.requests = append(f.requests, *req)
-	return gist.Published{ID: "abc123"}, nil
+	return gist.Published{ID: cmp.Or(f.remade, "abc123")}, nil
 }
 
 func (f *fakeGist) Delete(_ context.Context, id string) error {
@@ -1085,6 +1088,24 @@ func TestACopyFusenCantRememberIsTakenBack(t *testing.T) {
 			t.Errorf("pages taken off the Worker = %v", worker.deleted)
 		}
 	})
+}
+
+func TestOnlyAGistFusenDoesntKnowIsTakenBack(t *testing.T) {
+	t.Parallel()
+	for remade, deleted := range map[string][]string{"": nil, "def456": {"def456"}} {
+		h := newSharingHarness(t)
+		id := h.open("plan.html", "<p>v1</p>")
+		h.publish(id, targetGist)
+		h.write("plan.html", "<p>v2</p>")
+		h.gist.remade = remade
+		h.blockSaving(id)
+
+		h.publish(id)
+
+		if !slices.Equal(h.gist.deleted, deleted) {
+			t.Errorf("GitHub answered with gist %q: deleted %v, want %v", remade, h.gist.deleted, deleted)
+		}
+	}
 }
 
 func TestPreviewFlagsSecretsAndBigPagesForGistpreview(t *testing.T) {

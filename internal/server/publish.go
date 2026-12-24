@@ -472,10 +472,10 @@ func (s *Server) uploadTo(ctx context.Context, job *publishJob, targets []target
 	return records, missed, nil
 }
 
-// keepLink says how saving the link of a copy that just went out ended. A copy that is newly public and whose link
-// couldn't be saved is taken back, because the owner could never turn it off.
-func keepLink(saving error, wasLive bool, takeBack func() error) error {
-	if saving == nil || wasLive {
+// keepLink says how saving the link of a copy that just went out ended. When it couldn't be saved and fusen doesn't
+// know the copy from an earlier publish, the copy is taken back, because the owner could never turn it off.
+func keepLink(saving error, isKnown bool, takeBack func() error) error {
+	if saving == nil || isKnown {
 		return saving
 	}
 	return errors.Join(saving, takeBack())
