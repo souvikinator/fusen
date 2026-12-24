@@ -1,13 +1,14 @@
-import { html, useCallback, useEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
+import { html, useEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
 import { fetchFile, PAGE_API, request, SITE, STALE } from './api.js';
 import { Text, Toggle, useCopy } from './components.js';
 import { Icon } from './icons.js';
+import { isBehind, isLive, isOn, placesBehind, titlesOf } from './published.js';
 import { ERROR_TOAST_MS, placeTitle, plural } from './util.js';
 
-// paused is what a place that is on but doesn't work says in its row, and stuck what the Share icon's tip says then. A
-// paused wifi link has one cause and one fix, so it says what it means and offers the fix (again); a Cloudflare link
-// can stop for several reasons, so the server says which in one line and the docs say what to do. notSetUp is what a
-// place nobody connected yet says once its switch is pressed: until then it is only a place to share to.
+// paused is what a place that is on but doesn't work says in its row. A paused wifi link has one cause and one fix, so
+// it says what it means and offers the fix (again); a Cloudflare link can stop for several reasons, so the server says
+// which in one line and the docs say what to do. notSetUp is what a place nobody connected yet says once its switch is
+// pressed: until then it is only a place to share to.
 const PLACES = {
   cloudflare: {
     where: 'Anyone with the link, anywhere',
@@ -15,14 +16,12 @@ const PLACES = {
     off: 'The link stops working for everyone.',
     yes: 'Turn off',
     paused: 'The link doesn’t work',
-    stuck: 'the Cloudflare link doesn’t work',
   },
   wifi: {
     where: 'People on your network',
     off: 'People on your network lose the page.',
     yes: 'Turn off',
     paused: 'Paused: made on another network',
-    stuck: 'Same wifi is paused',
     again: {
       line: 'It works again when you’re back on that network.',
       label: 'Share on this network',
@@ -62,18 +61,6 @@ function Notice({ notice }) {
   `;
 }
 
-const isOn = (target) => target.state !== 'off';
-const isLive = (target) => target.state === 'live';
-
-// A place that missed the latest version shows people an older one, until a publish reaches it.
-const isBehind = (target, version) => isLive(target) && target.version !== version?.number;
-
-const titlesOf = (targets) => targets.map((target) => placeTitle(target.name));
-
-// placesBehind names the places people see an older version on, or is '' when every live place has the latest.
-export const placesBehind = (state) =>
-  state ? titlesOf(state.targets.filter((target) => isBehind(target, state.version))).join(' or ') : '';
-
 const formatDate = (iso) => {
   const date = new Date(iso);
   const day = date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
@@ -92,38 +79,6 @@ function missedText({ version, targets, missed }) {
   const took = titlesOf(targets.filter((target) => isLive(target) && !isBehind(target, version))).join(' and ');
   const reasons = missed.map(({ name, reason }) => `${placeTitle(name)}: ${reason}`).join('; ');
   return `Version ${version.number} is on ${took}, but not on ${reasons}`;
-}
-
-// The sharing state loads with the page, when Share opens, and whenever the server says a place works differently now
-// (news), so an open panel and the Share icon's dot change by themselves.
-function useSharingState({ isOpen, news, flash }) {
-  const [state, setState] = useState(null);
-  const load = useCallback(async () => {
-    try {
-      setState(await request('GET', `${PAGE_API}/sharing`));
-    } catch (error) {
-      flash(`Couldn't load sharing: ${error.message}`, ERROR_TOAST_MS);
-    }
-  }, [flash]);
-  useEffect(() => {
-    if (isOpen) {
-      void load();
-    }
-  }, [isOpen, load]);
-  useEffect(() => {
-    void load();
-  }, [news, load]);
-  return { state, load };
-}
-
-// stuckPlace says which place is on but can't reach people: a wifi link made on another network or now at another
-// address, or a Cloudflare link that expired or the Worker lost. Null when every place that is on works.
-export function stuckPlace(state) {
-  const target = state?.targets.find((place) => place.state === 'paused' || place.addressChanged);
-  if (!target) {
-    return null;
-  }
-  return target.state === 'paused' ? PLACES[target.name].stuck : `${placeTitle(target.name)} has a new address`;
 }
 
 // A confirm asks what its publish would send: turning a place on shares the latest version there; an update or a
@@ -234,8 +189,7 @@ function useSave() {
   };
 }
 
-export function useSharing(isOpen, { news, loads, flash, onPublished, onNeedsCheck }) {
-  const { state, load } = useSharingState({ isOpen, news, flash });
+export function useSharing({ state, load }, { loads, flash, onPublished, onNeedsCheck }) {
   const { busy, work } = useWork(load, flash);
   const [confirm, setConfirm] = useState(null);
   useFreshConfirm({ confirm, setConfirm, loads, flash });

@@ -137,6 +137,21 @@ test('the selection bubble hands over to the composer', () => {
   assert.deepEqual([next.bubble, next.composer], [null, composer]);
 });
 
+test('opening a thread, a panel or the Comment tool takes the selection bubble away', () => {
+  const selected = { ...initialUi, hasPages: true, bubble: { anchor: 'a' } };
+  const openings = [
+    { type: 'togglePopover', id: 'c_1' },
+    { type: 'goto', id: 'c_1' },
+    { type: 'togglePanel', panel: 'list' },
+    { type: 'openPanel', panel: 'share' },
+    { type: 'key', key: 'p' },
+    { type: 'key', key: 'c' },
+  ];
+  for (const action of openings) {
+    assert.equal(uiReducer(selected, action).bubble, null, JSON.stringify(action));
+  }
+});
+
 test('a page posting "pin" gets a comment box only while the Comment tool is on', () => {
   const pin = { type: 'pin', composer };
   assert.equal(uiReducer(initialUi, pin).composer, null);

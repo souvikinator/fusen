@@ -90,7 +90,7 @@ func (t wifiTarget) takeDown(_ context.Context, pageID string) error {
 // another network pauses or works again, and one made here may point at an old address.
 func (s *Server) networkMoved(shares []store.Share) {
 	for _, share := range shares {
-		s.hub.publish(share.PageID, eventSharing)
+		s.tellSharing(share.PageID)
 	}
 }
 

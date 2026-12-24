@@ -166,17 +166,27 @@ function PinLayer({ app, pins, clear, reveal }) {
   `;
 }
 
-function useActions({ data, dispatch, frame, toaster }) {
+function useActions({ data, dispatch, toaster, clearSelection }) {
   const agentNow = useRef(data.agent.state);
   agentNow.current = data.agent.state;
-  const { post } = frame;
-  const clearSelection = useCallback(() => post('clearSelection'), [post]);
   const onAsked = useCallback(() => {
     if (agentNow.current === 'offline') {
       toaster.flash(OFFLINE_ASK);
     }
   }, [toaster]);
   return usePageActions({ reload: data.reload, dispatch, flash: toaster.flash, clearSelection, onAsked });
+}
+
+// The text selected in the page is let go when a thread or a panel opens, like its Comment bubble. Text selected after
+// that stays.
+function useClearSelection({ openId, panel }, post) {
+  const clearSelection = useCallback(() => post('clearSelection'), [post]);
+  useEffect(() => {
+    if (openId !== null || panel !== null) {
+      clearSelection();
+    }
+  }, [openId, panel, clearSelection]);
+  return clearSelection;
 }
 
 function useLook(data, seen) {
@@ -204,7 +214,8 @@ function useBase() {
     name: IS_GUEST ? guestName.name : '',
   });
   useRememberFold(ui.isFolded);
-  const actions = useActions({ data, dispatch, frame, toaster });
+  const clearSelection = useClearSelection(ui, frame.post);
+  const actions = useActions({ data, dispatch, toaster, clearSelection });
   const theme = useTheme(frame.post);
   const isPhone = useIsPhone();
   return { ui, dispatch, frame, toaster, data, guestName, actions, theme, isPhone, serverVersion };

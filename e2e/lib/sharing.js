@@ -75,6 +75,7 @@ export function collaborator(page) {
 
   const compose = async (on) => {
     await page.getByRole('button', { name: 'Comment (C)' }).click();
+    await expect(content.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
     await content.locator(on).click();
     await expect(card.getByRole('textbox', { name: 'Comment' })).toBeVisible();
   };

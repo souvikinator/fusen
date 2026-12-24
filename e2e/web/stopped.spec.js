@@ -60,12 +60,12 @@ test('a collaborator’s tab never says that fusen isn’t running', async ({ si
   const link = await share.turnOn('Same wifi');
   const guest = collaborator(await join());
   await visit(guest.page, link);
+  await guest.compose('#first');
 
   await sandbox.fusen(['stop']);
   await expect(review.status).toHaveAccessibleName('fusen isn’t running');
 
   // The guest's tab has met the stopped fusen too once it fails to post.
-  await guest.compose('#first');
   await guest.card.getByRole('textbox', { name: 'Your name' }).fill('Ana');
   await guest.card.getByRole('textbox', { name: 'Comment' }).fill('Anyone?');
   await guest.card.getByRole('button', { name: 'Comment', exact: true }).click();

@@ -21,32 +21,40 @@ import { ERROR_TOAST_MS } from './util.js';
 
 const isGone = (error) => [404, 410].includes(error.status);
 
-const withName = (url, name) => (name ? `${url}?name=${encodeURIComponent(name)}` : url);
-
-export function usePageData({ onNewVersion, onServerBack, onServerVersion, flash, name }) {
-  const [data, setData] = useState(
-    () => SHIPPED_VIEW ?? { page: null, threads: [], people: [], agent: { state: 'offline' } },
-  );
-  // Why the server is lost, 'stopped' or 'updating', or null while it isn't.
-  const [serverLost, setServerLost] = useState(null);
-  // sharingNews counts the server's word that a place the page is shared to works differently now.
-  const [sharingNews, setSharingNews] = useState(0);
+// useNewest keeps the answer to the latest request for url: one that comes in after a later one's is dropped.
+function useNewest(url, first = null) {
+  const [answer, setAnswer] = useState(first);
   const latest = useRef(0);
-  const reload = useCallback(async () => {
+  const ask = useCallback(async () => {
     latest.current += 1;
     const asked = latest.current;
-    const next = await request('GET', PAGE_API);
+    const next = await request('GET', url);
+    if (asked === latest.current) {
+      setAnswer(next);
+    }
+    return next;
+  }, [url]);
+  return [answer, ask];
+}
+
+const withName = (url, name) => (name ? `${url}?name=${encodeURIComponent(name)}` : url);
+
+const NO_PAGE = { page: null, threads: [], people: [], agent: { state: 'offline' } };
+
+export function usePageData({ onNewVersion, onServerBack, onServerVersion, flash, name }) {
+  const [data, ask] = useNewest(PAGE_API, SHIPPED_VIEW ?? NO_PAGE);
+  // Why the server is lost, 'stopped' or 'updating', or null while it isn't.
+  const [serverLost, setServerLost] = useState(null);
+  // sharingNews counts the times the server said that the page is shared differently now.
+  const [sharingNews, setSharingNews] = useState(0);
+  const reload = useCallback(async () => {
+    const next = await ask();
     // A phone whose link was replaced or turned off is a guest now: only loading the page again gives it the guest's
     // page.
     if (IS_PHONE && next.role !== 'owner') {
       location.reload();
-      return next;
     }
-    if (asked === latest.current) {
-      setData(next);
-    }
-    return next;
-  }, []);
+  }, [ask]);
 
   useEffect(() => {
     const refresh = async () => {
@@ -109,9 +117,9 @@ async function hasHandledLive(event, reason, { reload, onReload, onBusy, onShari
     onBusy(reason);
     return true;
   }
-  // A place that works differently also changes which places are live, which the page's data says, so it loads too.
   if (event === 'sharing') {
     onSharing();
+    return true;
   }
   try {
     await reload();
@@ -236,6 +244,31 @@ export function useOverview() {
   return { overview, problem: failure?.message ?? '', isLost: failure instanceof UnreachableError, reload };
 }
 
+// The sharing state is asked for at the start, each time the page loads (loads: its file may have changed), when Share
+// opens, and whenever the server says the page is shared differently now (news).
+export function useSharingState({ isOpen, news, loads, flash }) {
+  const [state, ask] = useNewest(`${PAGE_API}/sharing`);
+  const load = useCallback(async () => {
+    try {
+      const { unchecked } = await ask();
+      if (unchecked) {
+        flash(`Couldn't check for unpublished changes: ${unchecked}`, ERROR_TOAST_MS);
+      }
+    } catch (error) {
+      flash(`Couldn't load sharing: ${error.message}`, ERROR_TOAST_MS);
+    }
+  }, [ask, flash]);
+  useEffect(() => {
+    if (isOpen) {
+      void load();
+    }
+  }, [isOpen, load]);
+  useEffect(() => {
+    void load();
+  }, [news, loads, load]);
+  return { state, load };
+}
+
 const PRINT_KEY = `fusen:published:${KEYS_FORMAT}:${PAGE_ID}`;
 
 export function usePublishedPrint({ version, isChanged, post }) {
@@ -249,32 +282,6 @@ export function usePublishedPrint({ version, isChanged, post }) {
     writeJson(PRINT_KEY, next);
     setPrint(next);
   }, []);
-}
-
-export function useFileChanged({ version, loads, flash }) {
-  const [isChanged, setChanged] = useState(null);
-  useEffect(() => {
-    let isCurrent = version !== null && loads > 0;
-    const check = async () => {
-      try {
-        const { changed } = await request('GET', `${PAGE_API}/published`);
-        if (isCurrent) {
-          setChanged(typeof changed === 'boolean' ? changed : null);
-        }
-      } catch (error) {
-        flash(`Couldn't check for unpublished changes: ${error.message}`, ERROR_TOAST_MS);
-      }
-    };
-    if (isCurrent) {
-      void check();
-    } else {
-      setChanged(null);
-    }
-    return () => {
-      isCurrent = false;
-    };
-  }, [version, loads, flash]);
-  return isChanged;
 }
 
 export function useShortcuts(dispatch) {

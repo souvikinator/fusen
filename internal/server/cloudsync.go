@@ -365,7 +365,7 @@ func (c *cloudSync) noteGone(pages, there []string) {
 		return
 	}
 	for _, pageID := range c.markGone(pages, there) {
-		c.s.hub.publish(pageID, eventSharing)
+		c.s.tellSharing(pageID)
 	}
 }
 
