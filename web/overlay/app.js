@@ -3,6 +3,7 @@ import {
   render,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -52,33 +53,35 @@ function usePins(numbered, ui, frame) {
   return placed.map((pin, index) => ({ ...pin, point: spots[index] }));
 }
 
+// useReveal scrolls the page to the pin of a thread, or of a comment being written (which has no id), if it's out of view.
 function useReveal(frame, clear) {
-  const { post, scroll } = frame;
+  const { scroll, scrollFor } = frame;
   return useCallback(
-    (point) => {
-      const top = point.y - scroll.current.y;
+    (id, y) => {
+      const top = y - scroll.current.y;
       if (top < clear.top + PIN_MARGIN || top > innerHeight - clear.bottom - PIN_MARGIN) {
-        post('reveal', { y: point.y, offset: clear.top + (innerHeight - clear.top - clear.bottom) / 2 });
+        scrollFor(id, y - (clear.top + (innerHeight - clear.top - clear.bottom) / 2));
       }
     },
-    [post, scroll, clear],
+    [scroll, scrollFor, clear],
   );
 }
 
+// The page is sent on its way before the thread's card is drawn, so the card is never seen where the page was.
 function useGotoFlash({ ui, dispatch, pins, reveal, post }) {
   const revealed = useRef(null);
   const target = pins.find(({ thread }) => thread.id === ui.flashId);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (ui.flashId !== null) {
       post('show', { id: ui.flashId });
     }
   }, [ui.flashId, post]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (ui.flashId === null) {
       revealed.current = null;
     } else if (target && revealed.current !== ui.flashId) {
       revealed.current = ui.flashId;
-      reveal(target.point);
+      reveal(ui.flashId, target.point.y);
     }
   }, [target, ui.flashId, reveal]);
   useEffect(() => {
@@ -102,12 +105,12 @@ function useUpdateNews(changes, notify, post) {
   }, [changes, notify, post]);
 }
 
-function useRevealOnPhone(isPhone, y, reveal) {
+function useRevealOnPhone(isPhone, id, y, reveal) {
   useEffect(() => {
     if (isPhone && y !== undefined) {
-      reveal({ y });
+      reveal(id, y);
     }
-  }, [isPhone, y, reveal]);
+  }, [isPhone, id, y, reveal]);
 }
 
 // openOf is the open thread beside its pin, or, when the page looked for it and couldn't place it, with no point: it
@@ -121,11 +124,14 @@ function openOf({ pins, numbered, openId, points }) {
   return unplaced && { ...unplaced, point: null };
 }
 
+// viewFor is the view a card is placed for: where the page is, or where it will be while it's on its way to the open thread.
+const viewFor = (openId, { landing, scroll }) => (landing?.id === openId ? landing : scroll.current);
+
 function PinLayer({ app, pins, clear, reveal }) {
   const { ui, dispatch, frame, look, actions, guest, isPhone, isUnread, numbered } = app;
   const open = openOf({ pins, numbered, openId: ui.openId, points: frame.spots.points });
-  useRevealOnPhone(isPhone, open?.point?.y ?? ui.composer?.y, reveal);
-  const scroll = frame.scroll.current;
+  useRevealOnPhone(isPhone, ui.openId, open?.point?.y ?? ui.composer?.y, reveal);
+  const scroll = viewFor(ui.openId, frame);
   const close = () => dispatch({ type: 'closePopovers' });
   const onComment = () => dispatch({ type: 'comment', composer: { anchor: ui.bubble.anchor, ...ui.bubble.pin } });
   return html`
@@ -138,7 +144,7 @@ function PinLayer({ app, pins, clear, reveal }) {
             point,
           }) => html`<${Pin} key=${thread.id} thread=${thread} number=${number} point=${point} look=${look}
             isOpen=${thread.id === ui.openId} isUnread=${isUnread(thread)} isFlashing=${thread.id === ui.flashId}
-            onFocus=${() => reveal(point)} onClick=${() => dispatch({ type: 'togglePopover', id: thread.id })} />`,
+            onFocus=${() => reveal(thread.id, point.y)} onClick=${() => dispatch({ type: 'togglePopover', id: thread.id })} />`,
         )}
         ${
           open &&
