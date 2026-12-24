@@ -50,6 +50,7 @@ type fakeServer struct {
 	health  string
 	startFn error
 	onStop  func()
+	ran     string // the path it was started by
 }
 
 func (f *fakeServer) StopToUpdate(context.Context) (int, error) {
@@ -60,7 +61,8 @@ func (f *fakeServer) StopToUpdate(context.Context) (int, error) {
 	return 0, client.ErrUnreachable
 }
 
-func (f *fakeServer) EnsureRunning(_ context.Context, _, version string) error {
+func (f *fakeServer) EnsureRunning(_ context.Context, executable, version string) error {
+	f.ran = executable
 	*f.log = append(*f.log, "start "+version)
 	return f.startFn
 }
@@ -195,6 +197,38 @@ func exitCode(t *testing.T, err error) int {
 		t.Fatalf("got %v, want an exit code", err)
 	}
 	return exit.code
+}
+
+// The path fusen is started by is the one it puts in the agents' hooks.
+func TestUpdateStartsFusenByThePathItsOwnerRunsItBy(t *testing.T) {
+	t.Parallel()
+	w := newUpdateWorld(t, updateOptions{})
+	link := filepath.Join(t.TempDir(), "fusen")
+	err := os.Symlink(w.exe, link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.u.a.env.Executable = link
+	finished := ""
+	w.u.runFinish = func(_ context.Context, executable string) error {
+		finished = executable
+		return nil
+	}
+	err = w.u.run(context.Background(), true)
+	if err != nil || finished != link {
+		t.Errorf("the new version's steps ran by %q (%v), want %q", finished, err, link)
+	}
+	hasContent(t, w.exe, newProgram)
+	target, err := os.Readlink(link)
+	if err != nil || target != w.exe {
+		t.Errorf("the link leads to %q (%v), want %q", target, err, w.exe)
+	}
+
+	w.u.a.env.Version = newVersion
+	err = w.u.finish(context.Background())
+	if err != nil || w.server.ran != link {
+		t.Errorf("fusen was started by %q (%v), want %q", w.server.ran, err, link)
+	}
 }
 
 func TestUpdateRefusesADevelopmentBuild(t *testing.T) {
