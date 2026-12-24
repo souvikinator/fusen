@@ -149,6 +149,22 @@ test('turning wifi off takes the link away, and on again shares the published ve
   await expect(share.note).toHaveText(/not published$/);
 });
 
+test('turning wifi on or off shows in the owner’s other tab by itself', async ({ site, sandbox, page, context }) => {
+  const review = await openReport(site, sandbox);
+  const secondTab = await context.newPage();
+  await reviewPage({ page: secondTab, sandbox, pageId: review.pageId }).open();
+  const other = sharePanel(secondTab);
+  await expect(other.tool).toHaveAccessibleName('Share');
+
+  await shareOnWifi(page);
+  await expect(other.tool).toHaveAccessibleName('Shared');
+
+  const share = sharePanel(page);
+  await share.open();
+  await share.turnOff('Same wifi');
+  await expect(other.tool).toHaveAccessibleName('Share');
+});
+
 test('a page with a secret needs a tick before it goes out, as a link or a file', async ({ site, sandbox, page }) => {
   const leaky = `<link rel="stylesheet" href="missing.css"><p id="first">token sk-${'a1B2'.repeat(10)}</p>`;
   await openReport(site, sandbox, leaky);

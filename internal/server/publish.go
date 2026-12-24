@@ -227,7 +227,6 @@ func (p *publishing) target(name string) (target, error) {
 func (s *Server) handlePublishing(mux *http.ServeMux) {
 	handle := func(pattern string, fn apiFunc) { mux.Handle(pattern, api(s.log, fn)) }
 	handle("GET /api/pages/{page}/sharing", s.sharingState)
-	handle("GET /api/pages/{page}/published", s.publishedState)
 	handle("POST /api/pages/{page}/publish/preview", s.previewPublish)
 	handle("POST /api/pages/{page}/publish", s.publish)
 	handle("PATCH /api/pages/{page}/publish/{target}", s.changeExpiry)
@@ -238,29 +237,40 @@ func (s *Server) handlePublishing(mux *http.ServeMux) {
 	s.handleShares(handle)
 }
 
+// A sharingView is all the owner's tabs know about where a page is published. Nothing else sent to them says it.
+type sharingView struct {
+	Version *store.Version `json:"version"`
+	// Changed says whether the page differs from the copy people see. It is null while nobody sees one, and when fusen
+	// couldn't tell, which Unchecked then gives the reason for.
+	Changed   *bool        `json:"changed"`
+	Unchecked string       `json:"unchecked,omitempty"`
+	Targets   []targetView `json:"targets"`
+}
+
 func (s *Server) sharingState(r *http.Request) (any, error) {
 	page, err := s.pageOr404(r)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{versionKey: s.latestVersion(page.ID), "targets": s.publishing.views(r.Context(), page.ID, nil)}, nil
-}
-
-func (s *Server) publishedState(r *http.Request) (any, error) {
-	page, err := s.pageOr404(r)
-	if err != nil {
-		return nil, err
+	view := sharingView{Version: s.latestVersion(page.ID), Targets: s.publishing.views(r.Context(), page.ID, nil)}
+	isLive := slices.ContainsFunc(view.Targets, func(place targetView) bool { return place.State == stateLive })
+	if !isLive || view.Version == nil || view.Version.Checksum == "" {
+		return view, nil
 	}
-	latest := s.latestVersion(page.ID)
-	if latest == nil || latest.Checksum == "" {
-		return map[string]any{"changed": nil}, nil
-	}
+	// A page that can't be packed still has places to turn off, so this doesn't fail the whole answer.
 	frozen, err := buildSnapshot(&page)
 	if err != nil {
-		return nil, err
+		s.log.Warn("compare with the published version", "page", page.ID, "err", err)
+		view.Unchecked = messageOf(err)
+		return view, nil
 	}
-	return map[string]any{"changed": frozen.Checksum != latest.Checksum}, nil
+	changed := frozen.Checksum != view.Version.Checksum
+	view.Changed = &changed
+	return view, nil
 }
+
+// tellSharing tells the owner's tabs that the page is shared differently now, so they ask for it again.
+func (s *Server) tellSharing(pageID string) { s.hub.publish(pageID, eventSharing) }
 
 func (s *Server) latestVersion(pageID string) *store.Version {
 	version, ok := s.store.LatestVersion(pageID)
@@ -351,8 +361,7 @@ func (s *Server) publish(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The owner's other tabs show which places are behind, too.
-	s.hub.publish(page.ID, eventSharing)
+	s.tellSharing(page.ID)
 	return map[string]any{
 		versionKey: sent.version, "missed": sent.missed, "inlined": job.inlined, "skipped": job.skipped,
 		"targets": s.publishing.views(r.Context(), page.ID, nil),
@@ -500,6 +509,7 @@ func (s *Server) changeExpiry(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.tellSharing(page.ID)
 	return place.view(r.Context(), page.ID, nil), nil
 }
 
@@ -514,6 +524,7 @@ func (s *Server) takeDown(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.tellSharing(page.ID)
 	return place.view(r.Context(), page.ID, nil), nil
 }
 

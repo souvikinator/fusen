@@ -113,8 +113,6 @@ type pageView struct {
 	Threads []store.Thread  `json:"threads"`
 	People  []people.Person `json:"people"`
 	Agent   agentView       `json:"agent"`
-	Live    []string        `json:"live"`
-	Version *store.Version  `json:"version,omitempty"`
 }
 
 func (s *Server) getPage(r *http.Request) (any, error) {
@@ -124,7 +122,7 @@ func (s *Server) getPage(r *http.Request) (any, error) {
 	}
 	return pageView{
 		Page: page, Threads: s.store.Threads(page.ID), People: s.peopleSeen(page.ID, people.OwnerKey),
-		Agent: s.agentOf(&page), Live: s.publishing.live(page.ID), Version: s.latestVersion(page.ID),
+		Agent: s.agentOf(&page),
 	}, nil
 }
 

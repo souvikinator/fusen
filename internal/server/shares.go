@@ -61,5 +61,6 @@ func (s *Server) revokeShare(r *http.Request) (any, error) {
 		return nil, err
 	}
 	s.sharesChanged(revoked.PageID)
+	s.tellSharing(revoked.PageID)
 	return map[string]any{"revoked": revoked.ID}, nil
 }

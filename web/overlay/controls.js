@@ -12,9 +12,10 @@ import {
   useBarDrag,
 } from './bar.js';
 import { IS_REPLACED_PHONE, SITE } from './api.js';
-import { useDismissOnPressOutside, useFileChanged, useOverview, usePublishedPrint } from './hooks.js';
+import { useDismissOnPressOutside, useOverview, usePublishedPrint, useSharingState } from './hooks.js';
 import { PagesPalette } from './palette.js';
-import { placesBehind, SharePanel, stuckPlace, useSharing } from './share.js';
+import { publishedNow } from './published.js';
+import { SharePanel, useSharing } from './share.js';
 import { agentStatus, barTools, commentHint, menuRows, spotNote } from './state.js';
 import { Sheet } from './thread.js';
 import { UpdateCard, UpdateDetails, updateToastOf, useUpdate } from './update.js';
@@ -147,7 +148,7 @@ export function Controls({ app, owner }) {
 }
 
 function usePublished({ app, remember }) {
-  const { frame, data, toaster } = app;
+  const { frame, toaster } = app;
   return useCallback(
     async (number) => {
       const keys = await frame.pageKeys();
@@ -155,23 +156,16 @@ function usePublished({ app, remember }) {
         if (keys) {
           remember(number, keys);
         }
-        await data.reload();
       } catch (error) {
-        toaster.flash(`Published, but couldn't refresh this view: ${error.message}`, ERROR_TOAST_MS);
+        toaster.flash(`Published, but couldn't remember this version: ${error.message}`, ERROR_TOAST_MS);
       }
     },
-    [frame, data, toaster, remember],
+    [frame, toaster, remember],
   );
 }
 
-function unpublishedCount(drift, isChanged) {
-  if (isChanged === null) {
-    return drift;
-  }
-  return isChanged ? Math.max(drift ?? 0, 1) : 0;
-}
-
-function ownerPill({ app, sharing, unpublished, version }) {
+function ownerPill({ app, sharing, published }) {
+  const { version, unpublished } = published;
   const { ui, frame } = app;
   if (ui.panel === 'share') {
     return null;
@@ -216,31 +210,26 @@ export function OwnerControls({ app }) {
     flash: toaster.flash,
     onDetails: openDetails,
   });
-  const isLive = data.live?.length > 0;
-  const version = isLive ? (data.version?.number ?? null) : null;
-  const isChanged = useFileChanged({ version, loads: frame.loads, flash: toaster.flash });
-  const remember = usePublishedPrint({ version, isChanged, post: frame.post });
+  const isSharing = ui.panel === 'share';
+  const { loads } = frame;
+  const loaded = useSharingState({ isOpen: isSharing, news: data.sharingNews, loads, flash: toaster.flash });
+  const published = publishedNow(loaded.state, frame.changes.unpublished);
+  const remember = usePublishedPrint({
+    version: published.version,
+    isChanged: loaded.state?.changed ?? null,
+    post: frame.post,
+  });
   const onPublished = usePublished({ app, remember });
   const onNeedsCheck = useCallback(() => dispatch({ type: 'openPanel', panel: 'share' }), [dispatch]);
-  const sharing = useSharing(ui.panel === 'share', {
-    news: data.sharingNews,
-    loads: frame.loads,
-    flash: toaster.flash,
-    onPublished,
-    onNeedsCheck,
-  });
-  const unpublished = unpublishedCount(frame.changes.unpublished, isChanged);
+  const sharing = useSharing(loaded, { loads, flash: toaster.flash, onPublished, onNeedsCheck });
   const close = () => dispatch({ type: 'closePanel' });
   const owner = {
     share: {
-      isOpen: ui.panel === 'share',
-      isLive,
-      unpublished,
-      behind: placesBehind(sharing.state),
-      stuck: stuckPlace(sharing.state),
+      ...published,
+      isOpen: isSharing,
       onClick: () => dispatch({ type: 'togglePanel', panel: 'share' }),
     },
-    sharePanel: html`<${SharePanel} sharing=${sharing} unpublished=${unpublished} flash=${toaster.flash} onClose=${close} />`,
+    sharePanel: html`<${SharePanel} sharing=${sharing} unpublished=${published.unpublished} flash=${toaster.flash} onClose=${close} />`,
     pages: {
       title: data.page?.title ?? '',
       isOpen: isListing,
@@ -254,7 +243,7 @@ export function OwnerControls({ app }) {
           toaster.flash('Opened in a new tab');
         }}
         onRemoved=${(id) => onPageRemoved({ id, hereId: data.page?.id, reload })} />`,
-    pill: ownerPill({ app, sharing, unpublished, version }),
+    pill: ownerPill({ app, sharing, published }),
     canUpdate: update.canUpdate,
     updateToast: update.toast,
     updatePanel: html`<${UpdateCard} info=${info} onNotNow=${close}

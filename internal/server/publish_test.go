@@ -171,6 +171,16 @@ func (h *sharingHarness) preview(pageID string, to ...string) previewBody {
 	return out
 }
 
+func (h *sharingHarness) sharing(pageID string) sharingView {
+	h.t.Helper()
+	var out sharingView
+	status := h.browser("GET", "/api/pages/"+pageID+"/sharing", nil, &out)
+	if status != http.StatusOK {
+		h.t.Fatalf("sharing: %d", status)
+	}
+	return out
+}
+
 func (h *sharingHarness) publish(pageID string, to ...string) (int, published) {
 	h.t.Helper()
 	request := map[string]any{"checksum": h.preview(pageID, to...).Checksum, "to": append([]string{}, to...)}
@@ -680,9 +690,7 @@ func TestLinksPauseOnOtherNetworks(t *testing.T) {
 	if h.server.guests.current != "" {
 		t.Error("the guest port stayed open for a link from another network")
 	}
-	var state struct{ Targets []targetView }
-	h.browser("GET", "/api/pages/"+id+"/sharing", nil, &state)
-	wifi := targetNamed(t, state.Targets, targetWifi)
+	wifi := targetNamed(t, h.sharing(id).Targets, targetWifi)
 	if wifi.State != statePaused || wifi.Link != "" {
 		t.Errorf("the panel should show the link as paused: %+v", wifi)
 	}
@@ -714,9 +722,7 @@ func TestShareSaysWhenTheLaptopsAddressOnTheNetworkChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var state struct{ Targets []targetView }
-	h.browser("GET", "/api/pages/"+id+"/sharing", nil, &state)
-	wifi = targetNamed(t, state.Targets, targetWifi)
+	wifi = targetNamed(t, h.sharing(id).Targets, targetWifi)
 	if wifi.State != stateLive || !wifi.AddressChanged || !strings.Contains(wifi.Link, "/s/"+moved.Token+"/") {
 		t.Errorf("a link shared from another address on this network: %+v", wifi)
 	}
@@ -1061,13 +1067,7 @@ func TestAStyleOnlyEditCountsAsUnpublished(t *testing.T) {
 	id := h.open("plan.html", `<style>.chip { color: gray }</style><p><span class="chip">ok</span></p>`)
 	changed := func() string {
 		t.Helper()
-		var out struct {
-			Changed *bool `json:"changed"`
-		}
-		status := h.browser("GET", "/api/pages/"+id+"/published", nil, &out)
-		if status != http.StatusOK {
-			t.Fatalf("published state: %d", status)
-		}
+		out := h.sharing(id)
 		if out.Changed == nil {
 			return "unknown"
 		}
@@ -1086,6 +1086,60 @@ func TestAStyleOnlyEditCountsAsUnpublished(t *testing.T) {
 	got = changed()
 	if got != "true" {
 		t.Errorf("after restyling the chip, changed should be true, not %s", got)
+	}
+	h.browser("DELETE", "/api/pages/"+id+"/publish/wifi", nil, nil)
+	got = changed()
+	if got != "unknown" {
+		t.Errorf("once nobody sees the page, changed should be unknown, not %s", got)
+	}
+}
+
+func TestSharingAnswersForAPageThatCantBeCompared(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	id := h.open("plan.html", "<p>x</p>")
+	h.publish(id, targetWifi)
+	err := os.Remove(filepath.Join(h.project, "plan.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := h.sharing(id)
+	if out.Changed != nil || out.Unchecked == "" {
+		t.Errorf("a page whose file is gone should say why it can't be compared: %+v", out)
+	}
+	wifi := targetNamed(t, out.Targets, targetWifi)
+	if wifi.State != stateLive || wifi.Link == "" {
+		t.Errorf("its link should still be there to turn off: %+v", wifi)
+	}
+}
+
+func TestEveryTabOfTheOwnerHearsHowAPlaceChanged(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	id := h.open("plan.html", "<p>x</p>")
+	otherTab := openTab(t, h.http.Client(), h.http.URL+"/api/pages/"+id+"/socket")
+	hears := func(what string) {
+		t.Helper()
+		for otherTab.next().Event != eventSharing {
+			// What the change wrote is news of its own, before this.
+			t.Logf("other news of %s", what)
+		}
+	}
+	h.publish(id, targetWifi)
+	hears("turning wifi on")
+	status := h.browser("PATCH", "/api/pages/"+id+"/publish/wifi", map[string]any{"expires": "never"}, nil)
+	if status != http.StatusOK {
+		t.Fatalf("change the expiry: %d", status)
+	}
+	hears("the new expiry")
+	status = h.browser("DELETE", "/api/pages/"+id+"/publish/wifi", nil, nil)
+	if status != http.StatusOK {
+		t.Fatalf("turn wifi off: %d", status)
+	}
+	hears("turning wifi off")
+	wifi := targetNamed(t, h.sharing(id).Targets, targetWifi)
+	if wifi.State != stateOff {
+		t.Errorf("wifi is %q, want off", wifi.State)
 	}
 }
 

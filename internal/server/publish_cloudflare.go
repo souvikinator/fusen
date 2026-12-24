@@ -250,6 +250,7 @@ func (s *Server) openOnPhone(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.tellSharing(record.PageID)
 	return map[string]any{"phone": record.Phone, "qr": qrRows(s.log, record.Phone)}, nil
 }
 
@@ -268,5 +269,6 @@ func (s *Server) closePhone(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.tellSharing(record.PageID)
 	return map[string]any{"phone": ""}, nil
 }
