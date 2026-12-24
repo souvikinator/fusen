@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 )
 
 var errNotObject = errors.New("not a JSON object")
@@ -72,6 +73,16 @@ func marshal(value any) ([]byte, error) {
 		return nil, fmt.Errorf("encode JSON: %w", err)
 	}
 	return bytes.TrimSuffix(out.Bytes(), []byte("\n")), nil
+}
+
+// saysTheSame compares two JSON texts by what they say: the order of an object's fields doesn't count.
+func saysTheSame(a, b []byte) (bool, error) {
+	var left, right any
+	err := errors.Join(json.Unmarshal(a, &left), json.Unmarshal(b, &right))
+	if err != nil {
+		return false, fmt.Errorf("parse JSON: %w", err)
+	}
+	return reflect.DeepEqual(left, right), nil
 }
 
 func (o *object) get(key string) json.RawMessage {

@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -134,6 +135,43 @@ func TestInstallKeepsUserConfigAndIsIdempotent(t *testing.T) {
 	agentsMD, err := os.ReadFile(filepath.Join(home, ".codex", "AGENTS.md"))
 	if err != nil || !strings.Contains(string(agentsMD), "<!-- fusen:begin -->") || strings.HasPrefix(string(agentsMD), "---") {
 		t.Errorf("AGENTS.md = %q", agentsMD)
+	}
+}
+
+// Claude Code writes a hook's fields in its own order when it saves its settings, and other tools add hooks after
+// fusen's.
+func TestHooksWrittenAgainByOthersAreStillUpToDate(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	settings := filepath.Join(home, ".claude", "settings.json")
+	install(t, Drivers[0], home, "/opt/bin/fusen", false)
+	var saved struct {
+		Hooks map[string][]any `json:"hooks"`
+	}
+	readJSON(t, settings, &saved)
+	other := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": "say done"}}}
+	saved.Hooks["Stop"] = append(append([]any{other}, saved.Hooks["Stop"]...), other)
+	want, err := json.Marshal(saved) // a map's fields are written in the order of the alphabet, unlike fusen's
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = os.WriteFile(settings, want, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	changes, _ := install(t, Drivers[0], home, "/opt/bin/fusen", false)
+	got, err := os.ReadFile(settings)
+	if changes.Changed != 0 || err != nil || !bytes.Equal(got, want) {
+		t.Errorf("installing again: %+v (%v)\n%s", changes, err, got)
+	}
+
+	install(t, Drivers[0], home, "/new/bin/fusen", false)
+	var moved hookFile
+	readJSON(t, settings, &moved)
+	stop := moved.Hooks["Stop"]
+	if len(stop) != 3 || stop[1].Hooks[0].Command != "exec /new/bin/fusen hook turn-ended --agent claude" {
+		t.Errorf("a fusen elsewhere should take the old one's place: %+v", stop)
 	}
 }
 

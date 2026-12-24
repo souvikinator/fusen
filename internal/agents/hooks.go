@@ -91,7 +91,7 @@ func setFusenHooks(settings *object, rows []hookRow) (bool, error) {
 	return found, nil
 }
 
-// withFusenHooks drops the event's fusen hooks, whatever version wrote them, and adds installing.
+// withFusenHooks puts installing in the place of the event's fusen hooks, whatever version wrote them, or last.
 func withFusenHooks(raw json.RawMessage, installing hookGroup) (groups json.RawMessage, had bool, err error) {
 	var old []object
 	if len(raw) > 0 {
@@ -100,21 +100,23 @@ func withFusenHooks(raw json.RawMessage, installing hookGroup) (groups json.RawM
 			return nil, false, fmt.Errorf("read hook groups: %w", err)
 		}
 	}
-	kept := make([]any, 0, len(old)+1)
+	kept, place := make([]any, 0, len(old)+1), 0
 	for i := range old {
 		group := &old[i]
 		others, dropped, groupErr := othersHooks(group.get("hooks"), installing.Hooks)
 		if groupErr != nil {
 			return nil, false, groupErr
 		}
-		had = had || dropped
 		if len(others) > 0 {
 			group.set("hooks", others)
 			kept = append(kept, group)
 		}
+		if !had {
+			place = len(kept)
+		}
+		had = had || dropped
 	}
-	kept = append(kept, installing)
-	groups, err = marshal(kept)
+	groups, err = marshal(slices.Insert(kept, place, any(installing)))
 	if err != nil {
 		return nil, false, fmt.Errorf("write hook groups: %w", err)
 	}
