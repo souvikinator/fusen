@@ -61,6 +61,12 @@ async function expectInView(review) {
   expect(card.y + card.height, 'the card ends above the toolbar').toBeLessThanOrEqual(bar.y + 1);
 }
 
+async function expectBesidePin(watched) {
+  const gaps = await watched.jsonValue();
+  expect(gaps.length, 'the card was on the page while it scrolled').toBeGreaterThan(5);
+  expect([...new Set(gaps)], 'the card is beside its pin in every frame').toHaveLength(1);
+}
+
 for (const [where, selector] of [
   ['in the middle of the page', '#middle'],
   ['at the very end of the page, which can’t scroll far enough to centre it', '#last'],
@@ -72,9 +78,7 @@ for (const [where, selector] of [
     await expect(review.pin(1)).toBeInViewport();
     await expect.poll(() => isStill(review)).toBe(true);
 
-    const gaps = await watched.jsonValue();
-    expect(gaps.length, 'the card was on the page while it scrolled').toBeGreaterThan(5);
-    expect([...new Set(gaps)], 'the card is beside its pin in every frame').toHaveLength(1);
+    await expectBesidePin(watched);
     await expectInView(review);
   });
 }
@@ -89,12 +93,15 @@ test('when the page stops somewhere else, the card is placed for where it stoppe
   await expectInView(review);
 });
 
-test('scrolling on the way there still leaves the card on the screen', async ({ site }) => {
+// Chrome says that the wheel's scroll ended, but the page goes on to the pin.
+test('turning the wheel on the way there leaves the card beside its pin', async ({ site }) => {
   const review = await commentOn(site, REPORT, '#last');
+  const watched = await watchCard(review);
   await pickFromList(review);
   await expect.poll(review.scrolledTo).toBeGreaterThan(200);
   await review.page.mouse.move(300, 300);
   await review.page.mouse.wheel(0, -200);
   await expect.poll(() => isStill(review)).toBe(true);
+  await expectBesidePin(watched);
   await expectInView(review);
 });

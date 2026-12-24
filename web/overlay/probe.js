@@ -113,6 +113,19 @@ function onScroll() {
   });
 }
 
+// The browser fires scrollend for a wheel or a finger that stops, even while the page's own smooth scroll goes on. So
+// the page has stopped only if the next frame finds it in the same place; if not, another scrollend follows.
+function onScrollEnd() {
+  const [x, y] = [scrollX, scrollY];
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      if (scrollX === x && scrollY === y) {
+        send('scrolled', { x, y });
+      }
+    }),
+  );
+}
+
 function onBrowseClick(event) {
   const control = controlOf(event.target);
   if (control) {
@@ -375,7 +388,7 @@ function start() {
   watchFrames(listenInFrame);
   addEventListener('message', onMessage);
   addEventListener('scroll', onScroll, { passive: true });
-  addEventListener('scrollend', () => send('scrolled', { x: scrollX, y: scrollY }));
+  addEventListener('scrollend', onScrollEnd);
   addEventListener('resize', place);
   addEventListener('load', place);
   addEventListener('load', refreshChanges);
