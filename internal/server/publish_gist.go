@@ -146,7 +146,7 @@ func (t *gistTarget) upload(ctx context.Context, job *publishJob) (func() error,
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), gistTimeout)
 	defer cancel()
-	previous, _ := t.s.store.GistOf(job.page.ID)
+	previous, wasLive := t.s.store.GistOf(job.page.ID)
 	filename := gistFilename(&job.page)
 	published, err := t.gist.Publish(ctx, &gist.Request{
 		ID:          previous.GistID,
@@ -158,14 +158,20 @@ func (t *gistTarget) upload(ctx context.Context, job *publishJob) (func() error,
 	if err != nil {
 		return nil, badGateway(err)
 	}
+	record := store.Gist{
+		PageID:   job.page.ID,
+		GistID:   published.ID,
+		Filename: filename,
+		Link:     gist.Link(settings.Viewer(), published.ID),
+		Version:  previous.Version,
+	}
+	err = keepLink(t.s.store.SetGist(record), wasLive, func() error { return t.gist.Delete(ctx, published.ID) })
+	if err != nil {
+		return nil, err
+	}
 	return func() error {
-		return t.s.store.SetGist(store.Gist{
-			PageID:   job.page.ID,
-			GistID:   published.ID,
-			Filename: filename,
-			Link:     gist.Link(settings.Viewer(), published.ID),
-			Version:  job.number,
-		})
+		record.Version = job.number
+		return t.s.store.SetGist(record)
 	}, nil
 }
 

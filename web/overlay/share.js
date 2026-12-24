@@ -393,7 +393,7 @@ function LiveBody({ target, sharing, flash }) {
     ${target.addressChanged && html`<p class="note warn">${ADDRESS_CHANGED}</p>`}
     <${LinkBody} target=${target} sharing=${sharing} flash=${flash} />
     ${target.warnings.map((notice) => html`<${Notice} notice=${notice} />`)}
-    ${canCatchUp && html`<p class="note warn">Still on version ${target.version}. Publish again to update it.</p>`}
+    ${canCatchUp && html`<p class="note warn">Still on ${target.version ? `version ${target.version}` : 'an older version'}. Publish again to update it.</p>`}
   `;
 }
 

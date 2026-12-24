@@ -122,7 +122,6 @@ func (t cloudflareTarget) upload(ctx context.Context, job *publishJob) (func() e
 		record.ExpiresAt = expiryTime(job.expiry)
 	}
 	record.Link = conn.URL + "/s/" + record.Token + "/"
-	record.Version = job.number
 	record.RenderedBy = t.s.version
 	base := "/s/" + record.Token
 	shell := t.s.guestShell(&job.page, base)
@@ -138,13 +137,21 @@ func (t cloudflareTarget) upload(ctx context.Context, job *publishJob) (func() e
 		ContentPolicy: guestContentPolicy(conn.URL),
 		Threads:       t.s.workerThreads(job.page.ID),
 	}
-	err = client.Put(context.WithoutCancel(ctx), page)
+	ctx, wasLive := context.WithoutCancel(ctx), t.isLive(job.page.ID)
+	err = client.Put(ctx, page)
 	if err != nil {
 		return nil, badGateway(err)
 	}
 	t.s.cloudSync.uploaded(job.page.ID)
 	t.s.cloudSync.found(client)
-	return func() error { return t.s.store.SetCloudflare(record) }, nil
+	err = keepLink(t.s.store.SetCloudflare(record), wasLive, func() error { return client.Delete(ctx, job.page.ID) })
+	if err != nil {
+		return nil, err
+	}
+	return func() error {
+		record.Version = job.number
+		return t.s.store.SetCloudflare(record)
+	}, nil
 }
 
 func (t cloudflareTarget) setExpiry(ctx context.Context, pageID string, at *store.Time) error {
