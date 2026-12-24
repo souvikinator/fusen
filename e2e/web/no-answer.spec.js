@@ -237,6 +237,9 @@ test('a private ask stays private when asked again, and outlasts a restart of fu
   const review = await report(site);
   await agent.startDeafTurn();
   await review.leave('Only for me', { mode: 'Ask agent privately' });
+  // This turn ends first: listenTo takes the page showing work as proof that its own turn has started.
+  await agent.endTurn();
+  await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
   const first = await review.listenTo(agent);
   expect(await first.handedOver).toContain('It is private');
   await agent.startDeafTurn();
