@@ -33,10 +33,10 @@ func TestThePagesListCountsTheThreadsWithAQuestionThatWaitsForTheAgent(t *testin
 	counts := func(when string, want int) {
 		t.Helper()
 		var overview struct {
-			Pages []summary `json:"pages"`
+			Pages []PageSummary `json:"pages"`
 		}
 		h.do("GET", "/api/overview", nil, &overview)
-		i := slices.IndexFunc(overview.Pages, func(item summary) bool { return item.ID == id })
+		i := slices.IndexFunc(overview.Pages, func(item PageSummary) bool { return item.ID == id })
 		if i < 0 {
 			t.Fatal("the page isn't listed")
 		}
@@ -68,10 +68,10 @@ func TestThePagesListCountsTheThreadsThatSayNoAnswer(t *testing.T) {
 	counts := func(when string, want int) {
 		t.Helper()
 		var overview struct {
-			Pages []summary `json:"pages"`
+			Pages []PageSummary `json:"pages"`
 		}
 		h.do("GET", "/api/overview", nil, &overview)
-		i := slices.IndexFunc(overview.Pages, func(item summary) bool { return item.ID == id })
+		i := slices.IndexFunc(overview.Pages, func(item PageSummary) bool { return item.ID == id })
 		if i < 0 {
 			t.Fatal("the page isn't listed")
 		}

@@ -7,7 +7,9 @@ import (
 	"testing"
 
 	"github.com/souvikinator/fusen/internal/login"
+	"github.com/souvikinator/fusen/internal/server"
 	"github.com/souvikinator/fusen/internal/sessions"
+	"github.com/souvikinator/fusen/internal/store"
 )
 
 func TestDoctorIsFineWithGistsThatWereNeverSetUp(t *testing.T) {
@@ -40,15 +42,15 @@ func TestDoctorFlagsAGistLoginThatStoppedWorking(t *testing.T) {
 	}
 }
 
-func page(title, session string, state sessions.State, waiting int) doctorPage {
-	p := doctorPage{Title: title, Session: session, Waiting: waiting}
-	p.Agent.State = state
-	return p
+func page(title, session string, state sessions.State, waiting int) server.PageSummary {
+	return server.PageSummary{
+		Title: title, Session: store.Optional(session), Waiting: waiting, Agent: server.PageAgent{State: state},
+	}
 }
 
 func TestDoctorNamesOnlyThePagesWhereQuestionsWait(t *testing.T) {
 	t.Parallel()
-	got := waitingChecks([]doctorPage{
+	got := waitingChecks([]server.PageSummary{
 		page("finished long ago", "s1", sessions.Offline, 0),
 		page("old agent, nothing asked", "", sessions.Offline, 0),
 		page("listening", "s2", sessions.Listening, 2),

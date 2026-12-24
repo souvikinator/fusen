@@ -126,7 +126,14 @@ func (s *Server) getPage(r *http.Request) (any, error) {
 	}, nil
 }
 
-type summary struct {
+// An Overview is what /api/overview answers: every page, and what fusen knows about updates.
+type Overview struct {
+	Pages  []PageSummary  `json:"pages"`
+	Update map[string]any `json:"update"`
+}
+
+// A PageSummary is a page in the overview.
+type PageSummary struct {
 	ID       string         `json:"id"`
 	Title    string         `json:"title"`
 	File     string         `json:"file"`
@@ -140,12 +147,15 @@ type summary struct {
 	Unanswered int `json:"unanswered"`
 	// Waiting counts the threads with an ask that waits to go to the agent.
 	Waiting     int          `json:"waiting"`
-	OpenThreads []threadLine `json:"openThreads"`
+	OpenThreads []ThreadLine `json:"openThreads"`
 	Heard       []heard      `json:"heard"`
-	Agent       struct {
-		Label store.Optional `json:"label"`
-		State sessions.State `json:"state"`
-	} `json:"agent"`
+	Agent       PageAgent    `json:"agent"`
+}
+
+// PageAgent is the agent of a page in the overview.
+type PageAgent struct {
+	Label store.Optional `json:"label"`
+	State sessions.State `json:"state"`
 }
 
 type heard struct {
@@ -153,7 +163,8 @@ type heard struct {
 	At store.Time `json:"at"`
 }
 
-type threadLine struct {
+// A ThreadLine is an open thread of a page in the overview.
+type ThreadLine struct {
 	ID        string              `json:"id"`
 	Status    store.CommentStatus `json:"status"`
 	Body      string              `json:"body"`
@@ -161,20 +172,20 @@ type threadLine struct {
 	Answered  bool                `json:"answered,omitempty"`
 }
 
-func (s *Server) summaries() []summary {
+func (s *Server) summaries() []PageSummary {
 	pages := s.store.Pages()
-	out := make([]summary, 0, len(pages))
+	out := make([]PageSummary, 0, len(pages))
 	for i := range pages {
 		out = append(out, s.summaryOf(&pages[i]))
 	}
 	return out
 }
 
-func (s *Server) summaryOf(page *store.Page) summary {
-	item := summary{
+func (s *Server) summaryOf(page *store.Page) PageSummary {
+	item := PageSummary{
 		ID: page.ID, Title: page.Title, File: page.File, Folder: homeShortened(page.Cwd),
 		Session: page.Session, URL: pagePath(page.ID), ActiveAt: page.UpdatedAt,
-		Live: s.publishing.live(page.ID), OpenThreads: []threadLine{}, Heard: []heard{},
+		Live: s.publishing.live(page.ID), OpenThreads: []ThreadLine{}, Heard: []heard{},
 	}
 	for _, thread := range s.store.Threads(page.ID) {
 		item.count(&thread)
@@ -190,7 +201,7 @@ func (s *Server) summaryOf(page *store.Page) summary {
 
 // count adds a thread to its page's summary: whether it is open or says No answer, when it was last written in, and
 // when someone other than the owner last wrote.
-func (item *summary) count(thread *store.Thread) {
+func (item *PageSummary) count(thread *store.Thread) {
 	if thread.Unanswered() {
 		item.Unanswered++
 	}
@@ -199,7 +210,7 @@ func (item *summary) count(thread *store.Thread) {
 	}
 	if thread.Status != store.CommentResolved {
 		item.Open++
-		line := threadLine{
+		line := ThreadLine{
 			ID: thread.ID, Status: thread.Status, Body: thread.Body, Withdrawn: thread.Withdrawn,
 			Answered: thread.Answered(),
 		}
@@ -242,7 +253,7 @@ func homeShortened(folder string) string {
 }
 
 func (s *Server) overview(*http.Request) (any, error) {
-	return map[string]any{"pages": s.summaries(), "update": s.updates.view()}, nil
+	return Overview{Pages: s.summaries(), Update: s.updates.view()}, nil
 }
 
 func (s *Server) openPage(r *http.Request) (any, error) {

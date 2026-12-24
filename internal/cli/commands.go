@@ -20,6 +20,7 @@ import (
 	"github.com/souvikinator/fusen/internal/client"
 	"github.com/souvikinator/fusen/internal/config"
 	"github.com/souvikinator/fusen/internal/plain"
+	"github.com/souvikinator/fusen/internal/server"
 	"github.com/souvikinator/fusen/internal/store"
 )
 
@@ -158,9 +159,7 @@ func runList(ctx context.Context, a *app, all bool) error {
 		a.printf("fusen is not running\n")
 		return nil
 	}
-	var listed struct {
-		Pages []listedPage `json:"pages"`
-	}
+	var listed server.Overview
 	err := a.client.Do(ctx, http.MethodGet, "/api/overview", nil, &listed)
 	if err != nil {
 		return err
@@ -169,7 +168,7 @@ func runList(ctx context.Context, a *app, all bool) error {
 	scoped := session != "" && !all
 	pages := listed.Pages
 	if scoped {
-		pages = slices.DeleteFunc(pages, func(page listedPage) bool { return page.Session != session })
+		pages = slices.DeleteFunc(pages, func(page server.PageSummary) bool { return string(page.Session) != session })
 	}
 	switch {
 	case len(pages) == 0 && scoped:
@@ -186,11 +185,11 @@ func runList(ctx context.Context, a *app, all bool) error {
 	return nil
 }
 
-func (a *app) printPage(page *listedPage) {
+func (a *app) printPage(page *server.PageSummary) {
 	a.printf("%s  %s  %s%s\n", page.ID, page.Title, address.Base(a.cfg.Port), page.URL)
 	owner := ""
 	if page.Session != "" {
-		owner = "  session " + page.Session
+		owner = "  session " + string(page.Session)
 	}
 	a.printf("    %s%s\n", page.File, owner)
 	for _, thread := range page.OpenThreads {
@@ -205,21 +204,6 @@ func (a *app) printPage(page *listedPage) {
 		}
 		a.printf("    %s (%s) %s\n", thread.ID, status, body)
 	}
-}
-
-type listedPage struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	File        string `json:"file"`
-	Session     string `json:"session"`
-	URL         string `json:"url"`
-	OpenThreads []struct {
-		ID        string              `json:"id"`
-		Status    store.CommentStatus `json:"status"`
-		Body      string              `json:"body"`
-		Withdrawn bool                `json:"withdrawn"`
-		Answered  bool                `json:"answered"`
-	} `json:"openThreads"`
 }
 
 func sharesCmd(ctx context.Context, a *app) *cobra.Command {
@@ -266,16 +250,7 @@ func (a *app) sharing(ctx context.Context) bool {
 }
 
 func listShares(ctx context.Context, a *app) error {
-	var listed struct {
-		Shares []struct {
-			ID        string      `json:"id"`
-			PageID    string      `json:"pageId"`
-			Title     string      `json:"title"`
-			Link      string      `json:"link"`
-			ExpiresAt *store.Time `json:"expiresAt"`
-		} `json:"shares"`
-		Warning string `json:"warning"`
-	}
+	var listed server.WifiLinks
 	err := a.client.Do(ctx, http.MethodGet, "/api/shares", nil, &listed)
 	if err != nil {
 		return err
@@ -287,14 +262,25 @@ func listShares(ctx context.Context, a *app) error {
 		a.printf("Nothing is shared on the wifi.\n")
 		return nil
 	}
-	for _, share := range listed.Shares {
-		expires := "never expires"
-		if share.ExpiresAt != nil {
-			expires = "expires " + share.ExpiresAt.Local().Format("Jan 2 15:04")
-		}
-		a.printf("%s  %s  (%s)\n    %s\n", share.ID, share.Title, expires, share.Link)
+	for i := range listed.Shares {
+		a.printShare(&listed.Shares[i])
 	}
 	return nil
+}
+
+func (a *app) printShare(share *server.WifiLink) {
+	expires := "never expires"
+	if share.ExpiresAt != nil {
+		expires = "expires " + share.ExpiresAt.Local().Format("Jan 2 15:04")
+	}
+	a.printf("%s  %s  (%s)\n", share.ID, share.Title, expires)
+	switch {
+	case share.Paused:
+		a.printf("    Paused: it only works on the network it was made on.\n")
+	case share.Link != "":
+		// A link that is neither paused nor there is one the warning above explains.
+		a.printf("    %s\n", share.Link)
+	}
 }
 
 func installCmd(a *app) *cobra.Command {

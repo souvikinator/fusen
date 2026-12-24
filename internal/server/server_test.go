@@ -408,7 +408,7 @@ func TestOverviewHomeAndFavicon(t *testing.T) {
 	h.do("POST", "/api/pages/"+newer+"/comments", map[string]any{"body": "look"}, nil)
 
 	var overview struct {
-		Pages []summary `json:"pages"`
+		Pages []PageSummary `json:"pages"`
 	}
 	h.do("GET", "/api/overview", nil, &overview)
 	if len(overview.Pages) != 2 || overview.Pages[0].ID != newer || overview.Pages[1].ID != older {
@@ -446,10 +446,10 @@ func TestOverviewSaysWhatThePagesListNeeds(t *testing.T) {
 	h.do("POST", "/api/comments/"+mine.Comment.ID+"/reply?session=s1", map[string]string{"body": "done"}, &answer)
 
 	var overview struct {
-		Pages []summary `json:"pages"`
+		Pages []PageSummary `json:"pages"`
 	}
 	h.do("GET", "/api/overview", nil, &overview)
-	byID := map[string]summary{}
+	byID := map[string]PageSummary{}
 	for _, item := range overview.Pages {
 		byID[item.ID] = item
 	}

@@ -7,7 +7,14 @@ import (
 	"github.com/souvikinator/fusen/internal/store"
 )
 
-type shareView struct {
+// WifiLinks is what /api/shares answers: the wifi links that are on, and why they have no address when they don't.
+type WifiLinks struct {
+	Shares  []WifiLink `json:"shares"`
+	Warning string     `json:"warning,omitempty"`
+}
+
+// A WifiLink is a page's link on the wifi. One that is paused was made on another network, and has no address here.
+type WifiLink struct {
 	ID        string      `json:"id"`
 	PageID    string      `json:"pageId"`
 	Title     string      `json:"title"`
@@ -18,13 +25,13 @@ type shareView struct {
 	QR        []string    `json:"qr,omitempty"`
 }
 
-func (s *Server) shareViews(ctx context.Context, shares []store.Share) ([]shareView, error) {
+func (s *Server) shareViews(ctx context.Context, shares []store.Share) ([]WifiLink, error) {
 	base, baseErr := s.guests.base(ctx)
 	ip, ipErr := s.guests.address()
-	views := make([]shareView, 0, len(shares))
+	views := make([]WifiLink, 0, len(shares))
 	for i := range shares {
 		share := &shares[i]
-		view := shareView{
+		view := WifiLink{
 			ID: share.ID, PageID: share.PageID, CreatedAt: share.CreatedAt, ExpiresAt: share.ExpiresAt,
 			Paused: ipErr != nil || !onNetwork(share.Network, ip),
 		}
@@ -48,11 +55,11 @@ func (s *Server) handleShares(handle func(pattern string, fn apiFunc)) {
 
 func (s *Server) listShares(r *http.Request) (any, error) {
 	views, err := s.shareViews(r.Context(), s.store.AllActiveShares())
-	result := map[string]any{"shares": views}
+	links := WifiLinks{Shares: views}
 	if err != nil {
-		result["warning"] = err.Error()
+		links.Warning = err.Error()
 	}
-	return result, nil
+	return links, nil
 }
 
 func (s *Server) revokeShare(r *http.Request) (any, error) {
