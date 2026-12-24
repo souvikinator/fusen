@@ -18,8 +18,8 @@ import (
 
 	"github.com/souvikinator/fusen/internal/config"
 	"github.com/souvikinator/fusen/internal/people"
-	"github.com/souvikinator/fusen/internal/presence"
 	"github.com/souvikinator/fusen/internal/safefile"
+	"github.com/souvikinator/fusen/internal/sessions"
 	"github.com/souvikinator/fusen/internal/store"
 )
 
@@ -209,7 +209,7 @@ type SyncRequest struct {
 
 // Agent is a page's agent session state, for the owner's phone.
 type Agent struct {
-	State presence.State `json:"state"`
+	State sessions.State `json:"state"`
 	Label string         `json:"label,omitempty"`
 }
 

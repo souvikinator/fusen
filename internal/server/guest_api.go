@@ -18,7 +18,7 @@ import (
 	"github.com/souvikinator/fusen/internal/overlay"
 	"github.com/souvikinator/fusen/internal/people"
 	"github.com/souvikinator/fusen/internal/plain"
-	"github.com/souvikinator/fusen/internal/presence"
+	"github.com/souvikinator/fusen/internal/sessions"
 	"github.com/souvikinator/fusen/internal/store"
 	"github.com/souvikinator/fusen/internal/token"
 	"github.com/souvikinator/fusen/web"
@@ -286,7 +286,7 @@ func (s *Server) guestView(r *http.Request) (any, error) {
 		pageKey:    map[string]any{"id": page.ID, "title": page.Title},
 		"threads":  s.guestThreads(page.ID, viewer),
 		"people":   s.peopleSeen(page.ID, people.KeyOf(viewer)),
-		"agent":    agentView{State: presence.Offline},
+		"agent":    agentView{State: sessions.Offline},
 		versionKey: map[string]any{"number": version.Number, "createdAt": version.CreatedAt},
 	}, nil
 }

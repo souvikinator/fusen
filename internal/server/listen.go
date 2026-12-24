@@ -87,7 +87,7 @@ func (s *Server) Serve(ctx context.Context, ownerListener, contentListener net.L
 	}
 	wg.Wait()
 	background.Wait()
-	s.presence.Close()
+	s.sessions.Close()
 	return err
 }
 

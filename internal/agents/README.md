@@ -243,7 +243,7 @@ Where a chat runs decides what the plugin has to do:
 An ask the agent got and then stopped on (Esc, a model error, a kill) is marked `unansweredAt`, and
 the page says `No answer` with an Ask again button. The mark goes on only when the turn that
 **received** the ask has ended, or its agent process went away, with no agent reply in the thread
-since the ask was sent. `internal/handoff/lost.go` follows each hand-over in memory for that:
+since the ask was sent. `internal/sessions/asks.go` follows each hand-over in memory for that:
 
 1. The hand-over names the asks, the session and the agent process (`owner`).
 2. The turn that gets them is the one running when a typed prompt takes them (`pending-comments`),
@@ -252,7 +252,9 @@ since the ask was sent. `internal/handoff/lost.go` follows each hand-over in mem
 3. The `confirm` can come before the turn starts (Claude Code, Codex) or after it, even after it
    ended (a plugin whose post resolves with the turn): the mark waits for both the confirm and the
    end.
-4. A `release` forgets the hand-over, and an agent reply clears the mark, even a late one.
+4. A turn that hasn't ended after two hours is given up on: the page stops saying the agent works, and
+   what the turn got is marked too.
+5. A `release` forgets the hand-over, and an agent reply clears the mark, even a late one.
 
 The order of events per agent:
 
