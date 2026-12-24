@@ -19,15 +19,18 @@ const withoutPopovers = (state) => ({
   isSheetFolded: false,
 });
 
+// What opens takes the place of everything else that is open, and of the Comment bubble on selected text.
+const cleared = (state) => ({ ...withoutPopovers(state), bubble: null, panel: null });
+
 // Comment mode starts with the page clear: an open panel, such as the Comments list on a phone, would take the click
 // meant for the page.
 function withMode(state, mode) {
-  return mode === 'comment' ? { ...withoutPopovers(state), mode, bubble: null, panel: null } : { ...state, mode };
+  return mode === 'comment' ? { ...cleared(state), mode } : { ...state, mode };
 }
 
 const docked = { isSheetFolded: false };
 
-const togglePanel = (state, panel) => ({ ...withoutPopovers(state), panel: state.panel === panel ? null : panel });
+const togglePanel = (state, panel) => ({ ...cleared(state), panel: state.panel === panel ? null : panel });
 
 function onKey(state, key) {
   switch (key.toLowerCase()) {
@@ -64,25 +67,13 @@ const transitions = {
       : state,
   comment: (state, action) => ({ ...state, ...docked, composer: action.composer, bubble: null, panel: null }),
   selection: (state, action) => ({ ...state, bubble: action.bubble }),
-  togglePopover: (state, action) => ({
-    ...state,
-    ...docked,
-    openId: state.openId === action.id ? null : action.id,
-    composer: null,
-    panel: null,
-  }),
-  goto: (state, action) => ({
-    ...withoutPopovers(state),
-    mode: 'browse',
-    openId: action.id,
-    panel: null,
-    flashId: action.id,
-  }),
+  togglePopover: (state, action) => ({ ...cleared(state), openId: state.openId === action.id ? null : action.id }),
+  goto: (state, action) => ({ ...cleared(state), mode: 'browse', openId: action.id, flashId: action.id }),
   flashed: (state) => ({ ...state, flashId: null }),
   closePopovers: withoutPopovers,
   posted: (state) => ({ ...state, composer: null, mode: 'browse' }),
   togglePanel: (state, action) => togglePanel(state, action.panel),
-  openPanel: (state, action) => ({ ...withoutPopovers(state), panel: action.panel }),
+  openPanel: (state, action) => ({ ...cleared(state), panel: action.panel }),
   closePanel: (state) => ({ ...state, panel: null }),
   pageClick: (state) => ({ ...withoutPopovers(state), panel: null }),
   listTab: (state, action) => ({ ...state, listTab: action.tab }),

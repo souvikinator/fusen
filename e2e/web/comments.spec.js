@@ -165,6 +165,36 @@ test('ask about selected text, choosing who sees it with the keyboard', async ({
   await expect(review.card.getByRole('button', { name: 'Delete message' })).toHaveCount(1);
 });
 
+test('opening a thread or a panel lets go of the text selected in the page', async ({ site, page }) => {
+  site.write('report.html', PAGE);
+  const review = await site.open('report.html');
+  await review.leave('Since when?', { mode: 'Comment' });
+  const bubble = page.locator('.bubble');
+  const isSelected = () => review.frame.locator('body').evaluate(() => !globalThis.getSelection().isCollapsed);
+  const list = page.getByRole('dialog', { name: 'Comments' });
+  const select = async () => {
+    await review.frame.locator('#title').dblclick({ position: { x: 20, y: 15 } });
+    await expect(bubble).toBeVisible();
+    expect(await isSelected()).toBe(true);
+  };
+  const expectLetGo = async () => {
+    await expect(bubble).toHaveCount(0);
+    await expect.poll(isSelected).toBe(false);
+  };
+
+  await select();
+  await review.pin(1).click();
+  await expect(review.card.locator('.tnum')).toHaveText('#1');
+  await expectLetGo();
+
+  // The other way round, the thread gives way to the selection.
+  await select();
+  await expect(review.card).toHaveCount(0);
+  await page.getByRole('button', { name: /^Comments/ }).click();
+  await expect(list).toBeVisible();
+  await expectLetGo();
+});
+
 const STUCK = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sticky</title>
 <style>body{margin:0;font:16px/1.5 sans-serif} header,h2{position:sticky;margin:0;background:#eee}
 header{top:0;height:60px} h2{top:60px} section p{height:500px;margin:0} #line{margin:20px} .tall{height:2000px}
