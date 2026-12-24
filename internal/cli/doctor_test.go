@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/souvikinator/fusen/internal/login"
-	"github.com/souvikinator/fusen/internal/presence"
+	"github.com/souvikinator/fusen/internal/sessions"
 )
 
 func TestDoctorIsFineWithGistsThatWereNeverSetUp(t *testing.T) {
@@ -40,7 +40,7 @@ func TestDoctorFlagsAGistLoginThatStoppedWorking(t *testing.T) {
 	}
 }
 
-func page(title, session string, state presence.State, waiting int) doctorPage {
+func page(title, session string, state sessions.State, waiting int) doctorPage {
 	p := doctorPage{Title: title, Session: session, Waiting: waiting}
 	p.Agent.State = state
 	return p
@@ -49,11 +49,11 @@ func page(title, session string, state presence.State, waiting int) doctorPage {
 func TestDoctorNamesOnlyThePagesWhereQuestionsWait(t *testing.T) {
 	t.Parallel()
 	got := waitingChecks([]doctorPage{
-		page("finished long ago", "s1", presence.Offline, 0),
-		page("old agent, nothing asked", "", presence.Offline, 0),
-		page("listening", "s2", presence.Listening, 2),
-		page("asked while away", "s3", presence.Offline, 1),
-		page("asked an old agent", "", presence.Offline, 3),
+		page("finished long ago", "s1", sessions.Offline, 0),
+		page("old agent, nothing asked", "", sessions.Offline, 0),
+		page("listening", "s2", sessions.Listening, 2),
+		page("asked while away", "s3", sessions.Offline, 1),
+		page("asked an old agent", "", sessions.Offline, 3),
 	})
 	if len(got) != 2 {
 		t.Fatalf("checks = %+v", got)

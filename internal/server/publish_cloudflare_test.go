@@ -21,7 +21,7 @@ import (
 
 	"github.com/souvikinator/fusen/internal/cloudflare"
 	"github.com/souvikinator/fusen/internal/config"
-	"github.com/souvikinator/fusen/internal/presence"
+	"github.com/souvikinator/fusen/internal/sessions"
 	"github.com/souvikinator/fusen/internal/store"
 )
 
@@ -556,12 +556,15 @@ func TestThePhoneHearsHowTheAgentIsOnTheLaptop(t *testing.T) {
 		return agent
 	}
 	before := told()
-	if before.State != presence.Offline {
+	if before.State != sessions.Offline {
 		t.Errorf("with no agent session, the Worker heard %+v", before)
 	}
-	h.server.presence.Attach("s1", "claude")
+	_, isListening := h.server.sessions.Listen(sessions.Process{Session: "s1", Agent: "claude"})
+	if !isListening {
+		t.Fatal("nobody else listens, and still the session was taken")
+	}
 	after := told()
-	if after != (cloudflare.Agent{State: presence.Listening, Label: "Claude Code"}) {
+	if after != (cloudflare.Agent{State: sessions.Listening, Label: "Claude Code"}) {
 		t.Errorf("once the session listens, the Worker heard %+v", after)
 	}
 }

@@ -2,10 +2,12 @@ package handoff
 
 import (
 	"errors"
+	"os/exec"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/souvikinator/fusen/internal/presence"
+	"github.com/souvikinator/fusen/internal/sessions"
 	"github.com/souvikinator/fusen/internal/store"
 )
 
@@ -15,6 +17,8 @@ type asked struct {
 	page   store.Page
 	query  Query
 	handed Result
+	// kill ends the agent process, for a query that names one.
+	kill func()
 }
 
 func newAsked(t *testing.T, agent string) *asked {
@@ -23,6 +27,22 @@ func newAsked(t *testing.T, agent string) *asked {
 	page := f.page(t)
 	f.send(t, page.ID, store.NewComment{Body: "Is the chart right?"})
 	return &asked{f: f, page: page, query: Query{Session: "s1", Agent: agent}}
+}
+
+// newAskedOf is newAsked with an agent process that runs until it is killed.
+func newAskedOf(t *testing.T, agent string) *asked {
+	t.Helper()
+	a := newAsked(t, agent)
+	process := exec.Command("sleep", "60")
+	failOn(t, process.Start())
+	a.query.Owner = process.Process.Pid
+	a.kill = sync.OnceFunc(func() {
+		failOn(t, process.Process.Kill())
+		_, err := process.Process.Wait()
+		failOn(t, err)
+	})
+	t.Cleanup(a.kill)
+	return a
 }
 
 func (a *asked) thread(t *testing.T) store.Thread {
@@ -52,18 +72,25 @@ func (a *asked) run(t *testing.T, steps ...string) {
 			_, err := a.f.handoff.Release(a.handed.Handoff)
 			failOn(t, err)
 		case "start":
-			failOn(t, a.f.handoff.TurnStarted(a.query))
+			failOn(t, a.f.sessions.TurnStarted(a.query.Process(), a.query.Turn))
 		case "end":
-			failOn(t, a.f.handoff.TurnEnded(a.query))
+			failOn(t, a.f.sessions.TurnEnded(a.query.Process(), a.query.Turn))
+		case "wake":
+			woken := receive(t, a.f.waitAsync(a.query, time.Minute))
+			if woken.err != nil || woken.result.Status != StatusComments {
+				t.Fatalf("wake: %+v", woken)
+			}
+			a.handed = woken.result
 		case "gone":
-			failOn(t, a.f.handoff.OwnerGone(a.query.Session, a.query.Owner))
+			a.kill()
+			eventually(t, func() bool { return !a.f.sessions.InTurn(a.query.Process()) })
 		case "late start":
-			failOn(t, a.f.handoff.TurnStarted(a.query))
-			if a.f.presence.Of(a.query.Session).State == presence.Working {
+			failOn(t, a.f.sessions.TurnStarted(a.query.Process(), a.query.Turn))
+			if a.f.sessions.Of(a.query.Session).State == sessions.Working {
 				t.Fatalf("after %v the agent still works on a turn that is over", steps)
 			}
 		case "left":
-			failOn(t, a.f.handoff.SessionEnded(a.query))
+			failOn(t, a.f.sessions.Left(a.query.Process(), a.query.Turn))
 		case "reply":
 			_, err := a.f.store.AddComment(a.page.ID, store.NewComment{Body: "It is.", ParentID: a.thread(t).ID, Author: store.AuthorAgent})
 			failOn(t, err)
@@ -141,7 +168,7 @@ func TestATurnWhoseStartIsReportedAfterItsEndIsOver(t *testing.T) {
 
 	a.query.Turn = "second"
 	a.run(t, "start")
-	if a.f.presence.Of(a.query.Session).State != presence.Working {
+	if a.f.sessions.Of(a.query.Session).State != sessions.Working {
 		t.Error("the next turn does not show as working")
 	}
 }
@@ -151,12 +178,12 @@ func TestAnAskTheAgentAnsweredIsNeverMarked(t *testing.T) {
 	for name, steps := range map[string][]string{
 		"the answer comes in the turn":                    {"handover", "confirm", "start", "reply", "end", "unmarked"},
 		"the answer comes before a late confirm":          {"handover", "start", "reply", "end", "confirm", "unmarked"},
-		"the answer comes after the process went away":    {"handover", "confirm", "reply", "gone", "unmarked"},
+		"the answer comes before the process goes away":   {"wake", "confirm", "reply", "gone", "unmarked"},
 		"the turn end is reported twice after the answer": {"handover", "confirm", "start", "reply", "end", "end", "unmarked"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			newAsked(t, "claude").run(t, steps...)
+			newAskedOf(t, "claude").run(t, steps...)
 		})
 	}
 }
@@ -175,15 +202,15 @@ func TestAnAskIsMarkedWhenTheProcessThatGotItGoesAway(t *testing.T) {
 		steps  []string
 		marked bool
 	}{
-		{"killed in its turn", "pi", []string{"handover", "confirm", "start", "gone"}, true},
-		{"killed before its turn started", "claude", []string{"handover", "confirm", "gone"}, true},
-		{"on to another session in its turn", "claude", []string{"handover", "confirm", "start", "left"}, true},
-		{"killed before the hand-over was confirmed", "claude", []string{"handover", "gone", "confirm"}, false},
-		{"codex's daemon died in its turn", "codex", []string{"handover", "confirm", "start", "gone"}, true},
+		{"killed in its turn", "pi", []string{"wake", "confirm", "start", "gone"}, true},
+		{"killed before its turn started", "claude", []string{"wake", "confirm", "gone"}, true},
+		{"on to another session in its turn", "claude", []string{"wake", "confirm", "start", "left"}, true},
+		{"killed before the hand-over was confirmed", "claude", []string{"wake", "gone", "confirm"}, false},
+		{"codex's daemon died in its turn", "codex", []string{"wake", "confirm", "start", "gone"}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			a := newAsked(t, c.agent)
+			a := newAskedOf(t, c.agent)
 			a.run(t, c.steps...)
 			marked := a.thread(t).UnansweredAt != nil
 			if marked != c.marked {
@@ -221,9 +248,9 @@ func TestAnAskHandedToATurnThatIsStartingIsMarkedWhenThatTurnEnds(t *testing.T) 
 func TestAListenerWaitingForTheTurnToEndHandsTheAskToTheNextTurn(t *testing.T) {
 	t.Parallel()
 	a := newAsked(t, "pi")
-	failOn(t, a.f.handoff.TurnStarted(a.query))
+	failOn(t, a.f.sessions.TurnStarted(a.query.Process(), a.query.Turn))
 	waiting := a.f.waitAsync(a.query, time.Minute)
-	failOn(t, a.f.handoff.TurnEnded(a.query))
+	failOn(t, a.f.sessions.TurnEnded(a.query.Process(), a.query.Turn))
 	got := receive(t, waiting)
 	if got.err != nil || got.result.Status != StatusComments {
 		t.Fatalf("wait: %+v", got)
@@ -236,9 +263,9 @@ func TestAnAskNobodyAnsweredBeforeARestartStaysDeliveredAndANewTurnMarksNothing(
 	t.Parallel()
 	a := newAsked(t, "claude")
 	a.run(t, "handover", "confirm")
-	restarted := New(a.f.store, a.f.presence, func(string) string { return "" })
-	failOn(t, restarted.TurnStarted(a.query))
-	failOn(t, restarted.TurnEnded(a.query))
+	restarted := newTracker(a.f.store)
+	failOn(t, restarted.TurnStarted(a.query.Process(), ""))
+	failOn(t, restarted.TurnEnded(a.query.Process(), ""))
 	got := a.thread(t)
 	if got.UnansweredAt != nil || got.Status != store.CommentDelivered {
 		t.Errorf("a restart forgot the turns: the ask stays as it was: %+v", got)

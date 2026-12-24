@@ -16,8 +16,8 @@ import (
 	"github.com/souvikinator/fusen/internal/config"
 	"github.com/souvikinator/fusen/internal/gist"
 	"github.com/souvikinator/fusen/internal/login"
-	"github.com/souvikinator/fusen/internal/presence"
 	"github.com/souvikinator/fusen/internal/server"
+	"github.com/souvikinator/fusen/internal/sessions"
 	"github.com/souvikinator/fusen/internal/update"
 )
 
@@ -103,7 +103,7 @@ func doctorServer(ctx context.Context, a *app) []check {
 type doctorPage struct {
 	Title string `json:"title"`
 	Agent struct {
-		State presence.State `json:"state"`
+		State sessions.State `json:"state"`
 	} `json:"agent"`
 	Session string `json:"session"`
 	Waiting int    `json:"waiting"`
@@ -123,7 +123,7 @@ func waitingChecks(pages []doctorPage) []check {
 				false, fmt.Sprintf("%q: %s, but no agent session opened the page", page.Title, questionsWait(page.Waiting)),
 				"open it again from your agent's session (an agent too old to say its session can't own a page)",
 			})
-		case page.Agent.State == presence.Offline:
+		case page.Agent.State == sessions.Offline:
 			out = append(out, check{
 				false, fmt.Sprintf("%q: %s for its agent session, which isn't listening", page.Title, questionsWait(page.Waiting)),
 				"they go with its next turn: type something to it; if the session is closed, open the page from a new one",

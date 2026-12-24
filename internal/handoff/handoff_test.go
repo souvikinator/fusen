@@ -3,20 +3,25 @@ package handoff
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/souvikinator/fusen/internal/presence"
+	"github.com/souvikinator/fusen/internal/sessions"
 	"github.com/souvikinator/fusen/internal/store"
 )
 
 type fixture struct {
 	store    *store.Store
-	presence *presence.Tracker
+	sessions *sessions.Tracker
 	handoff  *Handoff
 	dir      string
+}
+
+func newTracker(st *store.Store) *sessions.Tracker {
+	return sessions.New(slog.New(slog.DiscardHandler), func(string) {}, st.MarkUnanswered)
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -26,10 +31,10 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tracker := presence.New(func(string) {})
+	tracker := newTracker(st)
 	return &fixture{
 		store:    st,
-		presence: tracker,
+		sessions: tracker,
 		handoff:  New(st, tracker, func(id string) string { return "http://127.0.0.1:4747/p/" + id + "/" }),
 		dir:      dir,
 	}
@@ -63,12 +68,19 @@ type waited struct {
 	err    error
 }
 
+// waitAsync starts a wait, and returns once it listens for the session or is already over.
 func (f *fixture) waitAsync(q Query, timeout time.Duration) <-chan waited {
 	out := make(chan waited, 1)
+	listening := f.sessions.Changed()
 	go func() {
 		result, err := f.handoff.Wait(context.Background(), q, timeout)
 		out <- waited{result, err}
 	}()
+	select {
+	case <-listening:
+	case got := <-out:
+		out <- got
+	}
 	return out
 }
 
@@ -100,7 +112,7 @@ func TestWaitDeliversSentCommentsOnce(t *testing.T) {
 	q := Query{Session: "s1", Agent: "claude"}
 
 	pending := f.waitAsync(q, time.Minute)
-	eventually(t, func() bool { return f.presence.Of("s1").State == presence.Listening })
+	eventually(t, func() bool { return f.sessions.Of("s1").State == sessions.Listening })
 	f.send(t, page.ID, store.NewComment{Body: "Show p95 too", Anchor: store.Anchor(`{"quote":"p99 spiked"}`)})
 
 	got := receive(t, pending)
@@ -112,8 +124,8 @@ func TestWaitDeliversSentCommentsOnce(t *testing.T) {
 			t.Errorf("text lacks %q:\n%s", want, got.result.Text)
 		}
 	}
-	if f.presence.Of("s1").State != presence.Working {
-		t.Errorf("after handing over, state = %s", f.presence.Of("s1").State)
+	if f.sessions.Of("s1").State != sessions.Working {
+		t.Errorf("after handing over, state = %s", f.sessions.Of("s1").State)
 	}
 	again, err := f.handoff.Pull(q)
 	if err != nil || again.Status != StatusNone {
@@ -128,13 +140,13 @@ func TestANewerListenerSupersedesTheOlder(t *testing.T) {
 	q := Query{Session: "s1"}
 
 	older := f.waitAsync(q, time.Minute)
-	eventually(t, func() bool { return f.presence.Of("s1").State == presence.Listening })
+	eventually(t, func() bool { return f.sessions.Of("s1").State == sessions.Listening })
 	newer := f.waitAsync(q, time.Minute)
 	got := receive(t, older)
 	if got.result.Status != StatusSuperseded {
 		t.Fatalf("older got %+v", got)
 	}
-	if f.presence.Of("s1").State != presence.Listening {
+	if f.sessions.Of("s1").State != sessions.Listening {
 		t.Fatal("the superseded listener must not mark the session gone")
 	}
 	f.send(t, page.ID, store.NewComment{Body: "only once"})
@@ -153,7 +165,7 @@ func TestTimeoutAndGoneAreReported(t *testing.T) {
 	if got.result.Status != StatusTimeout {
 		t.Fatalf("got %+v", got)
 	}
-	if f.presence.Of("s1").State != presence.Listening {
+	if f.sessions.Of("s1").State != sessions.Listening {
 		t.Fatal("between rounds the session still counts as listening")
 	}
 
@@ -163,14 +175,14 @@ func TestTimeoutAndGoneAreReported(t *testing.T) {
 		_, err := f.handoff.Wait(ctx, q, time.Minute)
 		done <- err
 	}()
-	eventually(t, func() bool { return f.presence.Of("s1").State == presence.Listening })
+	eventually(t, func() bool { return f.sessions.Of("s1").State == sessions.Listening })
 	cancel()
 	err := <-done
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v", err)
 	}
-	if f.presence.Of("s1").State != presence.Offline {
-		t.Fatalf("a waking agent that went away is offline, got %s", f.presence.Of("s1").State)
+	if f.sessions.Of("s1").State != sessions.Offline {
+		t.Fatalf("a waking agent that went away is offline, got %s", f.sessions.Of("s1").State)
 	}
 }
 
@@ -196,7 +208,7 @@ func TestCommentsTakenForAnAgentThatLeftAreGivenBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := New(st, presence.New(func(string) {}), func(id string) string { return id })
+	h := New(st, newTracker(st), func(id string) string { return id })
 	q := Query{Session: "s1"}
 
 	armed = true

@@ -11,7 +11,7 @@ import (
 	"github.com/souvikinator/fusen/internal/gist"
 	"github.com/souvikinator/fusen/internal/handoff"
 	"github.com/souvikinator/fusen/internal/login"
-	"github.com/souvikinator/fusen/internal/presence"
+	"github.com/souvikinator/fusen/internal/sessions"
 	"github.com/souvikinator/fusen/internal/store"
 	"github.com/souvikinator/fusen/internal/watch"
 )
@@ -45,7 +45,7 @@ type Server struct {
 	isUpdating bool
 
 	store    *store.Store
-	presence *presence.Tracker
+	sessions *sessions.Tracker
 	handoff  *handoff.Handoff
 	hub      *hub
 	watcher  *watch.Poller
@@ -91,9 +91,8 @@ func New(opts Options) (*Server, error) {
 		logger.Warn("state recovered", "what", note)
 	}
 	s.store = st
-	s.presence = presence.New(s.presenceChanged)
-	s.handoff = handoff.New(st, s.presence, s.pageURL)
-	s.presence.WhenOwnerGone(s.ownerGone)
+	s.sessions = sessions.New(logger, s.sessionChanged, st.MarkUnanswered)
+	s.handoff = handoff.New(st, s.sessions, s.pageURL)
 	s.watcher = watch.New(func(pageID string) { s.hub.publish(pageID, eventReload) })
 	s.guests = newGuestListener(opts.Config.GuestPort, logger, s.guestHandler(), st.AllActiveShares, s.networkMoved)
 	pruned, err := st.PruneShares(time.Now().Add(-sharesKeptFor))
@@ -105,19 +104,11 @@ func New(opts Options) (*Server, error) {
 	return s, nil
 }
 
-func (s *Server) presenceChanged(session string) {
+func (s *Server) sessionChanged(session string) {
 	for _, page := range s.store.PagesOfSession(session) {
 		s.hub.publish(page.ID, eventThreads)
 	}
 	s.cloudSync.changed()
-}
-
-// ownerGone marks the asks an agent process left unanswered when it exited.
-func (s *Server) ownerGone(session string, owner int) {
-	err := s.handoff.OwnerGone(session, owner)
-	if err != nil {
-		s.log.Error("mark unanswered asks of an agent that went away", "session", session, "err", err)
-	}
 }
 
 func (s *Server) pageURL(pageID string) string { return address.Base(s.cfg.Port) + pagePath(pageID) }

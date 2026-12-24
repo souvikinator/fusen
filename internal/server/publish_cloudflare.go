@@ -11,7 +11,7 @@ import (
 
 	"github.com/souvikinator/fusen/internal/cloudflare"
 	"github.com/souvikinator/fusen/internal/overlay"
-	"github.com/souvikinator/fusen/internal/presence"
+	"github.com/souvikinator/fusen/internal/sessions"
 	"github.com/souvikinator/fusen/internal/store"
 	"github.com/souvikinator/fusen/internal/token"
 )
@@ -213,7 +213,7 @@ func (s *Server) workerThreads(pageID string) []store.Thread {
 func (s *Server) workerAgent(pageID string) cloudflare.Agent {
 	page, ok := s.store.Page(pageID)
 	if !ok {
-		return cloudflare.Agent{State: presence.Offline}
+		return cloudflare.Agent{State: sessions.Offline}
 	}
 	agent := s.agentOf(&page)
 	return cloudflare.Agent{State: agent.State, Label: string(agent.Label)}

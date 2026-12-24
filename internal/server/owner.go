@@ -12,7 +12,7 @@ import (
 	"github.com/souvikinator/fusen/internal/handoff"
 	"github.com/souvikinator/fusen/internal/overlay"
 	"github.com/souvikinator/fusen/internal/people"
-	"github.com/souvikinator/fusen/internal/presence"
+	"github.com/souvikinator/fusen/internal/sessions"
 	"github.com/souvikinator/fusen/internal/store"
 )
 
@@ -92,11 +92,11 @@ func (s *Server) pageOr404(r *http.Request) (store.Page, error) {
 type agentView struct {
 	Name  store.Optional `json:"name"`
 	Label store.Optional `json:"label"`
-	State presence.State `json:"state"`
+	State sessions.State `json:"state"`
 }
 
 func (s *Server) agentOf(page *store.Page) agentView {
-	status := s.presence.Of(string(page.Session))
+	status := s.sessions.Of(string(page.Session))
 	name := status.Agent
 	if name == "" {
 		name = string(page.Agent)
@@ -146,7 +146,7 @@ type summary struct {
 	Heard       []heard      `json:"heard"`
 	Agent       struct {
 		Label store.Optional `json:"label"`
-		State presence.State `json:"state"`
+		State sessions.State `json:"state"`
 	} `json:"agent"`
 }
 
@@ -444,7 +444,7 @@ func (s *Server) turnStarted(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = s.handoff.TurnStarted(query)
+	err = s.sessions.TurnStarted(query.Process(), query.Turn)
 	if err != nil {
 		return nil, err
 	}
@@ -456,7 +456,7 @@ func (s *Server) turnEnded(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = s.handoff.TurnEnded(query)
+	err = s.sessions.TurnEnded(query.Process(), query.Turn)
 	if err != nil {
 		return nil, err
 	}
@@ -468,7 +468,7 @@ func (s *Server) sessionEnded(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = s.handoff.SessionEnded(query)
+	err = s.sessions.Left(query.Process(), query.Turn)
 	if err != nil {
 		return nil, err
 	}
