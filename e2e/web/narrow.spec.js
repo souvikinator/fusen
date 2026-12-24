@@ -31,10 +31,11 @@ test('in a narrow window, everything stays inside it and above the toolbar', asy
   }
   await review.tool('Comment (C)').click();
   await expect(review.frame.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
+  // Left of the toasts, which sit over the middle of the page's foot and take their own clicks.
+  const besideToasts = 100;
   for (const [x, y] of [
     [720, 300],
-    // Left of the toasts, which sit over the middle of the page's foot and take their own clicks.
-    [100, 650],
+    [besideToasts, 650],
   ]) {
     await page.mouse.click(x, y);
     await inWindow(review.card);
@@ -43,15 +44,23 @@ test('in a narrow window, everything stays inside it and above the toolbar', asy
   }
 
   await page.setViewportSize({ width: 680, height: 640 });
+  const toolbar = page.locator('.toolbar');
+  // The toolbar and the toasts above it move a moment after the window's size changes.
+  await expect
+    .poll(async () => {
+      const bar = await toolbar.boundingBox();
+      return bar.y + bar.height;
+    })
+    .toBeLessThan(640);
   const aboveBar = () =>
     expect
       .poll(async () => {
         const card = await review.card.boundingBox();
-        const bar = await page.locator('.toolbar').boundingBox();
+        const bar = await toolbar.boundingBox();
         return card.y >= 0 && card.y + card.height <= bar.y + 0.5;
       })
       .toBe(true);
-  await page.mouse.click(200, 500);
+  await page.mouse.click(besideToasts, 500);
   await aboveBar();
   await review.card.getByRole('textbox').fill('A note low on the page');
   await review.card.getByRole('textbox').press('Enter');

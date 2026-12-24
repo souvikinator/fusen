@@ -29,8 +29,7 @@ export function reviewPage({ page, sandbox, pageId }) {
     return comment;
   };
 
-  // An agent that ended its turn and now waits for comments. The turn ends only once the page shows working, which
-  // proves fusen has the turn the listener started.
+  // An agent that ended its turn and now waits for comments. The page has shown it working by then.
   const listenTo = async (agent) => {
     const turn = agent.startTurn();
     await expect(status).toHaveAccessibleName(/^Agent is working/);

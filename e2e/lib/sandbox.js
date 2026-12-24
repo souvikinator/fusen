@@ -71,14 +71,18 @@ export async function createSandbox() {
     NO_PROXY: '127.0.0.1,localhost',
   };
   // Never the blocking kind: `fusen stop` waits for the server to be gone, and only this process can reap it.
-  const fusen = (args, extra = {}) => {
+  // Agents give a hook its details as `input` and then close it. A hook waits for that end.
+  const fusen = (args, extra = {}, input = '') => {
     const running = run(program, args, { cwd: project, env: { ...env, ...extra } });
-    // Agents give a hook its details as input and then close it. A hook waits for that end.
-    running.child.stdin.end();
+    running.child.stdin.end(input);
     return running;
   };
   // For a command that keeps running, such as a listener. `remove` ends it.
-  const start = (args) => spawn(program, args, { cwd: project, env, stdio: ['ignore', 'ignore', 'pipe'] });
+  const start = (args, input = '') => {
+    const child = spawn(program, args, { cwd: project, env, stdio: ['pipe', 'ignore', 'pipe'] });
+    child.stdin.end(input);
+    return child;
+  };
   const api = async (route) => {
     const response = await fetch(`http://127.0.0.1:${port}${route}`);
     return response.json();

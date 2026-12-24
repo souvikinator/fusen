@@ -71,7 +71,7 @@ type updater struct {
 	versionOf func(ctx context.Context, executable string) (string, error)
 
 	to       string
-	exe      string
+	exe      string // the program's own file, which a.env.Executable may be a link to
 	fresh    string
 	hadPages bool
 }
@@ -215,7 +215,7 @@ func (u *updater) lead(ctx context.Context, release update.Release, dir string) 
 		{stepCheck, u.checkDownload},
 		{stepKeep, u.keepOld},
 		{stepInstall, u.install},
-		{stepFinish, func(ctx context.Context) error { return u.runFinish(ctx, u.exe) }},
+		{stepFinish, func(ctx context.Context) error { return u.runFinish(ctx, u.a.env.Executable) }},
 	}
 	failed := u.runTasks(ctx, tasks, true)
 	switch {
@@ -400,11 +400,7 @@ func (u *updater) restorePages(context.Context) error {
 }
 
 func (u *updater) finish(ctx context.Context) error {
-	exe, err := filepath.EvalSymlinks(u.a.env.Executable)
-	if err != nil {
-		return fmt.Errorf("find the fusen program: %w", err)
-	}
-	u.to, u.exe = u.a.env.Version, exe
+	u.to = u.a.env.Version
 	tasks := []task{
 		{stepStop, u.stopServer},
 		{stepData, u.migrateState},
@@ -454,10 +450,13 @@ func (u *updater) deployWorker(ctx context.Context) error {
 	return u.worker.waitForWorker(ctx, &conn)
 }
 
+// startServer starts fusen by the path its owner runs it by, not the file that path may link to: the server writes the
+// path it was started by into the agents' hooks.
 func (u *updater) startServer(ctx context.Context) error {
-	err := u.server.EnsureRunning(ctx, u.exe, u.a.env.Version)
+	executable := u.a.env.Executable
+	err := u.server.EnsureRunning(ctx, executable, u.a.env.Version)
 	if err != nil {
-		return fmt.Errorf("run %s serve: %w", u.exe, err)
+		return fmt.Errorf("run %s serve: %w", executable, err)
 	}
 	return nil
 }
