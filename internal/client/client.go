@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"syscall"
 	"time"
 
 	"github.com/souvikinator/fusen/internal/config"
@@ -215,12 +214,6 @@ func waitFor(ctx context.Context, tries int, isDone func() bool) error {
 	return errTimedOut
 }
 
-func processRuns(pid int) bool {
-	const probeOnly = syscall.Signal(0)
-	err := syscall.Kill(pid, probeOnly)
-	return err == nil || errors.Is(err, syscall.EPERM)
-}
-
 func rotate(logFile string) {
 	info, err := os.Stat(logFile)
 	if err == nil && info.Size() > maxLogBytes {
@@ -254,7 +247,7 @@ func (c *Client) halt(ctx context.Context, pid int, why stopRequest) error {
 	if err != nil {
 		return fmt.Errorf("stop fusen: %w", err)
 	}
-	err = waitFor(ctx, stopTries, func() bool { return !processRuns(pid) })
+	err = waitFor(ctx, stopTries, func() bool { return !proc.Exists(pid) })
 	if err != nil {
 		if errors.Is(err, errTimedOut) {
 			return fmt.Errorf("%w (pid %d)", ErrDidNotStop, pid)
