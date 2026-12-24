@@ -73,7 +73,6 @@ type updater struct {
 	to       string
 	exe      string
 	fresh    string
-	hadState bool
 	hadPages bool
 }
 
@@ -253,11 +252,7 @@ func (u *updater) checkDownload(ctx context.Context) error {
 }
 
 func (u *updater) keepOld(context.Context) error {
-	_, err := keep(u.exe, binaryMode)
-	if err != nil {
-		return err
-	}
-	u.hadState, err = keep(store.LegacyStateFile(u.a.cfg.Home), safefile.PrivateFile)
+	err := u.keepProgram()
 	if err != nil {
 		return err
 	}
@@ -319,25 +314,20 @@ func (u *updater) install(context.Context) error {
 	return nil
 }
 
-func keep(file string, mode fs.FileMode) (bool, error) {
-	data, exists, err := safefile.Read(file)
-	if err != nil || !exists {
-		return false, err
+func (u *updater) keepProgram() error {
+	program, err := os.ReadFile(u.exe)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", u.exe, err)
 	}
-	return true, safefile.Write(file+prevSuffix, data, mode)
+	return safefile.Write(u.exe+prevSuffix, program, binaryMode)
 }
 
 func (u *updater) removeKept() {
-	for _, file := range []string{u.exe + prevSuffix, store.LegacyStateFile(u.a.cfg.Home) + prevSuffix} {
-		err := os.Remove(file)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			u.a.printf("Couldn't remove %s: %v\n", file, err)
+	for _, kept := range []string{u.exe + prevSuffix, store.PagesDir(u.a.cfg.Home) + prevSuffix} {
+		err := os.RemoveAll(kept)
+		if err != nil {
+			u.a.printf("Couldn't remove %s: %v\n", kept, err)
 		}
-	}
-	kept := store.PagesDir(u.a.cfg.Home) + prevSuffix
-	err := os.RemoveAll(kept)
-	if err != nil {
-		u.a.printf("Couldn't remove %s: %v\n", kept, err)
 	}
 }
 
@@ -358,7 +348,7 @@ func (u *updater) rollBack(ctx context.Context, failed *stepError) error {
 	tasks := []task{
 		{"put back the old program", u.restoreProgram},
 		{stepStop, u.stopServer},
-		{"put back the old local data", u.restoreState},
+		{"put back the old local data", u.restorePages},
 		{"redeploy the old Worker", u.deployWorker},
 		{"start the old fusen", u.startServer},
 	}
@@ -393,31 +383,7 @@ func (u *updater) restoreProgram(context.Context) error {
 	return nil
 }
 
-func (u *updater) restoreState(context.Context) error {
-	err := u.restoreLegacyState()
-	if err != nil {
-		return err
-	}
-	return u.restorePages()
-}
-
-func (u *updater) restoreLegacyState() error {
-	file := store.LegacyStateFile(u.a.cfg.Home)
-	if u.hadState {
-		err := os.Rename(file+prevSuffix, file)
-		if err != nil {
-			return fmt.Errorf("restore %s: %w", file, err)
-		}
-		return nil
-	}
-	err := os.Remove(file)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("remove %s: %w", file, err)
-	}
-	return nil
-}
-
-func (u *updater) restorePages() error {
+func (u *updater) restorePages(context.Context) error {
 	pages := store.PagesDir(u.a.cfg.Home)
 	err := os.RemoveAll(pages)
 	if err != nil {

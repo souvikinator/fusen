@@ -43,8 +43,8 @@ type hookGroup struct {
 
 var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
 
-// hookNames are every hook fusen has installed, so installing again replaces what older versions wrote.
-var hookNames = []string{"listen", "resumed", "turn-ended", "session-ended", "pending-comments", "stop", "prompt", "ended", "interrupt"}
+// hookNames are every hook fusen installs.
+var hookNames = []string{"listen", "resumed", "turn-ended", "session-ended", "pending-comments"}
 
 // hookCommand is the shell command that runs a hook. A hook takes its parent for the agent, so exec has the shell the
 // agent starts it with make way: some shells, like Ubuntu's sh, otherwise stay as the parent.
@@ -150,24 +150,22 @@ func isFusenHook(other object, installing []commandHook) bool {
 		runsFusenHook(command)
 }
 
-// runsFusenHook reports whether command runs one of fusen's hooks, from any install path and any version: the program
-// is fusen (or the fusen.js older versions ran with node), its arguments are hook and a hook's name, then at most
-// --agent and the agent. A command that only mentions fusen, like `echo fusen hook stop`, is someone else's.
+// runsFusenHook reports whether command runs one of fusen's hooks, from any install path: the program is fusen, its
+// arguments are hook and a hook's name, then at most --agent and the agent. A command that only mentions fusen, like
+// `echo fusen hook listen`, is someone else's.
 func runsFusenHook(command string) bool {
 	words, ok := shellWords(command)
 	if !ok {
 		return false
 	}
-	for _, starter := range []string{"exec", "node"} {
-		if len(words) > 0 && words[0] == starter {
-			words = words[1:]
-		}
+	if len(words) > 0 && words[0] == "exec" {
+		words = words[1:]
 	}
 	if len(words) < 3 {
 		return false
 	}
 	program, args := path.Base(words[0]), words[1:]
-	if program != "fusen" && program != "fusen.js" || args[0] != "hook" || !slices.Contains(hookNames, args[1]) {
+	if program != "fusen" || args[0] != "hook" || !slices.Contains(hookNames, args[1]) {
 		return false
 	}
 	rest := args[2:]

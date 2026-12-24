@@ -14,7 +14,7 @@ import {
   whenLabel,
 } from './pages.js';
 import { readSeen, useStoredChoice } from './storage.js';
-import { placeTitle, plural } from './util.js';
+import { initial, placeTitle, plural } from './util.js';
 
 const VIEW_KEY = 'fusen:pages-view';
 const GAP = 12;
@@ -57,7 +57,7 @@ const withNews = (pages) => pages.map((page) => ({ ...page, fresh: newCount(page
 const Dot = ({ state }) => html`<span class="dot ${state}" />`;
 
 const Tile = ({ folder }) =>
-  html`<span class="tile" style=${`--tile:${tileColor(folder)}`} aria-hidden="true">${folderName(folder).slice(0, 1).toUpperCase()}</span>`;
+  html`<span class="tile" style=${`--tile:${tileColor(folder)}`} aria-hidden="true">${initial(folderName(folder))}</span>`;
 
 const Fact = ({ name, text, children }) =>
   html`<span class=${name} role="img" aria-label=${text} data-tip=${text}>${children}</span>`;

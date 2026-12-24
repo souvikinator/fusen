@@ -1,7 +1,6 @@
 package store
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -52,59 +51,6 @@ func mustComment(t *testing.T, s *Store, pageID string, input NewComment) Commen
 		t.Fatal(err)
 	}
 	return comment
-}
-
-func TestAStateFileWithAPageStatusStillLoads(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	old := `{"pages": {"p_1": {"id": "p_1", "file": "/x/r.html", "title": "R", "status": "done"}}, "comments": {}}`
-	writeLegacy(t, home, old)
-	s, err := Open(home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, ok := s.Page("p_1")
-	if !ok || page.Title != "R" {
-		t.Fatalf("page = %+v", page)
-	}
-}
-
-func TestLoadsTheJavaScriptStateFile(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	legacy := `{
-  "pages": {"p_1a2b3c4d": {"id": "p_1a2b3c4d", "file": "/x/r.html", "cwd": "/x", "session": null,
-    "agent": "claude", "title": "R", "status": "review",
-    "createdAt": "2026-10-30T09:13:22.195Z", "updatedAt": "2026-10-30T09:13:22.195Z"}},
-  "comments": {"c_00000001": {"id": "c_00000001", "pageId": "p_1a2b3c4d", "parentId": null,
-    "author": "user", "body": "hi", "anchor": {"quote": "p99"}, "status": "sent",
-    "createdAt": "2026-10-30T09:14:00.000Z", "sentAt": "2026-10-30T09:15:00.000Z"}}
-}`
-	writeLegacy(t, home, legacy)
-	s, err := Open(home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, ok := s.Page("p_1a2b3c4d")
-	if !ok || page.Agent != "claude" || page.Session != "" {
-		t.Fatalf("page = %+v", page)
-	}
-	threads := s.Threads("p_1a2b3c4d")
-	if len(threads) != 1 || string(threads[0].Anchor) != `{"quote": "p99"}` {
-		t.Fatalf("threads = %+v", threads)
-	}
-
-	raw, err := json.Marshal(threads[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
-		`"parentId":null`, `"createdAt":"2026-10-30T09:14:00.000Z"`, `"replies":[]`, `"sentAt":"2026-10-30T09:15:00.000Z"`,
-	} {
-		if !strings.Contains(string(raw), want) {
-			t.Errorf("JSON %s lacks %s", raw, want)
-		}
-	}
 }
 
 func TestSavesPrivatelyAndReloads(t *testing.T) {
@@ -252,7 +198,7 @@ func TestAChangeThatCannotBeSavedIsUndoneForThatPageOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	onDisk, err := decodePage(raw, fine.ID)
+	onDisk, err := decodePage(raw, fine.ID, firstFormat)
 	if err != nil || onDisk.Comments[0].HandoffID != handed.HandoffID {
 		t.Errorf("the saved page on disk = %+v (%v), in memory %+v", onDisk, err, handed)
 	}
@@ -764,40 +710,5 @@ func TestReopenTakesAThreadBackToWhereItWas(t *testing.T) {
 	_, err := s.Reopen(page.ID, "c_missing")
 	if !errors.Is(err, ErrNoComment) {
 		t.Errorf("reopen a missing comment: %v", err)
-	}
-}
-
-func TestOldDraftsLoadAsPrivateNotes(t *testing.T) {
-	t.Parallel()
-	home := t.TempDir()
-	old := `{
-  "pages": {"p_1a2b3c4d": {"id": "p_1a2b3c4d", "file": "/x/r.html", "cwd": "/x", "session": null, "agent": null,
-    "title": "R", "status": "review", "createdAt": "2026-10-30T09:13:22.195Z", "updatedAt": "2026-10-30T09:13:22.195Z"}},
-  "comments": {
-    "c_00000001": {"id": "c_00000001", "pageId": "p_1a2b3c4d", "parentId": null, "author": "user", "body": "mine",
-      "anchor": null, "status": "draft", "createdAt": "2026-10-30T09:14:00.000Z"},
-    "c_00000002": {"id": "c_00000002", "pageId": "p_1a2b3c4d", "parentId": null, "author": "guest", "body": "theirs",
-      "anchor": null, "status": "draft", "guestId": "g", "createdAt": "2026-10-30T09:15:00.000Z"},
-    "c_00000003": {"id": "c_00000003", "pageId": "p_1a2b3c4d", "parentId": "c_00000002", "author": "agent",
-      "body": "ok", "anchor": null, "status": "delivered", "createdAt": "2026-10-30T09:16:00.000Z"}}
-}`
-	writeLegacy(t, home, old)
-	s, err := Open(home, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]struct {
-		status  CommentStatus
-		private bool
-	}{
-		"c_00000001": {CommentPosted, true},
-		"c_00000002": {CommentPosted, false},
-		"c_00000003": {CommentPosted, false},
-	}
-	for id, w := range want {
-		got, ok := s.Comment(id)
-		if !ok || got.Status != w.status || got.Private != w.private {
-			t.Errorf("%s = %+v, want %s private=%v", id, got, w.status, w.private)
-		}
 	}
 }

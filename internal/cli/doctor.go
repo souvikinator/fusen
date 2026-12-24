@@ -90,9 +90,7 @@ func doctorServer(ctx context.Context, a *app) []check {
 		},
 		keyCheck(a.cfg),
 	}
-	var overview struct {
-		Pages []doctorPage `json:"pages"`
-	}
+	var overview server.Overview
 	err = a.client.Do(ctx, http.MethodGet, "/api/overview", nil, &overview)
 	if err != nil {
 		return append(out, check{false, "couldn't list pages: " + err.Error(), ""})
@@ -100,20 +98,12 @@ func doctorServer(ctx context.Context, a *app) []check {
 	return append(out, waitingChecks(overview.Pages)...)
 }
 
-type doctorPage struct {
-	Title string `json:"title"`
-	Agent struct {
-		State sessions.State `json:"state"`
-	} `json:"agent"`
-	Session string `json:"session"`
-	Waiting int    `json:"waiting"`
-}
-
 // waitingChecks are the pages with questions that no agent gets yet. A page with nothing waiting is fine, whatever
 // became of the session that opened it.
-func waitingChecks(pages []doctorPage) []check {
+func waitingChecks(pages []server.PageSummary) []check {
 	var out []check
-	for _, page := range pages {
+	for i := range pages {
+		page := &pages[i]
 		if page.Waiting == 0 {
 			continue
 		}

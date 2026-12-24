@@ -514,6 +514,30 @@ func TestAWrongCallSaysHowToCallIt(t *testing.T) {
 	}
 }
 
+func TestSharesSaysAWifiLinkIsPaused(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	page := w.openPage("plan.html", "<p>x</p>")
+	w.shutdown()
+	saved, err := store.Open(w.cfg.Home, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := store.Origin{Network: "203.0.113.0/24", Address: "203.0.113.7"}
+	share, err := saved.CreateShare(page, "a-token", elsewhere, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.restart()
+
+	got := w.run("", "shares")
+
+	want := share.ID + "  plan.html  (never expires)\n    Paused: it only works on the network it was made on.\n"
+	if got.code != 0 || !strings.HasSuffix(got.out, want) {
+		t.Errorf("a link made on another network: %d %q, want it to end in %q", got.code, got.out, want)
+	}
+}
+
 func TestDoctorTellsNotInstalledFromOutOfDate(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -539,7 +563,7 @@ func TestDoctorTellsNotInstalledFromOutOfDate(t *testing.T) {
 	if !strings.Contains(got.out, "Claude Code: installed\n") || !strings.Contains(got.out, "Codex: not installed") {
 		t.Errorf("after installing for Claude Code:\n%s", got.out)
 	}
-	stale := strings.ReplaceAll(mine, "say done", "/old/place/fusen hook stop --agent claude")
+	stale := strings.ReplaceAll(mine, "say done", "/old/place/fusen hook listen --agent claude")
 	err = os.WriteFile(settings, []byte(stale), 0o644)
 	if err != nil {
 		t.Fatal(err)

@@ -68,11 +68,6 @@ func HostOf(link string) string {
 	return link
 }
 
-// olderFile is how files saved before the secret moved to its own file kept it.
-type olderFile struct {
-	Secret string `json:"secret"`
-}
-
 // secretFile is where the connection's secret is kept, beside file.
 func secretFile(file string) string { return strings.TrimSuffix(file, filepath.Ext(file)) + ".secret" }
 
@@ -90,30 +85,16 @@ func Load(file string) (Connection, error) {
 	if err != nil {
 		return Connection{}, fmt.Errorf("read %s: %w", file, err)
 	}
-	conn.Secret, err = loadSecret(file, raw)
+	// Without its file the secret is empty, which is not connected.
+	secret, _, err := safefile.Read(secretFile(file))
 	if err != nil {
-		return Connection{}, err
+		return Connection{}, fmt.Errorf("read cloudflare connection: %w", err)
 	}
+	conn.Secret = strings.TrimSpace(string(secret))
 	if conn.URL == "" || conn.Secret == "" {
 		return Connection{}, ErrNotConnected
 	}
 	return conn, nil
-}
-
-func loadSecret(file string, raw []byte) (string, error) {
-	secret, exists, err := safefile.Read(secretFile(file))
-	if err != nil {
-		return "", fmt.Errorf("read cloudflare connection: %w", err)
-	}
-	if exists {
-		return strings.TrimSpace(string(secret)), nil
-	}
-	var older olderFile
-	err = json.Unmarshal(raw, &older)
-	if err != nil {
-		return "", fmt.Errorf("read %s: %w", file, err)
-	}
-	return older.Secret, nil
 }
 
 // Save writes the connection and its secret to private files.

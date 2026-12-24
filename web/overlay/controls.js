@@ -99,7 +99,7 @@ function panelPop({ app, owner, isMenuByKey }) {
   return content ? { key: `panel:${ui.panel}`, content } : sheetPop(app);
 }
 
-function changesPill(frame) {
+export function changesPill(frame) {
   if (frame.changes.count === 0) {
     return null;
   }

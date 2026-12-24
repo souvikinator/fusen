@@ -115,6 +115,33 @@ func TestStopWaitsUntilTheProcessIsGone(t *testing.T) {
 	}
 }
 
+func TestStopDoesntWaitForAnExitedProcessNobodyTookNoteOf(t *testing.T) {
+	t.Parallel()
+	process := exec.CommandContext(t.Context(), "sleep", "60")
+	err := process.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := newFusen(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/stop" {
+			// Until Wait, the killed process is a zombie of this one.
+			_ = process.Process.Kill()
+		}
+		_, _ = w.Write([]byte(`{"pid": ` + strconv.Itoa(process.Process.Pid) + `}`))
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+
+	_, err = New(fake.cfg).Stop(ctx)
+	if err != nil {
+		t.Errorf("Stop: %v", err)
+	}
+	_, killed := errors.AsType[*exec.ExitError](process.Wait())
+	if !killed {
+		t.Error("the killed process did not report an exit error")
+	}
+}
+
 func TestARestartForAnotherVersionSaysItIsUpdating(t *testing.T) {
 	t.Parallel()
 	const gone = `{"pid": 2147483646, "version": "v1"}`

@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,8 @@ type fakeGist struct {
 	requests []gist.Request
 	deleted  []string
 	fail     error
+	// remade is the id of the gist made when the page's own is gone from GitHub.
+	remade string
 }
 
 func (*fakeGist) Account(context.Context) (string, error) { return "octo", nil }
@@ -45,7 +48,7 @@ func (f *fakeGist) Publish(_ context.Context, req *gist.Request) (gist.Published
 		return gist.Published{}, f.fail
 	}
 	f.requests = append(f.requests, *req)
-	return gist.Published{ID: "abc123"}, nil
+	return gist.Published{ID: cmp.Or(f.remade, "abc123")}, nil
 }
 
 func (f *fakeGist) Delete(_ context.Context, id string) error {
@@ -989,6 +992,119 @@ func TestAPublishNoPlaceTookIsNoVersion(t *testing.T) {
 	version := h.server.latestVersion(id)
 	if version == nil || version.Number != 1 {
 		t.Errorf("a publish that reached nobody made a version: %+v", version)
+	}
+}
+
+// blockVersions makes the page's next version impossible to save, and returns how to make it possible again.
+func (h *sharingHarness) blockVersions(pageID string) (unblock func()) {
+	h.t.Helper()
+	versions := filepath.Join(store.PagesDir(h.server.cfg.Home), pageID, "versions")
+	err := os.WriteFile(versions, nil, 0o600)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return func() {
+		err := os.Remove(versions)
+		if err != nil {
+			h.t.Fatal(err)
+		}
+	}
+}
+
+// blockSaving makes everything about the page impossible to save.
+func (h *sharingHarness) blockSaving(pageID string) {
+	h.t.Helper()
+	file := filepath.Join(store.PagesDir(h.server.cfg.Home), pageID, "page.json")
+	err := os.Remove(file)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	err = os.MkdirAll(filepath.Join(file, "in the way"), 0o700)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+func TestACopyThatWentOutCanBeTurnedOffEvenIfItsVersionWasntSaved(t *testing.T) {
+	t.Parallel()
+	for _, place := range []string{targetGist, targetCloudflare} {
+		t.Run(place, func(t *testing.T) {
+			t.Parallel()
+			h := newSharingHarness(t)
+			worker := newFakeWorker(t)
+			worker.connect(h.server)
+			id := h.open("plan.html", "<p>x</p>")
+			unblock := h.blockVersions(id)
+			tab := openTab(t, h.http.Client(), h.http.URL+"/api/pages/"+id+"/socket")
+
+			status, _ := h.publish(id, place)
+			if status != http.StatusInternalServerError {
+				t.Fatalf("publishing without a place for the version: %d", status)
+			}
+			for heard := ""; heard != eventSharing; {
+				heard = tab.next().Event
+			}
+			view := targetNamed(t, h.sharing(id).Targets, place)
+			if view.State != stateLive || view.Link == "" || view.Version != 0 {
+				t.Errorf("a copy that is out, of a version that wasn't kept: %+v", view)
+			}
+
+			unblock()
+			status, out := h.publish(id)
+			again := targetNamed(t, out.Targets, place)
+			if status != http.StatusOK || again.Version != 1 || again.Link != view.Link {
+				t.Errorf("publishing again should bring the same link up to date: %d %+v", status, again)
+			}
+			status = h.browser("DELETE", "/api/pages/"+id+"/publish/"+place, nil, nil)
+			if status != http.StatusOK {
+				t.Errorf("turning it off: %d", status)
+			}
+		})
+	}
+}
+
+func TestACopyFusenCantRememberIsTakenBack(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	worker := newFakeWorker(t)
+	worker.connect(h.server)
+	id := h.open("plan.html", "<p>x</p>")
+	h.blockSaving(id)
+
+	for _, place := range []string{targetGist, targetCloudflare} {
+		status, _ := h.publish(id, place)
+		if status != http.StatusInternalServerError && status != http.StatusBadGateway {
+			t.Errorf("publishing to %s when nothing can be saved: %d", place, status)
+		}
+		if targetNamed(t, h.sharing(id).Targets, place).State != stateOff {
+			t.Errorf("%s says it is on", place)
+		}
+	}
+	if !slices.Equal(h.gist.deleted, []string{"abc123"}) {
+		t.Errorf("deleted gists = %v", h.gist.deleted)
+	}
+	worker.seen(func() {
+		if !slices.Equal(worker.deleted, []string{id}) {
+			t.Errorf("pages taken off the Worker = %v", worker.deleted)
+		}
+	})
+}
+
+func TestOnlyAGistFusenDoesntKnowIsTakenBack(t *testing.T) {
+	t.Parallel()
+	for remade, deleted := range map[string][]string{"": nil, "def456": {"def456"}} {
+		h := newSharingHarness(t)
+		id := h.open("plan.html", "<p>v1</p>")
+		h.publish(id, targetGist)
+		h.write("plan.html", "<p>v2</p>")
+		h.gist.remade = remade
+		h.blockSaving(id)
+
+		h.publish(id)
+
+		if !slices.Equal(h.gist.deleted, deleted) {
+			t.Errorf("GitHub answered with gist %q: deleted %v, want %v", remade, h.gist.deleted, deleted)
+		}
 	}
 }
 

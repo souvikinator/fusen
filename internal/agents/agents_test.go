@@ -72,7 +72,7 @@ func TestInstallKeepsUserConfigAndIsIdempotent(t *testing.T) {
 	}
 	existing := `{"model": "opus", "hooks": {"Stop": [
 	  {"hooks": [{"type": "command", "command": "say done"}]},
-	  {"hooks": [{"type": "command", "command": "node \"/old/margin/bin/fusen.js\" hook listen --agent claude"}]}
+	  {"hooks": [{"type": "command", "command": "/old/bin/fusen hook listen --agent claude"}]}
 	]}, "zebra": 1}`
 	err = os.WriteFile(settings, []byte(existing), 0o644)
 	if err != nil {
@@ -441,28 +441,28 @@ func TestCodexGetsExactlyTheStopAndPromptHooks(t *testing.T) {
 	}
 }
 
-func TestInstallingOverEveryOldRowLeavesOnlyTheNewOnes(t *testing.T) {
+func TestInstallingReplacesTheRowsOfAFusenElsewhere(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	writeFile(t, filepath.Join(home, ".claude", "settings.json"), `{"hooks": {
 	  "SessionStart": [{"matcher": "startup", "hooks": [{"type": "command", "command": "say hello"}]}],
 	  "Stop": [
 	    {"hooks": [{"type": "command", "command": "say done"}]},
-	    {"hooks": [{"type": "command", "command": "/opt/bin/fusen hook stop --agent claude", "asyncRewake": true, "timeout": 86400}]}
+	    {"hooks": [{"type": "command", "command": "/old/bin/fusen hook turn-ended --agent claude", "asyncRewake": true, "timeout": 86400}]}
 	  ],
-	  "StopFailure": [{"hooks": [{"type": "command", "command": "/opt/bin/fusen hook stop --agent claude", "asyncRewake": true, "timeout": 86400}]}],
+	  "StopFailure": [{"hooks": [{"type": "command", "command": "/old/bin/fusen hook turn-ended --agent claude", "asyncRewake": true, "timeout": 86400}]}],
 	  "Interrupt": [
 	    {"hooks": [{"type": "command", "command": "say stopped"}]},
-	    {"hooks": [{"type": "command", "command": "/opt/bin/fusen hook ended", "timeout": 10}]}
+	    {"hooks": [{"type": "command", "command": "/old/bin/fusen hook session-ended", "timeout": 10}]}
 	  ],
 	  "UserPromptSubmit": [
 	    {"hooks": [{"type": "command", "command": "say typed"}]},
-	    {"hooks": [{"type": "command", "command": "/opt/bin/fusen hook prompt --agent claude"}, {"type": "command", "command": "/opt/bin/fusen hook listen --agent claude", "asyncRewake": true}]}
+	    {"hooks": [{"type": "command", "command": "/old/bin/fusen hook pending-comments --agent claude"}, {"type": "command", "command": "/old/bin/fusen hook listen --agent claude", "asyncRewake": true}]}
 	  ]
 	}}`)
 	writeFile(t, filepath.Join(home, ".codex", "hooks.json"), `{"hooks": {
-	  "Stop": [{"hooks": [{"type": "command", "command": "/opt/bin/fusen hook stop --agent codex", "timeout": 3600, "statusMessage": "Waiting for your fusen comments"}]}],
-	  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "/opt/bin/fusen hook prompt --agent codex"}]}]
+	  "Stop": [{"hooks": [{"type": "command", "command": "/old/bin/fusen hook turn-ended --agent codex", "timeout": 3600, "statusMessage": "Waiting for your fusen comments"}]}],
+	  "UserPromptSubmit": [{"hooks": [{"type": "command", "command": "/old/bin/fusen hook pending-comments --agent codex"}]}]
 	}}`)
 
 	changes, _ := install(t, claude, home, "/opt/bin/fusen", false)
@@ -504,7 +504,7 @@ func TestInstallingOverEveryOldRowLeavesOnlyTheNewOnes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, old := range []string{"hook stop", "hook prompt", "statusMessage"} {
+	for _, old := range []string{"/old/bin", "statusMessage"} {
 		if strings.Contains(string(raw), old) {
 			t.Errorf("codex still has %q:\n%s", old, raw)
 		}

@@ -115,10 +115,9 @@ func (s *Server) newShare(pageID string, expiresAt *store.Time) (store.Share, er
 }
 
 // addressChanged says the laptop is at ip, another address on the link's network than the link went out with (a new
-// lease, or another network with the same addresses), so links shared before point at the old one. Links made before
-// fusen kept the address can't tell.
+// lease, or another network with the same addresses), so links shared before point at the old one.
 func addressChanged(share *store.Share, ip net.IP) bool {
-	return share.Address != "" && !ip.Equal(net.ParseIP(share.Address))
+	return !ip.Equal(net.ParseIP(share.Address))
 }
 
 func (s *Server) sharesHere(pageID string) []store.Share {

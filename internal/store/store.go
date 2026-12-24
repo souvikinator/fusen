@@ -36,13 +36,13 @@ var (
 const idBytes = 4
 
 type state struct {
-	Format     int                    `json:"format"`
-	Pages      map[string]*Page       `json:"pages"`
-	Comments   map[string]*Comment    `json:"comments"`
-	Versions   map[string]*Version    `json:"versions,omitempty"`
-	Shares     map[string]*Share      `json:"shares,omitempty"`
-	Gists      map[string]*Gist       `json:"gists,omitempty"`
-	Cloudflare map[string]*Cloudflare `json:"cloudflare,omitempty"`
+	Format     int
+	Pages      map[string]*Page
+	Comments   map[string]*Comment
+	Versions   map[string]*Version
+	Shares     map[string]*Share
+	Gists      map[string]*Gist
+	Cloudflare map[string]*Cloudflare
 
 	last time.Time
 }
@@ -56,24 +56,15 @@ func (d *state) now() Time {
 	return current
 }
 
-func (d *state) fillMissing() {
-	if d.Pages == nil {
-		d.Pages = map[string]*Page{}
-	}
-	if d.Comments == nil {
-		d.Comments = map[string]*Comment{}
-	}
-	if d.Versions == nil {
-		d.Versions = map[string]*Version{}
-	}
-	if d.Shares == nil {
-		d.Shares = map[string]*Share{}
-	}
-	if d.Gists == nil {
-		d.Gists = map[string]*Gist{}
-	}
-	if d.Cloudflare == nil {
-		d.Cloudflare = map[string]*Cloudflare{}
+func newState(format int) state {
+	return state{
+		Format:     format,
+		Pages:      map[string]*Page{},
+		Comments:   map[string]*Comment{},
+		Versions:   map[string]*Version{},
+		Shares:     map[string]*Share{},
+		Gists:      map[string]*Gist{},
+		Cloudflare: map[string]*Cloudflare{},
 	}
 }
 
@@ -82,6 +73,7 @@ type Store struct {
 	layout    layout
 	onChange  func(pageID string)
 	changed   *signal.Broadcast
+	steps     []step
 	recovered string
 
 	mu    sync.Mutex
@@ -89,28 +81,27 @@ type Store struct {
 	saved map[string][]byte // what each page's page.json holds
 }
 
-// Open loads or creates the store under home, upgrading old formats and the older layout.
+// Open loads or creates the store under home, upgrading old formats.
 func Open(home string, onChange func(pageID string)) (*Store, error) {
+	return openWith(home, onChange, steps)
+}
+
+func openWith(home string, onChange func(pageID string), steps []step) (*Store, error) {
 	if onChange == nil {
 		onChange = func(string) {}
 	}
-	s := &Store{layout: layout{home}, onChange: onChange, changed: signal.New(), data: newState(), saved: map[string][]byte{}}
-	raw, legacy, err := safefile.Read(s.layout.legacyState())
-	if err != nil {
-		return nil, err
+	s := &Store{
+		layout: layout{home}, onChange: onChange, changed: signal.New(), steps: steps, data: newState(formatAfter(steps)),
+		saved: map[string][]byte{},
 	}
-	if legacy {
-		err = s.migrateLegacy(raw)
-	} else {
-		err = s.loadPages()
-	}
+	err := s.loadPages()
 	if err != nil {
 		return nil, err
 	}
 	return s, nil
 }
 
-// Recovered says what Open had to set aside or leave behind to get going, if anything.
+// Recovered says what Open had to set aside to get going, if anything.
 func (s *Store) Recovered() string { return s.recovered }
 
 func (s *Store) loadPages() error {
@@ -135,11 +126,7 @@ func (s *Store) loadPages() error {
 		}
 	}
 	s.recovered = strings.Join(notes, "; ")
-	upgraded, err := migrate(&s.data, steps)
-	if err != nil {
-		return fmt.Errorf("open %s: %w", s.layout.pagesDir(), err)
-	}
-	if upgraded {
+	if migrate(&s.data, s.steps) {
 		err = s.save(slices.Collect(maps.Keys(s.data.Pages)))
 		if err != nil {
 			return fmt.Errorf("save the upgraded pages: %w", err)
@@ -156,7 +143,7 @@ func (s *Store) loadPage(pageID string) (note string, err error) {
 	if err != nil || !exists {
 		return "", err
 	}
-	file, err := decodePage(raw, pageID)
+	file, err := decodePage(raw, pageID, formatAfter(s.steps))
 	if errors.Is(err, errUnreadable) {
 		return setAside(s.layout.pageFile(pageID), err)
 	}
@@ -310,7 +297,7 @@ func (s *Store) restore(pageIDs []string) error {
 		if !saved {
 			continue
 		}
-		file, err := decodePage(raw, pageID)
+		file, err := decodePage(raw, pageID, formatAfter(s.steps))
 		if err != nil {
 			failed = errors.Join(failed, fmt.Errorf("undo the unsaved change to page %s: %w", pageID, err))
 			continue

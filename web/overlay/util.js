@@ -13,6 +13,12 @@ const DAY = 24 * HOUR;
 
 export const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
 
+// initial is the letter a name's avatar shows. An emoji takes two places in a string, so its first place alone is broken.
+export function initial(name) {
+  const [first = ''] = name;
+  return first.toUpperCase();
+}
+
 export function timeAgo(iso) {
   const seconds = (Date.now() - new Date(iso)) / 1000;
   if (seconds < MINUTE) {

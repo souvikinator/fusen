@@ -61,6 +61,7 @@ files = [
   'bar.js',
   'changes.js',
   'components.js',
+  'controls.js',
   'diff.js',
   'geometry.js',
   'host.js',
@@ -71,6 +72,8 @@ files = [
   'limits.js',
   'live.js',
   'markdown.js',
+  'pages.js',
+  'palette.js',
   'removal.js',
   'published.js',
   'share.js',
@@ -81,5 +84,6 @@ files = [
   'thread.js',
   'tokens.js',
   'tokens.json',
+  'update.js',
   'util.js',
 ]

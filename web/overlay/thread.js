@@ -20,7 +20,7 @@ import {
   typingSpot,
 } from './state.js';
 import { useCardSize } from './storage.js';
-import { GUEST_NAME_LENGTH, placeAt, timeAgo, trackPointer } from './util.js';
+import { GUEST_NAME_LENGTH, initial, placeAt, timeAgo, trackPointer } from './util.js';
 
 const RESIZE_STEP = 24;
 const KEY_GROWTH = {
@@ -104,7 +104,7 @@ const Corner = ({ card }) => html`
 `;
 
 export const Avatar = ({ author, name }) => html`
-  <span class="av ${author}" aria-hidden="true">${author === 'agent' ? html`<${Icon.spark} />` : name.slice(0, 1).toUpperCase()}</span>
+  <span class="av ${author}" aria-hidden="true">${author === 'agent' ? html`<${Icon.spark} />` : initial(name)}</span>
 `;
 
 const TypeRow = () => html`<div class="typerow" role="status"><span>Agent is writing</span><i /><i /><i /></div>`;

@@ -55,7 +55,9 @@ func expiryTime(expiry time.Duration) *store.Time {
 }
 
 // A target is a place a page is published. Its view says what the Share panel shows for it; out is the copy about to
-// go there, to check against, or nil when nothing is about to go out.
+// go there, to check against, or nil when nothing is about to go out. An upload saves the link of the copy it sent
+// before it returns, so that every copy people can open is one the owner can turn off; record then says which version
+// the place shows, once that version is saved.
 type target interface {
 	name() string
 	isLive(pageID string) bool
@@ -358,10 +360,11 @@ func (s *Server) publish(r *http.Request) (any, error) {
 		return nil, err
 	}
 	sent, err := s.deliver(r.Context(), job, targets)
+	// A place can be on now even if the publish failed after its upload.
+	s.tellSharing(page.ID)
 	if err != nil {
 		return nil, err
 	}
-	s.tellSharing(page.ID)
 	return map[string]any{
 		versionKey: sent.version, "missed": sent.missed, "inlined": job.inlined, "skipped": job.skipped,
 		"targets": s.publishing.views(r.Context(), page.ID, nil),
@@ -467,6 +470,15 @@ func (s *Server) uploadTo(ctx context.Context, job *publishJob, targets []target
 		return nil, nil, failed
 	}
 	return records, missed, nil
+}
+
+// keepLink says how saving the link of a copy that just went out ended. When it couldn't be saved and fusen doesn't
+// know the copy from an earlier publish, the copy is taken back, because the owner could never turn it off.
+func keepLink(saving error, isKnown bool, takeBack func() error) error {
+	if saving == nil || isKnown {
+		return saving
+	}
+	return errors.Join(saving, takeBack())
 }
 
 func (s *Server) versionOf(job *publishJob) (store.Version, error) {
