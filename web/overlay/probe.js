@@ -8,7 +8,7 @@ import {
   lastLineRect,
   placeThreads,
 } from './anchors.js';
-import { blockKeys, changed, cleanKeys, drift, readBlocks, rememberPage, takeChanges } from './changes.js';
+import { changed, cleanKeys, drift, readBlocks, rememberPage, takeChanges } from './changes.js';
 import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
 import { controlOf, openAgain, opensFor, watchOpen } from './opens.js';
 import { revealElement } from './reveal.js';
@@ -43,6 +43,9 @@ const state = {
   mode: 'browse',
   placed: [],
   gone: [],
+  // The page's parts as they were when it loaded. Versions are compared by these: what a script or a click changed
+  // since then is no edit.
+  loaded: { elements: [], keys: [] },
   changes: [],
   edited: null,
   position: -1,
@@ -226,11 +229,14 @@ function glow(elements, attribute, ms) {
 
 function refreshChanges() {
   const baseline = state.published ?? state.edited;
-  const page = baseline ? readBlocks(document) : null;
-  setMarks(page ? changed(baseline, page) : []);
-  state.unpublished = state.published ? drift(state.published, page.keys) : null;
+  setMarks(baseline ? changed(baseline, state.loaded) : []);
+  state.unpublished = state.published ? drift(state.published, state.loaded.keys) : null;
   reportChanges();
-  return page;
+}
+
+function readPage() {
+  state.loaded = readBlocks(document);
+  refreshChanges();
 }
 
 function nextChange() {
@@ -252,7 +258,7 @@ function dismissChanges() {
 
 function reloadForEdit() {
   storage?.setItem(SCROLL_KEY, JSON.stringify([scrollX, scrollY]));
-  rememberPage(PAGE_ID, storage);
+  rememberPage(PAGE_ID, storage, state.loaded.keys);
   location.reload();
 }
 
@@ -331,7 +337,7 @@ const handlers = {
     refreshChanges();
   },
   remember() {
-    send('blocks', { keys: blockKeys(document) });
+    send('blocks', { keys: state.loaded.keys });
   },
   mark({ keys }) {
     if (!Array.isArray(keys)) {
@@ -340,8 +346,8 @@ const handlers = {
     state.edited = cleanKeys(keys);
     state.isUpdate = true;
     state.position = -1;
-    const page = refreshChanges();
-    glow(changed(state.edited, page), 'fusenUpdated', UPDATE_GLOW_MS);
+    refreshChanges();
+    glow(changed(state.edited, state.loaded), 'fusenUpdated', UPDATE_GLOW_MS);
   },
 };
 
@@ -391,15 +397,16 @@ function start() {
   addEventListener('scrollend', onScrollEnd);
   addEventListener('resize', place);
   addEventListener('load', place);
-  addEventListener('load', refreshChanges);
+  // Again once everything is in: some pages draw themselves only then.
+  addEventListener('load', readPage);
   addEventListener('pagehide', () => send('leave'));
 
   restoreScroll();
   send('ready', { title: document.title });
   state.edited = takeChanges(PAGE_ID, storage);
-  const page = refreshChanges();
+  readPage();
   if (state.edited) {
-    glow(changed(state.edited, page), 'fusenFlash', FLASH_MS);
+    glow(changed(state.edited, state.loaded), 'fusenFlash', FLASH_MS);
   }
 }
 
