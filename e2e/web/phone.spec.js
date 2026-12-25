@@ -94,6 +94,28 @@ test('leave a comment and resolve a thread on a phone', async ({ site, page }) =
   await expect(review.pins).toHaveCount(2);
 });
 
+test('tapping another spot moves a comment that is not posted yet, and keeps what was written', async ({
+  site,
+  page,
+}) => {
+  const review = await report(site);
+  const box = page.locator('.sheet').getByRole('textbox', { name: 'Comment' });
+  const draft = page.locator('.pin.draft');
+  await review.tool('Comment (C)').tap();
+  await expect(review.frame.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
+  await review.frame.locator('#first').tap();
+  await box.fill('Mine');
+  const before = await draft.boundingBox();
+
+  await review.frame.locator('#title').tap({ position: { x: 200, y: 8 } });
+  await expect.poll(() => draft.boundingBox()).not.toEqual(before);
+  await expect(box).toHaveValue('Mine');
+  await box.press('Enter');
+  await expect(review.pins).toHaveCount(3);
+  const stored = await review.thread('Mine');
+  expect(stored.anchor.selector).toContain('title');
+});
+
 test('the menu of who sees it can be used in full, though it is taller than the sheet', async ({ site, page }) => {
   const review = await report(site);
   const arrow = page.getByRole('button', { name: 'Who sees it' });

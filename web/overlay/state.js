@@ -59,12 +59,10 @@ function onKey(state, key) {
 const transitions = {
   mode: (state, action) => withMode(state, action.mode),
   key: (state, action) => onKey(state, action.key),
-  // The page's own scripts can post "pin" too, so it only counts while the Comment tool is on, and never
-  // moves a comment box that is already open: close that one first.
+  // The page's own scripts can post "pin" too, so it only counts while the Comment tool is on. With a comment box
+  // open it moves that box: a comment that is not posted yet goes where the last click on the page was.
   pin: (state, action) =>
-    state.mode === 'comment' && state.composer === null
-      ? { ...state, ...docked, composer: action.composer, openId: null, panel: null }
-      : state,
+    state.mode === 'comment' ? { ...state, ...docked, composer: action.composer, openId: null, panel: null } : state,
   comment: (state, action) => ({ ...state, ...docked, composer: action.composer, bubble: null, panel: null }),
   selection: (state, action) => ({ ...state, bubble: action.bubble }),
   togglePopover: (state, action) => ({ ...cleared(state), openId: state.openId === action.id ? null : action.id }),

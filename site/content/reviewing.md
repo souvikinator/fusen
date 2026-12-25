@@ -25,7 +25,8 @@ comment stays in the [Comments list](#the-comments-list), with a note that its p
 
 ### Write it
 
-Say what should change, or ask a question.
+Say what should change, or ask a question. If you pressed <kbd>C</kbd> and clicked the wrong thing, click the
+right one: the comment you are writing moves there with its text.
 
 </li>
 <li>

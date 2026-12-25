@@ -63,24 +63,72 @@ test('leave a comment by clicking the page, and its pin stays with the text', as
   await expect(review.card.locator('.label')).toHaveCount(0);
 });
 
-test('a script on the page cannot move a comment box that is open', async ({ site }) => {
-  site.write(
-    'report.html',
-    `${PAGE}<button onclick="parent.postMessage({ fusen: 'pin', anchor: { quote: 'fake' }, x: 600, y: 500 }, '*')">Fake</button>`,
-  );
-  const review = await site.open('report.html');
+// A card is beside its pin when it starts one gap from the pin's right side and reaches from the pin's top to its
+// bottom or further.
+async function expectBeside(card, pin) {
+  await expect(async () => {
+    const [box, at] = [await card.boundingBox(), await pin.boundingBox()];
+    expect(Math.round(box.x - (at.x + at.width)), 'the gap between the two').toBe(10);
+    expect(box.y, 'the card starts no lower than its pin').toBeLessThanOrEqual(at.y);
+    expect(box.y + box.height, 'and ends no higher').toBeGreaterThanOrEqual(at.y + at.height);
+  }).toPass();
+}
+
+// Opens the new comment box on the first paragraph, as a click on it with the Comment tool does.
+async function startComment(review) {
   await review.tool('Comment (C)').click();
   await expect(review.frame.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
   await review.frame.locator('#first').click();
+}
+
+test('a click elsewhere moves a comment that is not posted yet, and keeps what was written', async ({ site, page }) => {
+  site.write('report.html', `${PAGE}<p id="last">The end.</p>`);
+  const review = await site.open('report.html');
   const box = review.card.getByRole('textbox', { name: 'Comment' });
-  await box.fill('Mine');
+  const draft = page.locator('.pin.draft');
+  await startComment(review);
+  await box.pressSequentially('Show p95');
 
-  await review.frame.getByRole('button', { name: 'Fake' }).evaluate((button) => button.click());
+  // With its pin in the window, the pin and the box go to the new spot together, and the box has the keyboard again.
+  await review.frame.locator('#title').click({ position: { x: 30, y: 20 } });
+  await expect(draft).toHaveCount(1);
+  await expect(box).toBeFocused();
+  await box.pressSequentially(' too');
+  await expect(box).toHaveValue('Show p95 too');
+  await expectBeside(review.card, draft);
+
+  // And the same with its pin scrolled out of the window.
+  await page.mouse.wheel(0, 1500);
+  await expect(draft).not.toBeInViewport();
+  await review.frame.locator('#last').click();
+  await expect(draft).toBeInViewport();
+  await expect(box).toHaveValue('Show p95 too');
+  await expectBeside(review.card, draft);
+
   await box.press('Enter');
-
   await expect(review.pins).toHaveCount(1);
   const [stored] = await review.threads();
-  expect(stored.anchor.selector).toContain('first');
+  expect(stored.body).toBe('Show p95 too');
+  expect(stored.anchor.selector).toContain('last');
+});
+
+test('a comment box stays beside its pin while the pin is out of the window', async ({ site, page }) => {
+  site.write('report.html', `${PAGE}<p id="last">The end.</p>`);
+  const review = await site.open('report.html');
+  const draft = page.locator('.pin.draft');
+  await startComment(review);
+  await review.card.getByRole('textbox', { name: 'Comment' }).fill('Mine');
+  await page.mouse.wheel(0, 1500);
+  await expect(draft).not.toBeInViewport();
+
+  // A comment from someone else arrives, and the page's pins and cards are drawn again.
+  await review.post({ body: 'From someone else', anchor: { selector: '#last' } });
+  await expect(review.pins).toHaveCount(1);
+  await expect(review.card).not.toBeInViewport();
+  await page.mouse.wheel(0, -1500);
+  await expect(draft).toBeInViewport();
+  await expectBeside(review.card, draft);
+  await expect(review.card.getByRole('textbox', { name: 'Comment' })).toHaveValue('Mine');
 });
 
 test('the menu of who sees it stays on screen, wherever its card is', async ({ site, page }) => {
