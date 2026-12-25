@@ -217,6 +217,43 @@ a {
   color: var(--ink);
 }
 
+/* The question about visit counts, in a corner on top of the page. visits.js puts it there. */
+.visit-notice {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 400px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: var(--lift);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+.visit-notice p {
+  flex: 1;
+  margin: 0 8px 0 0;
+}
+
+.visit-notice a {
+  color: var(--muted);
+  text-underline-offset: 3px;
+}
+
+.visit-notice a:hover {
+  color: var(--ink);
+}
+
+.visit-notice .pill:hover {
+  border-color: var(--ink);
+}
+
 .layout {
   position: relative;
   isolation: isolate;
@@ -407,6 +444,29 @@ a {
   background: none;
   color: inherit;
   font-size: inherit;
+}
+
+.doc .count-visits {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.doc .count-visits[hidden] {
+  display: none;
+}
+
+.doc .count-visits input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--ink);
 }
 
 .doc blockquote {
@@ -699,6 +759,13 @@ a {
     flex-wrap: wrap;
     gap: 8px 16px;
     padding-block: 24px;
+  }
+
+  .visit-notice {
+    right: 12px;
+    bottom: 12px;
+    left: 12px;
+    max-width: none;
   }
 
   .foot-in > span {

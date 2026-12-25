@@ -1,0 +1,13 @@
+{{/* Visit counts, for this website only. `make docs-build` hands Hugo the measurement ID from GA_MEASUREMENT_ID; a
+     build without one has none of this. The templates do nothing by themselves: visits.js decides. */}}
+{{ with site.Config.Services.GoogleAnalytics.ID }}
+<template id="google-tag" data-id="{{ . }}">{{ partial "google_analytics.html" $ }}</template>
+<template id="visit-notice">
+  <section class="visit-notice" aria-label="Visit counts">
+    <p>Can we count your visits with Google Analytics cookies? <a href="{{ "privacy/" | relURL }}">Privacy</a></p>
+    <button class="pill" type="button" value="yes">Yes</button>
+    <button class="pill" type="button" value="no">No</button>
+  </section>
+</template>
+<script type="module" src="{{ "visits.js" | relURL }}"></script>
+{{ end }}
