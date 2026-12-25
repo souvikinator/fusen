@@ -772,6 +772,67 @@ func TestListShowsOnlyThisSessionsPagesInsideASession(t *testing.T) {
 	}
 }
 
+func TestCommentsGivesEveryCommentOnThisSessionsPagesInFull(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	mine := w.openPageAs("claude-123", "mine.html")
+	theirs := w.openPageAs("other", "theirs.html")
+	w.vars["CLAUDE_CODE_SESSION_ID"] = "claude-123"
+	long := strings.Repeat("a long note ", 20) + "with an end"
+	note := w.comment(mine, long, map[string]any{"ask": false})
+	asked := w.comment(mine, "Why?", nil)
+	replied := w.run("", "reply", asked.ID, "Because")
+	w.api(http.MethodPost, "/api/pages/"+mine+"/comments/"+asked.ID+"/resolve", struct{}{}, nil)
+	w.comment(theirs, "Not yours", nil)
+
+	got := w.run("", "comments")
+
+	for _, want := range []string{
+		"mine.html", "[" + note.ID + "] Thread on the page as a whole:\n  user:\n  | " + long + "\n",
+		"[" + asked.ID + "] Thread on the page as a whole, resolved:\n  user, to the agent:\n  | Why?\n  agent:\n  | Because\n",
+		"Showing this session's pages. Run `fusen comments --all` to see every page.",
+	} {
+		if !strings.Contains(got.out, want) {
+			t.Errorf("comments lacks %q:\n%s", want, got.out)
+		}
+	}
+	if replied.code != 0 || got.code != 0 || strings.Contains(got.out, "Not yours") {
+		t.Errorf("comments: %+v", got)
+	}
+	all := w.run("", "comments", "--all")
+	if all.code != 0 || !strings.Contains(all.out, long) || !strings.Contains(all.out, "Not yours") {
+		t.Errorf("comments --all: %+v", all)
+	}
+}
+
+func TestReadingCommentsLeavesAnAskToBeHandedOver(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	id := w.openPageAs("s1", "mine.html")
+	w.comment(id, "Why?", nil)
+
+	read := w.run("", "comments")
+	handed := w.hook("pending-comments", "s1")
+
+	if !strings.Contains(read.out, "  user, to the agent, waiting:\n  | Why?") || !strings.Contains(handed.out, "Why?") {
+		t.Errorf("read:\n%s\nhanded: %+v", read.out, handed)
+	}
+}
+
+func TestCommentsSaysWhenTheSessionHasNoPages(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.openPageAs("other", "theirs.html")
+	w.vars["CLAUDE_CODE_SESSION_ID"] = "claude-123"
+
+	got := w.run("", "comments")
+
+	want := "This session has no pages. Run `fusen comments --all` to see every page.\n"
+	if got.code != 0 || got.out != want {
+		t.Errorf("comments: %+v", got)
+	}
+}
+
 func TestListAllShowsEveryPageWithoutTheHint(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)

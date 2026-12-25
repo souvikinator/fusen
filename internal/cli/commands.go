@@ -19,6 +19,7 @@ import (
 	"github.com/souvikinator/fusen/internal/agents"
 	"github.com/souvikinator/fusen/internal/client"
 	"github.com/souvikinator/fusen/internal/config"
+	"github.com/souvikinator/fusen/internal/handoff"
 	"github.com/souvikinator/fusen/internal/plain"
 	"github.com/souvikinator/fusen/internal/server"
 	"github.com/souvikinator/fusen/internal/store"
@@ -155,6 +156,45 @@ func listCmd(ctx context.Context, a *app) *cobra.Command {
 }
 
 func runList(ctx context.Context, a *app, all bool) error {
+	return a.showPages(ctx, "list", all, func(pages []server.PageSummary) error {
+		for i := range pages {
+			a.printPage(&pages[i])
+		}
+		return nil
+	})
+}
+
+func commentsCmd(ctx context.Context, a *app) *cobra.Command {
+	var all bool
+	cmd := &cobra.Command{
+		Use:   "comments",
+		Short: "Every comment on the pages, in full",
+		Long: "Every comment on the pages, in full: replies and resolved threads too, and comments that didn't ask the agent.\n\n" +
+			"Reading them hands nothing over: a comment that waits for the agent still reaches it.",
+		Args: exactly(0),
+		RunE: func(_ *cobra.Command, _ []string) error { return runComments(ctx, a, all) },
+	}
+	cmd.Flags().BoolVar(&all, "all", false, "the comments on every page, not only this session's")
+	return a.configured(cmd)
+}
+
+func runComments(ctx context.Context, a *app, all bool) error {
+	return a.showPages(ctx, "comments", all, func(pages []server.PageSummary) error {
+		found := make([]handoff.PageThreads, len(pages))
+		for i := range pages {
+			err := a.client.Do(ctx, http.MethodGet, "/api/pages/"+pages[i].ID, nil, &found[i])
+			if err != nil {
+				return err
+			}
+		}
+		a.printf("%s\n", handoff.FormatThreads(found))
+		return nil
+	})
+}
+
+// showPages has show print the pages a command is about: this session's, or every page with --all or outside a
+// session. It says so when there are none, and how to see the others.
+func (a *app) showPages(ctx context.Context, command string, all bool, show func([]server.PageSummary) error) error {
 	if !a.client.Alive(ctx) {
 		a.printf("fusen is not running\n")
 		return nil
@@ -170,17 +210,20 @@ func runList(ctx context.Context, a *app, all bool) error {
 	if scoped {
 		pages = slices.DeleteFunc(pages, func(page server.PageSummary) bool { return string(page.Session) != session })
 	}
-	switch {
-	case len(pages) == 0 && scoped:
-		a.printf("This session has no pages. Run `fusen list --all` to see every page.\n")
-	case len(pages) == 0:
-		a.printf("No pages yet.\n")
+	if len(pages) == 0 {
+		if scoped {
+			a.printf("This session has no pages. Run `fusen %s --all` to see every page.\n", command)
+		} else {
+			a.printf("No pages yet.\n")
+		}
+		return nil
 	}
-	for i := range pages {
-		a.printPage(&pages[i])
+	err = show(pages)
+	if err != nil {
+		return err
 	}
-	if scoped && len(pages) > 0 {
-		a.printf("Showing this session's pages. Run `fusen list --all` to see every page.\n")
+	if scoped {
+		a.printf("Showing this session's pages. Run `fusen %s --all` to see every page.\n", command)
 	}
 	return nil
 }

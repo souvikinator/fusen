@@ -44,6 +44,9 @@ Click the arrow on the send button:
 
 Only you can ask the agent. People you share the page with can comment and reply.
 
+To have the agent work through plain comments too, tell it in its chat, for example "go through all
+the comments on the page". It reads them with `fusen comments`.
+
 </li>
 </ol>
 

@@ -213,7 +213,7 @@ export const MODES = {
     menu: (word) => word,
     label: (word) => word,
     placeholder: (isNew) => (isNew ? 'Comment for everyone' : 'Reply to everyone'),
-    about: 'Everyone on the link sees it. The agent doesn’t.',
+    about: 'Everyone on the link sees it. The agent isn’t asked.',
     request: {},
   },
   askall: {

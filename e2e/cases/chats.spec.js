@@ -148,6 +148,22 @@ test('fusen list in a chat shows its page and open thread, and no other chat’s
   expect(listed).not.toContain(other.pageId);
 });
 
+test('fusen comments in a chat gives every comment on its page, and none of another chat’s', async ({ world }) => {
+  const chat = await world.startChat();
+  const review = await world.openPage(chat);
+  const ask = 'In full? [[say here it is]]';
+  await review.leave(ask);
+  await expect.poll(() => review.answers(ask)).toEqual(['here it is']);
+  const { id } = await review.thread(ask);
+  const other = await world.openPage(await world.startChat(), 'other');
+
+  const comments = await world.runIn(chat, 'fusen comments');
+
+  expect(comments).toContain(`[${id}] Thread on `);
+  expect(comments).toContain(`  user, to the agent:\n  | ${ask}\n  agent:\n  | here it is\n`);
+  expect(comments).not.toContain(other.pageId);
+});
+
 test('after compacting the chat, an ask is answered', async ({ world }) => {
   const chat = await world.startChat();
   // Hermes only compacts a chat that is longer than the summary.
