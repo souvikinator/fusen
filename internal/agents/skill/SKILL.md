@@ -39,6 +39,10 @@ or share pages** yourself: the user does that from the page's Share button.
 ## Other commands
 
 - `fusen list` — your session's pages and their open threads. `fusen list --all` shows every page.
+- `fusen comments` — every comment on your session's pages in full, with replies and resolved threads. Use it
+  when the user tells you to go through the comments, or when you lost track of a thread. Most comments reach
+  you by themselves; the ones here that weren't asked of you are notes, so act on them only when the user
+  tells you to.
 
 Only the session that last opened a page can reply on it.
 

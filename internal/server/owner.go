@@ -109,10 +109,10 @@ func (s *Server) agentOf(page *store.Page) agentView {
 }
 
 type pageView struct {
-	Page    store.Page      `json:"page"`
-	Threads []store.Thread  `json:"threads"`
-	People  []people.Person `json:"people"`
-	Agent   agentView       `json:"agent"`
+	handoff.PageThreads
+
+	People []people.Person `json:"people"`
+	Agent  agentView       `json:"agent"`
 }
 
 func (s *Server) getPage(r *http.Request) (any, error) {
@@ -121,8 +121,8 @@ func (s *Server) getPage(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return pageView{
-		Page: page, Threads: s.store.Threads(page.ID), People: s.peopleSeen(page.ID, people.OwnerKey),
-		Agent: s.agentOf(&page),
+		Page: page, URL: s.pageURL(page.ID), Threads: s.store.Threads(page.ID),
+		People: s.peopleSeen(page.ID, people.OwnerKey), Agent: s.agentOf(&page),
 	}, nil
 }
 

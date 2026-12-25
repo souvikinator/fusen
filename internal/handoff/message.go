@@ -37,7 +37,8 @@ func formatPending(pages map[string]store.Page, comments []store.Comment, thread
 	quotesGuests := guests > 0
 	for _, group := range groupByPage(comments) {
 		page := pages[group[0].PageID]
-		lines = append(lines, "", fmt.Sprintf("## %s — %s", oneLine(page.Title), page.File), "Page: "+pageURL(page.ID))
+		lines = append(lines, "")
+		lines = append(lines, pageHeading(&page, pageURL(page.ID))...)
 		for i := range group {
 			text, hasGuests := formatComment(&group[i], threadOf)
 			lines = append(lines, "")
@@ -50,6 +51,10 @@ func formatPending(pages map[string]store.Page, comments []store.Comment, thread
 	}
 	lines = append(lines, "", instructions)
 	return strings.Join(lines, "\n")
+}
+
+func pageHeading(page *store.Page, url string) []string {
+	return []string{fmt.Sprintf("## %s — %s", oneLine(page.Title), page.File), "Page: " + url}
 }
 
 func headline(own, guests int) string {
@@ -114,19 +119,20 @@ func formatFollowUp(comment *store.Comment, root *store.Thread, privacy string) 
 		if i == 0 {
 			label += " (earlier)"
 		}
-		lines = append(lines, fmt.Sprintf("  %s:", label))
-		lines = append(lines, quoteEarlier(said)...)
+		lines = append(lines, quoteMessage(label, said)...)
 		hasGuests = hasGuests || said.Author == store.AuthorGuest
 	}
-	lines = append(lines, fmt.Sprintf("  %s (new):", speaker(comment)))
-	return append(lines, quoteBody(comment.Body)...), hasGuests || comment.Author == store.AuthorGuest
+	lines = append(lines, quoteMessage(speaker(comment)+" (new)", comment)...)
+	return lines, hasGuests || comment.Author == store.AuthorGuest
 }
 
-func quoteEarlier(comment *store.Comment) []string {
+// quoteMessage is one message of a thread under a line that says who wrote it.
+func quoteMessage(label string, comment *store.Comment) []string {
+	lines := []string{fmt.Sprintf("  %s:", label)}
 	if comment.Withdrawn {
-		return []string{bodyPrefix + "(deleted)"}
+		return append(lines, bodyPrefix+"(deleted)")
 	}
-	return quoteBody(comment.Body)
+	return append(lines, quoteBody(comment.Body)...)
 }
 
 func quoteBody(body string) []string {

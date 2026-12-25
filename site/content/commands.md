@@ -22,11 +22,12 @@ Only the session that last opened a page can reply on it.
 
 ## Pages
 
-| Command              | What it does           |
-| -------------------- | ---------------------- |
-| `fusen list [--all]` | Pages and open threads |
+| Command                  | What it does                                             |
+| ------------------------ | -------------------------------------------------------- |
+| `fusen list [--all]`     | Pages and open threads                                   |
+| `fusen comments [--all]` | Every comment in full, with replies and resolved threads |
 
-Inside an agent session, `fusen list` shows that session's own pages. `fusen list --all` shows every page.
+Inside an agent session, both show that session's own pages. With `--all` they show every page.
 
 ## Sharing
 
