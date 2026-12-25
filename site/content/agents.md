@@ -38,6 +38,7 @@ side, the agent in its terminal on the other.
 ```bash
 fusen open report.html --title "Checkout RCA"   # show a page
 fusen reply c_1a2b3c4d "Added p95 next to p99"  # answer a thread
+fusen comments                                  # read every comment on its pages
 ```
 
 Agents can't close threads or share pages. Only you can.

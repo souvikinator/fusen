@@ -130,38 +130,146 @@ function playSmallStages() {
   }
 }
 
-const COPY_LABEL_FOR = 1600;
+const SAID_FOR = 1800;
 
-function wireInstallBox(box) {
-  const choices = [...box.querySelectorAll('[data-choice]')];
-  const panes = [...box.querySelectorAll('[data-pane]')];
-  for (const choice of choices) {
-    choice.addEventListener('click', () => {
-      for (const other of choices) {
-        other.setAttribute('aria-pressed', String(other === choice));
-      }
-      for (const pane of panes) {
-        pane.hidden = pane.dataset.pane !== choice.dataset.choice;
-      }
-    });
+// What a copy button shows: its icon, and its words when it has a label. With no words given, the label's own.
+const COPY_STATES = {
+  ready: { icon: '#copy' },
+  copied: { icon: '#check', words: 'Copied. Now paste it' },
+  blocked: { icon: '#blocked', words: 'Copy blocked' },
+};
+
+// The browser refuses the clipboard on a page that isn't served securely, or when the visitor has blocked it.
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return 'copied';
+  } catch {
+    return 'blocked';
   }
-  const copy = box.querySelector('.copy');
-  copy.addEventListener('click', async () => {
-    const pane = panes.find((candidate) => !candidate.hidden);
-    try {
-      await navigator.clipboard.writeText(pane.textContent.trim());
-      copy.textContent = 'Copied';
-    } catch {
-      copy.textContent = 'Copy blocked';
+}
+
+// A copy button puts its text on the clipboard and says for a moment how that went.
+function wireCopy(button) {
+  const label = button.querySelector('[data-label]');
+  const icon = button.querySelector('use');
+  const ownWords = label?.textContent;
+  let timer;
+  const show = (state) => {
+    button.dataset.state = state;
+    icon.setAttribute('href', COPY_STATES[state].icon);
+    if (label) {
+      label.textContent = COPY_STATES[state].words ?? ownWords;
     }
-    setTimeout(() => {
-      copy.textContent = 'Copy';
-    }, COPY_LABEL_FOR);
+  };
+  button.addEventListener('click', async () => {
+    const state = await copyText(button.dataset.copy);
+    clearTimeout(timer);
+    show(state);
+    timer = setTimeout(() => show('ready'), SAID_FOR);
   });
+}
+
+// How long the agents row stays on each agent before it moves to the next.
+const REST_FOR = 2600;
+// A scroll position comes in fractions of a pixel, so the row counts as being on an agent from a pixel away.
+const ON_WITHIN = 1;
+
+// The agents row is a carousel: every few seconds it slides on by one agent, and it never runs out, because a second
+// copy of the agents follows the first and the row steps back by one copy's width where the two look the same. It
+// rests while it is off screen or while the visitor points at its section or has the keyboard in it, and its arrows
+// move it by hand.
+function wireCarousel(section) {
+  const rail = section.querySelector('.rail');
+  const arrows = section.querySelector('.arrows');
+  const agents = [...rail.children];
+  for (const agent of agents) {
+    const copy = agent.cloneNode(true);
+    copy.setAttribute('aria-hidden', 'true');
+    for (const button of copy.querySelectorAll('button')) {
+      button.tabIndex = -1;
+    }
+    rail.append(copy);
+  }
+  const cards = [...rail.children];
+  const behavior = isStill ? 'auto' : 'smooth';
+
+  // The slide under way: where the row left and where it is going.
+  let trip = { from: 0, to: 0 };
+
+  const slide = (direction) => {
+    // A slide still under way is finished at once, so pressing an arrow twice moves the row by two agents.
+    const isUnderWay = (trip.from - rail.scrollLeft) * (rail.scrollLeft - trip.to) > 0;
+    if (isUnderWay) {
+      rail.scrollLeft = trip.to;
+    }
+    // The agents are measured from the rail, so the second copy starts exactly one lap in.
+    const lap = cards[agents.length].offsetLeft;
+    if (direction > 0 && rail.scrollLeft >= lap - ON_WITHIN) {
+      rail.scrollLeft -= lap;
+    }
+    if (direction < 0 && rail.scrollLeft <= ON_WITHIN) {
+      rail.scrollLeft += lap;
+    }
+    const from = rail.scrollLeft;
+    const next =
+      direction > 0
+        ? cards.find((card) => card.offsetLeft > from + ON_WITHIN)
+        : cards.findLast((card) => card.offsetLeft < from - ON_WITHIN);
+    trip = { from, to: next.offsetLeft };
+    rail.scrollTo({ left: trip.to, behavior });
+  };
+
+  // Why the row is standing still now. It moves by itself only when there is no reason left.
+  const reasons = new Set(['offscreen']);
+  let timer;
+  const rest = (reason, isResting) => {
+    if (isResting) {
+      reasons.add(reason);
+    } else {
+      reasons.delete(reason);
+    }
+    clearInterval(timer);
+    if (!isStill && reasons.size === 0) {
+      timer = setInterval(() => slide(1), REST_FOR);
+    }
+  };
+
+  new IntersectionObserver(([entry]) => rest('offscreen', !entry.isIntersecting), { threshold: 0.6 }).observe(rail);
+  document.addEventListener('visibilitychange', () => rest('hidden', document.hidden));
+  section.addEventListener('pointerenter', () => rest('pointed', true));
+  section.addEventListener('pointerleave', () => rest('pointed', false));
+  section.addEventListener('focusin', () => rest('focused', true));
+  section.addEventListener('focusout', () => rest('focused', false));
+  for (const arrow of arrows.querySelectorAll('button')) {
+    arrow.addEventListener('click', () => slide(Number(arrow.dataset.slide)));
+  }
+  arrows.hidden = false;
+}
+
+// Until the film plays, and again once it ends, its cover is in front of it. While it plays it has the browser's own
+// controls.
+function wireIntro(figure) {
+  const video = figure.querySelector('.intro-film');
+  const start = figure.querySelector('.intro-play');
+  const setPlaying = (isPlaying) => {
+    start.hidden = isPlaying;
+    video.controls = isPlaying;
+  };
+  start.addEventListener('click', async () => {
+    setPlaying(true);
+    video.focus();
+    await video.play();
+  });
+  video.addEventListener('ended', () => setPlaying(false));
+  setPlaying(false);
 }
 
 playTheStory(matchMedia('(min-width: 1000px)'));
 playSmallStages();
-for (const box of document.querySelectorAll('.install')) {
-  wireInstallBox(box);
+// The carousel comes first: it adds copies of the agents, and their copy buttons work like the others.
+wireCarousel(document.querySelector('.agents-sec'));
+for (const button of document.querySelectorAll('[data-copy]')) {
+  wireCopy(button);
 }
+wireIntro(document.querySelector('.intro'));

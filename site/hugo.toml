@@ -38,6 +38,11 @@ target = 'static'
 files = ['logo.svg']
 
 [[module.mounts]]
+source = '..'
+target = 'static'
+files = ['install.sh']
+
+[[module.mounts]]
 source = '../assets/brand'
 target = 'static'
 files = ['og.png']

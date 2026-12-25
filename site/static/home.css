@@ -13,6 +13,7 @@
   --term: #111318;
   --term-ink: #eceef1;
   --term-dim: #9ba2ad;
+  --term-line: #2c3037;
   --tick: #3a3f47;
 }
 
@@ -33,8 +34,8 @@
 }
 
 .chapter > h2,
+.share-sec h2,
 .agents-sec h2,
-.reach-sec h2,
 .facts-sec h2,
 .cta h2 {
   margin: 0;
@@ -43,6 +44,7 @@
   font-weight: 600;
   line-height: 1.08;
   letter-spacing: -0.04em;
+  text-wrap: balance;
 }
 
 .lede,
@@ -55,21 +57,9 @@
 
 .lede {
   max-width: 34em;
-  margin: 22px auto 0;
+  margin: 22px auto 36px;
   font-size: 19px;
   text-wrap: balance;
-}
-
-.aside {
-  margin: 18px 0 0;
-  color: var(--faint);
-  font-size: 14.5px;
-}
-
-.aside a {
-  color: var(--body);
-  text-decoration-color: var(--key);
-  text-underline-offset: 3px;
 }
 
 .hero {
@@ -80,7 +70,7 @@
 .hero .frame {
   position: relative;
   padding-top: 88px;
-  padding-bottom: 72px;
+  padding-bottom: 64px;
   text-align: center;
 }
 
@@ -112,58 +102,202 @@
   opacity: 0.07;
 }
 
+.ic {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Install: two things to copy, each with one click. */
 .install {
-  max-width: 660px;
-  margin: 30px auto 0;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--card);
-  box-shadow: var(--lift);
-  text-align: left;
-}
-
-.install-choices {
   display: flex;
-  gap: 2px;
-  padding: 6px;
-  border-bottom: 1px solid var(--line);
+  align-items: stretch;
+  justify-content: center;
+  gap: 10px;
 }
 
-.install-choices button {
-  height: 30px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  color: var(--muted);
-  font: 500 14px/1 var(--font);
+.install button {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 50px;
+  border-radius: 14px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.install-choices button[aria-pressed='true'] {
-  background: var(--soft);
-  color: var(--ink);
+.ask {
+  justify-content: center;
+  min-width: 262px;
+  padding: 0 20px;
+  border: 1px solid var(--button);
+  background: var(--button);
+  color: var(--button-ink);
+  font: 600 16px/1 var(--font);
 }
 
-.install-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
-  padding: 16px 14px 16px 18px;
+.ask:hover {
+  background: var(--button-hover);
 }
 
-.install-row code {
-  flex: 1;
+.run {
   min-width: 0;
-  padding-top: 6px;
-  color: var(--body);
-  font: 400 13.5px/1.65 var(--mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  padding: 0 14px 0 18px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  box-shadow: var(--lift);
+  color: var(--ink);
+  font: 400 14px/1 var(--mono);
 }
 
-.install-row code[hidden] {
+.run:hover {
+  border-color: var(--faint);
+}
+
+.run .dollar {
+  color: var(--red);
+}
+
+.run .line {
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.6;
+}
+
+.run .ic {
+  width: 17px;
+  height: 17px;
+  margin-left: 8px;
+  color: var(--muted);
+}
+
+[data-copy][data-state='copied'] .ic {
+  color: var(--green);
+}
+
+.ask[data-state='copied'] .ic {
+  color: inherit;
+}
+
+[data-copy][data-state='blocked'] .ic {
+  color: var(--red);
+}
+
+/* The film. Until it plays, its place shows a cover like the film's own opening: big words, and the page below them. */
+.intro-sec .frame {
+  padding-bottom: 88px;
+}
+
+.intro {
+  position: relative;
+  max-width: 1104px;
+  margin: 0 auto;
+  overflow: hidden;
+  aspect-ratio: 16 / 9;
+  border-radius: 16px;
+  background: #111318;
+  box-shadow:
+    0 0 0 1px var(--window-ring),
+    0 40px 80px -36px var(--window-shadow);
+  container-type: inline-size;
+}
+
+.intro-film {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.intro-play {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: #111318;
+  color: #fff;
+  cursor: pointer;
+}
+
+.intro-play[hidden] {
   display: none;
+}
+
+.intro-play:focus-visible {
+  outline: 3px solid var(--red);
+  outline-offset: -3px;
+  border-radius: 16px;
+}
+
+/* Sizes and places are shares of the cover, so it looks the same at every width. */
+.intro-title {
+  position: absolute;
+  inset: 8.5% 0 auto;
+  font: 600 clamp(15px, 5.4cqi, 60px) / 1.12 var(--display);
+  letter-spacing: -0.035em;
+}
+
+.intro-title span {
+  display: block;
+  color: #7d8592;
+}
+
+.intro-watch {
+  position: absolute;
+  top: 35%;
+  left: 50%;
+  display: inline-flex;
+  gap: 13px;
+  align-items: center;
+  font: 500 17px / 1 var(--font);
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.intro-watch small {
+  font-size: 0.82em;
+  opacity: 0.68;
+}
+
+.intro-round {
+  display: grid;
+  place-items: center;
+  width: clamp(38px, 4.8cqi, 54px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fff;
+  color: #111318;
+  transition: transform 0.16s ease-out;
+}
+
+.intro-round svg {
+  width: 38%;
+  margin-left: 6%;
+  fill: currentcolor;
+}
+
+.intro-play:hover .intro-round {
+  transform: scale(1.07);
+}
+
+.intro-peek {
+  position: absolute;
+  inset: 50% 14% auto;
+  height: 60%;
+  overflow: hidden;
+  border-radius: 12px 12px 0 0;
+  background: #fff;
+  box-shadow: 0 -20px 60px -20px #000;
+}
+
+.intro-peek video {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 .story {
@@ -354,184 +488,279 @@
   display: none;
 }
 
-.reach-sec,
+.share-sec,
 .agents-sec,
 .facts-sec,
 .cta {
   border-top: 1px solid var(--line);
 }
 
-.agents-sec .frame {
-  padding-top: 96px;
-}
-
-.agents-sec .sub {
-  max-width: 34em;
+.share-sec .sub,
+.agents-sec .sub,
+.cta .sub {
   margin: 16px 0 0;
 }
 
-.agents {
+.more {
+  display: inline-block;
+  margin-top: 18px;
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration-color: var(--key);
+  text-underline-offset: 4px;
+}
+
+/* Sharing: the same three rows as fusen's own Share panel. */
+.share-sec .frame {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 56px -44px 0;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  padding-right: 0;
+}
+
+.share-words {
+  padding: 72px 56px 72px 0;
+}
+
+.places {
+  display: grid;
+  grid-auto-rows: 1fr;
+  margin: 0;
   padding: 0;
-  border-top: 1px solid var(--line);
+  border-left: 1px solid var(--line);
   list-style: none;
 }
 
-.agents > li {
-  display: flex;
-  flex-direction: column;
-  padding: 32px 28px 40px 44px;
+.places li {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 18px;
+  align-items: center;
+  padding: 22px 44px 22px 32px;
 }
 
-.agents > li:not(:nth-child(3n + 1)) {
-  border-left: 1px solid var(--line);
-}
-
-.agents > li:nth-child(n + 4) {
+.places li + li {
   border-top: 1px solid var(--line);
 }
 
-.agent-logo {
+.tile {
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 56px;
-  margin-bottom: 26px;
+  width: 40px;
+  height: 40px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 11px;
   background: var(--soft);
 }
 
-.agent-logo svg {
-  width: 28px;
-  height: 28px;
+.tile .ic {
+  width: 20px;
+  height: 20px;
 }
 
-/* A portrait, so it needs more of the tile than the line marks do. */
-.agent-logo img {
-  width: 44px;
-  height: 44px;
-}
-
-.agent-head {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.min-version {
-  color: var(--faint);
-  font-size: 13px;
-  white-space: nowrap;
-}
-
-.agents b {
-  font-family: var(--display);
-  font-size: 19px;
-  font-weight: 600;
+.places b,
+.agents b,
+.yours b {
+  display: block;
+  font: 600 18px/1.3 var(--display);
   letter-spacing: -0.02em;
 }
 
-.runs-on {
-  margin-top: 6px;
+.places p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 15.5px;
+  line-height: 1.45;
+}
+
+.can {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.can .ic {
+  width: 16px;
+  height: 16px;
+}
+
+.can.yes {
+  color: var(--ink);
+}
+
+.can.yes .ic {
+  color: var(--green);
+}
+
+/* Agents: a row that slides by itself, with the request always in view. */
+.agents-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 40px;
+  padding: 72px 0 40px;
+}
+
+.agents-sec .sub {
+  max-width: 37em;
+}
+
+.arrows {
+  display: flex;
+  gap: 8px;
+}
+
+.arrows[hidden] {
+  display: none;
+}
+
+.arrows button {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.arrows button:hover {
+  border-color: var(--faint);
+}
+
+.belt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 312px;
+  margin-inline: -44px;
+  border-top: 1px solid var(--line);
+}
+
+/* The agents are measured from the rail, and the ones past its right edge fade out. */
+.rail {
+  position: relative;
+  display: flex;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 90px), transparent 130%);
+}
+
+/* Every agent is the same size, so the row looks the same one lap further on. Its left padding is the page's own
+   margin, which puts the words of the agent at the front under the heading. */
+.agents li {
+  display: flex;
+  flex: 0 0 274px;
+  flex-direction: column;
+  padding: 26px 16px 20px 44px;
+  border-right: 1px solid var(--line);
+  scroll-snap-align: start;
+}
+
+.agents li:last-child {
+  border-right: 0;
+}
+
+.agents .tile {
+  width: 44px;
+  height: 44px;
+  margin-bottom: 18px;
+}
+
+.agents .tile svg {
+  width: 23px;
+  height: 23px;
+}
+
+/* A portrait, so it needs more of the tile than the line marks do. */
+.agents .tile img {
+  display: block;
+  width: 36px;
+  height: 36px;
+}
+
+.agents .version {
+  color: var(--faint);
+  font-size: 13.5px;
+}
+
+.agents button {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  margin: 16px 0 0 -8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font: 400 12.5px/1.2 var(--mono);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.agents button:hover {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.agents button .ic {
+  width: 14px;
+  height: 14px;
+}
+
+.yours {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 26px 32px 24px;
+  border-left: 1px solid var(--line);
+  background: var(--soft);
+}
+
+.yours p {
+  margin: 4px 0 18px;
   color: var(--muted);
   font-size: 15px;
   line-height: 1.45;
 }
 
-.agents code {
+.yours .go {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
   margin-top: auto;
-  padding-top: 22px;
-  color: var(--faint);
-  font: 400 13px/1.4 var(--mono);
-}
-
-.reach-sec .frame {
-  padding-top: 96px;
-}
-
-.reach-sec .sub {
-  max-width: 36em;
-  margin: 16px 0 0;
-}
-
-.reach {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 56px -44px 0;
-  padding: 0;
-  border-top: 1px solid var(--line);
-  list-style: none;
-}
-
-.reach > li {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  padding: 32px 44px 72px;
-}
-
-.reach > li + li {
-  border-left: 1px solid var(--line);
-}
-
-.reach-art {
-  width: 100%;
-  height: auto;
-  margin-bottom: 28px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--soft);
-}
-
-.reach-art .ring {
-  fill: none;
-  stroke: var(--key);
-  stroke-dasharray: 3 4;
-}
-
-.reach-art .you {
-  fill: var(--red);
-}
-
-.reach-art .them {
-  fill: var(--ink);
-}
-
-.reach .tag {
-  padding: 3px 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.reach h3 {
-  margin: 14px 0 0;
-  font-family: var(--display);
-  font-size: 19px;
+  padding: 0 16px;
+  border-radius: 12px;
+  background: var(--button);
+  color: var(--button-ink);
+  font-size: 15px;
   font-weight: 600;
-  letter-spacing: -0.02em;
+  text-decoration: none;
 }
 
-.reach p {
-  margin: 8px 0 0;
+.yours .go:hover {
+  background: var(--button-hover);
+}
+
+.yours .go .ic {
+  width: 15px;
+  height: 15px;
+}
+
+.yours .self {
+  margin-top: 12px;
   color: var(--muted);
-  font-size: 16.5px;
-}
-
-.reach .needs {
-  margin-top: auto;
-  padding-top: 22px;
-  color: var(--faint);
-  font-size: 14.5px;
-}
-
-.reach .needs code {
-  color: var(--body);
-  font: 400 13px/1.4 var(--mono);
+  font-size: 14px;
+  text-underline-offset: 3px;
 }
 
 .facts-sec .frame {
@@ -567,16 +796,78 @@
   font-size: 16.5px;
 }
 
+/* The last section: what happens after you paste it. */
 .cta .frame {
-  padding-top: 104px;
-  padding-bottom: 112px;
-  text-align: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 60px;
+  align-items: center;
+  padding-block: 88px;
 }
 
-.cta .sub {
-  max-width: 34em;
-  margin: 16px auto 0;
-  text-wrap: balance;
+.cta .install {
+  flex-direction: column;
+  margin-top: 30px;
+}
+
+.cta .run {
+  justify-content: space-between;
+  box-shadow: none;
+}
+
+.cta .run .line {
+  flex: 1;
+  text-align: left;
+}
+
+.session {
+  overflow: hidden;
+  border: 1px solid var(--term-line);
+  border-radius: 16px;
+  background: var(--term);
+  box-shadow: var(--lift);
+  color: var(--term-ink);
+  font: 400 13.5px/1.6 var(--mono);
+}
+
+.session ol {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 24px 24px 26px;
+  list-style: none;
+}
+
+.session li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 10px;
+}
+
+.session li::before {
+  content: '●';
+  color: var(--green);
+  font-size: 10px;
+  line-height: 2.15;
+}
+
+.session .you {
+  margin-inline: -10px;
+  padding: 10px;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 7%);
+}
+
+.session .you::before {
+  content: '›';
+  color: var(--red);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.session i {
+  color: var(--term-dim);
+  font-style: normal;
 }
 
 @keyframes appear {
@@ -595,24 +886,13 @@
 @media (width <= 999px) {
   .hero .frame {
     padding-top: 56px;
-    padding-bottom: 32px;
+    padding-bottom: 40px;
   }
 
   .lede,
   .sub,
   .chapter > p {
     font-size: 17px;
-  }
-
-  .install-row {
-    flex-direction: column;
-    gap: 12px;
-    padding: 14px 16px 16px;
-  }
-
-  .install-row code {
-    padding-top: 0;
-    font-size: 13px;
   }
 
   .story {
@@ -653,29 +933,13 @@
     font-size: 12px;
   }
 
-  .reach-sec .frame,
-  .agents-sec .frame,
   .facts-sec .frame {
     padding-top: 64px;
   }
 
-  .facts,
-  .reach {
+  .facts {
     grid-template-columns: minmax(0, 1fr);
     margin: 32px 0 0;
-  }
-
-  .reach > li {
-    padding: 28px 0 40px;
-  }
-
-  .reach > li + li {
-    border-top: 1px solid var(--line);
-    border-left: 0;
-  }
-
-  .reach-art {
-    max-width: 420px;
   }
 
   .facts > div {
@@ -685,11 +949,6 @@
   .facts > div + div {
     border-top: 1px solid var(--line);
     border-left: 0;
-  }
-
-  .cta .frame {
-    padding-top: 64px;
-    padding-bottom: 72px;
   }
 }
 
@@ -715,121 +974,16 @@
     grid-column: 2;
     margin-top: 0;
   }
-
-  .reach > li {
-    display: grid;
-    grid-template-columns: 240px minmax(0, 1fr);
-    column-gap: 32px;
-    align-content: start;
-    justify-items: start;
-  }
-
-  .reach > li > * {
-    grid-column: 2;
-  }
-
-  .reach .reach-art {
-    grid-row: 1 / span 4;
-    grid-column: 1;
-    margin: 0;
-  }
-
-  .reach .tag {
-    margin-top: 4px;
-  }
-
-  .reach .needs {
-    padding-top: 14px;
-  }
-}
-
-@media (width <= 1180px) {
-  .agents {
-    grid-template-columns: minmax(0, 1fr);
-    margin: 32px 0 0;
-    padding-bottom: 48px;
-  }
-
-  .agents > li {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    column-gap: 18px;
-    align-items: center;
-    padding: 18px 0;
-  }
-
-  .agents > li:not(:first-child) {
-    border-top: 1px solid var(--line);
-    border-left: 0;
-  }
-
-  .agent-logo {
-    grid-row: 1 / span 2;
-    width: 48px;
-    height: 48px;
-    margin: 0;
-    border-radius: 12px;
-  }
-
-  .agent-logo svg {
-    width: 24px;
-    height: 24px;
-  }
-
-  .agent-logo img {
-    width: 38px;
-    height: 38px;
-  }
-
-  .agent-head {
-    flex-flow: row wrap;
-    align-items: baseline;
-    align-self: end;
-    gap: 0 10px;
-  }
-
-  .runs-on {
-    grid-column: 2;
-    align-self: start;
-    margin-top: 2px;
-  }
-
-  .agents code {
-    grid-row: 1 / span 2;
-    grid-column: 3;
-    margin: 0;
-    padding: 0;
-  }
-}
-
-@media (width <= 719px) {
-  .reach-art {
-    height: 136px;
-    margin-bottom: 22px;
-  }
-}
-
-@media (width <= 599px) {
-  .agents > li {
-    column-gap: 14px;
-  }
-
-  .agents code {
-    grid-row: 3;
-    grid-column: 2;
-    padding-top: 6px;
-  }
-
-  .agent-logo {
-    grid-row: 1 / span 3;
-    align-self: start;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .browser,
   .handset {
     animation: none;
+  }
+
+  .intro-round {
+    transition: none;
   }
 
   .chapter,
@@ -839,7 +993,136 @@
 }
 
 @media (width <= 719px) {
+  .intro-sec .frame {
+    padding-bottom: 48px;
+  }
+
+  .intro-watch {
+    top: 32%;
+    gap: 9px;
+    font-size: 13px;
+  }
+
+  .intro-round {
+    width: 30px;
+  }
+
   .hero-mark {
     display: none;
+  }
+}
+
+@media (width <= 1230px) {
+  .cta .run .line {
+    mask-image: linear-gradient(90deg, #000 88%, transparent);
+  }
+}
+
+@media (width <= 1100px) {
+  .hero .install {
+    flex-direction: column;
+    align-items: center;
+  }
+}
+
+@media (width <= 999px) {
+  .install,
+  .hero .install {
+    flex-direction: column;
+    align-items: stretch;
+    max-width: 560px;
+  }
+
+  .hero .install {
+    margin-inline: auto;
+  }
+
+  .run {
+    justify-content: space-between;
+    font-size: 13px;
+  }
+
+  .run .line {
+    flex: 1;
+    text-align: left;
+    mask-image: linear-gradient(90deg, #000 88%, transparent);
+  }
+
+  .share-sec .frame {
+    display: block;
+    padding-inline: 0;
+  }
+
+  .share-words {
+    padding: 52px 32px 30px;
+  }
+
+  .places {
+    grid-auto-rows: auto;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .places li {
+    grid-template-columns: 40px minmax(0, 1fr);
+    gap: 14px;
+    align-items: start;
+    padding: 18px 32px;
+  }
+
+  .can {
+    grid-column: 2;
+    margin-top: -6px;
+  }
+
+  .agents-head {
+    padding: 52px 0 26px;
+  }
+
+  .arrows {
+    display: none;
+  }
+
+  .belt {
+    display: block;
+    margin-inline: -32px;
+  }
+
+  .agents li {
+    flex-basis: 214px;
+    padding: 20px 10px 14px 32px;
+  }
+
+  .yours {
+    padding: 22px 32px;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .cta .frame {
+    display: block;
+    padding-block: 56px;
+  }
+
+  .session {
+    margin-top: 30px;
+    font-size: 12.5px;
+  }
+}
+
+@media (width <= 599px) {
+  .share-words,
+  .places li,
+  .yours {
+    padding-inline: 20px;
+  }
+
+  .belt {
+    margin-inline: -20px;
+  }
+
+  .agents li {
+    flex-basis: 204px;
+    padding-left: 20px;
   }
 }

@@ -100,6 +100,33 @@ a {
   background: var(--button-hover);
 }
 
+/* The page for an address that leads nowhere. */
+.lost .frame {
+  min-height: 62vh;
+  padding-block: 120px;
+  text-align: center;
+}
+
+.lost h1 {
+  margin: 0;
+  font: 600 clamp(34px, 4.6vw, 56px) / 1.06 var(--display);
+  letter-spacing: -0.04em;
+}
+
+.lost p {
+  margin: 18px 0 0;
+  color: var(--muted);
+  font-size: 18px;
+}
+
+.lost .ways {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 30px;
+}
+
 .top {
   position: sticky;
   top: 0;

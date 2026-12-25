@@ -24,8 +24,11 @@ put it in a frame. Your list of pages is only there. It is never shown on wifi l
 
 ## What the agent reads
 
-fusen passes each comment to the agent as a quote. A comment can't pretend to be another comment,
-or to be you. Comments from people you shared with are marked as untrusted.
+fusen gives the agent a comment when you ask it something. The agent can also look up the comments on
+your pages itself, with `fusen comments`: also those you didn't ask it about, and private ones.
+
+Either way it gets each comment as a quote. A comment can't pretend to be another comment, or to be you.
+Comments from people you shared with are marked as untrusted.
 
 ## When you share
 
