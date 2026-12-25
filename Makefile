@@ -72,9 +72,11 @@ doc-shots:
 docs:
 	hugo server --source site
 
+# GA_MEASUREMENT_ID is the website's Google Analytics ID, handed to Hugo as its own setting. Without one
+# the pages carry no analytics code. Only this build takes it: `make docs` previews without it.
 docs-build:
 	$(if $(FUSEN_SITE_URL),,$(error set FUSEN_SITE_URL to the docs site's address))
-	hugo --minify --source site --cleanDestinationDir --baseURL "$(FUSEN_SITE_URL)"
+	HUGO_SERVICES_GOOGLEANALYTICS_ID="$(GA_MEASUREMENT_ID)" hugo --minify --source site --cleanDestinationDir --baseURL "$(FUSEN_SITE_URL)"
 
 docs-deploy: docs-build
 	$(if $(CLOUDFLARE_PAGES_PROJECT),,$(error set CLOUDFLARE_PAGES_PROJECT to the Pages project's name))

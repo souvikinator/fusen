@@ -23,3 +23,7 @@
 <link rel="stylesheet" href="{{ "home.css" | relURL }}">
 <link rel="stylesheet" href="{{ "demo.css" | relURL }}">
 {{ end }}
+{{/* Visitor counts for this website only, with Hugo's own Google Analytics tag. `make docs-build`
+     hands Hugo the measurement ID from GA_MEASUREMENT_ID; a build without one writes no analytics
+     code at all. */}}
+{{ partial "google_analytics.html" . }}

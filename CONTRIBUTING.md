@@ -27,6 +27,11 @@ CLOUDFLARE_PAGES_PROJECT=my-docs
 `make release` and `make docs-build` refuse to run without the address. In GitHub Actions both
 come from repository variables.
 
+The website can count its visitors with Google Analytics. The measurement ID is not in the code
+either: `make docs-build` takes it from `GA_MEASUREMENT_ID` the same way, and a build without it
+writes no analytics code. In GitHub Actions it comes from a repository secret of that name. Only
+the website has this; fusen itself and the pages it serves have none.
+
 The OAuth client IDs fusen logs in with are not in the code either: builds take them from
 `FUSEN_CLOUDFLARE_CLIENT_ID` and `FUSEN_GITHUB_CLIENT_ID` the same way (see `scripts/ldflags.sh`).
 A build without them asks you for `--client-id`; `make release` refuses to run. To make your own
