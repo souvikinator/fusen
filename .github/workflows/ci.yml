@@ -48,4 +48,6 @@ jobs:
           node-version: lts/*
           cache: npm
       - run: npm ci
+      # The tests use the Chrome that is already here. Playwright records them with its own ffmpeg, which isn't.
+      - run: npx playwright install ffmpeg
       - run: make e2e
