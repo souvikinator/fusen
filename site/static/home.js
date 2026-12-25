@@ -247,17 +247,22 @@ function wireCarousel(section) {
   arrows.hidden = false;
 }
 
-// The intro video shows its cover with one button until it is started; from then on it has the browser's own controls.
+// Until the film plays, and again once it ends, its cover is in front of it. While it plays it has the browser's own
+// controls.
 function wireIntro(figure) {
-  const video = figure.querySelector('video');
+  const video = figure.querySelector('.intro-film');
   const start = figure.querySelector('.intro-play');
-  video.controls = false;
-  start.hidden = false;
+  const setPlaying = (isPlaying) => {
+    start.hidden = isPlaying;
+    video.controls = isPlaying;
+  };
   start.addEventListener('click', async () => {
-    start.hidden = true;
-    video.controls = true;
+    setPlaying(true);
+    video.focus();
     await video.play();
   });
+  video.addEventListener('ended', () => setPlaying(false));
+  setPlaying(false);
 }
 
 playTheStory(matchMedia('(min-width: 1000px)'));
