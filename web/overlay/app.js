@@ -157,8 +157,8 @@ function PinLayer({ app, pins, clear, reveal }) {
         ${
           ui.composer &&
           !isPhone &&
-          html`<${ComposerPop} key=${`${ui.composer.x},${ui.composer.y}`} composer=${ui.composer} scroll=${scroll} clear=${clear}
-            look=${look} guest=${guest} onPost=${(text, mode, name) => actions.post(text, ui.composer.anchor, name, mode)} onCancel=${close} />`
+          html`<${ComposerPop} composer=${ui.composer} scroll=${scroll} clear=${clear} look=${look} guest=${guest}
+            onPost=${(text, mode, name) => actions.post(text, ui.composer.anchor, name, mode)} onCancel=${close} />`
         }
         ${ui.bubble && html`<${SelectionBubble} bubble=${ui.bubble} onComment=${onComment} />`}
       </div>
