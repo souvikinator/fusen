@@ -19,7 +19,7 @@
   <a href="https://getfusen.dev/introduction/">Docs</a>
 </p>
 
-https://github.com/user-attachments/assets/1dfa7012-bf89-4fde-94d2-da5f22a30a95
+https://github.com/user-attachments/assets/989f8bcd-1c62-4eb7-ac9d-cc95ddd964c8
 
 ## Install
 
