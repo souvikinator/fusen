@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import jsQR from 'jsqr';
-import { markedTags, reportPage } from '../lib/page-text.js';
+import { expectMarked, reportPage } from '../lib/page-text.js';
 import { expect, PHONE, test } from '../lib/share-fixtures.js';
 import { reviewPage } from '../lib/review-page.js';
 import { collaborator, editRecord, givenTo, needsWifi, presence, redacted, sharePanel, visit } from '../lib/sharing.js';
@@ -118,7 +118,7 @@ test('edits after sharing stay on the laptop until the owner publishes them', as
   const published = reportPage({ end: 'The end. Rolled back at 15:40.' });
   site.write('report.html', reportPage({ end: 'The end. Rolled back at 15:40.', style: 'h1{color:green}' }));
   await expect(share.note).toHaveText(/not published$/);
-  await expect.poll(() => markedTags(review.frame)).toBe('H1');
+  await expectMarked(review.frame, 'H1');
   site.write('report.html', published);
   await expect(share.note).toHaveText('Up to date');
 });
@@ -559,5 +559,5 @@ test('a guest gets what the owner publishes, with the changed heading marked', a
   await pill.getByRole('button', { name: 'Publish', exact: true }).click();
 
   await expect(heading).toHaveCSS('color', 'rgb(0, 128, 0)');
-  await expect.poll(() => markedTags(guest.content)).toBe('H1');
+  await expectMarked(guest.content, 'H1');
 });

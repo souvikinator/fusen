@@ -1,4 +1,4 @@
-import { markedTags } from '../lib/page-text.js';
+import { expectMarked } from '../lib/page-text.js';
 import { expect, test } from '../lib/web-fixtures.js';
 
 const reportWith = (version, end) => `<!doctype html><title>Latency RCA</title>
@@ -22,7 +22,7 @@ test('an edit to the file reloads the page and shows what changed', async ({ sit
   await expect(pill).toContainText('2 of 2');
   await expect.poll(review.scrolledTo, 'stepping through the changes scrolls to them').toBeGreaterThan(0);
   await expect(review.pins).toHaveCount(1);
-  expect(await markedTags(review.frame), 'only what changed is marked').toBe('H1,P');
+  await expectMarked(review.frame, 'H1', 'P');
   await page.getByRole('button', { name: 'Hide the changes' }).click();
   await expect(page.locator('.pill')).toHaveCount(0);
 });

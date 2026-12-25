@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '../lib/local-worker.js';
-import { markedTags, reportPage } from '../lib/page-text.js';
+import { expectMarked, reportPage } from '../lib/page-text.js';
 import { PHONE } from '../lib/share-fixtures.js';
 import {
   askAgainAsGuest,
@@ -185,7 +185,7 @@ test('comments, replies and published updates travel between the owner and a col
   site.write('report.html', reportPage({ version: 'v2', style: 'h1{color:green}' }));
   await sharePanel(page).pill.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(heading).toHaveCSS('color', 'rgb(0, 128, 0)');
-  await expect.poll(() => markedTags(guest.content)).toBe('H1');
+  await expectMarked(guest.content, 'H1');
 
   // A part the owner removes takes its pin with it for the collaborator too, and their list says so.
   site.write('report.html', reportPage({ version: 'v3' }).replace('<p id="end">The end.</p>', ''));
