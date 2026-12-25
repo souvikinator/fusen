@@ -41,7 +41,7 @@ test('the waiting agent takes the ask, and its answer is announced', async ({ si
   await review.showThread(1);
   await agent.reply(ask.id, 'The service is checkout-api');
   await expect(comments).toHaveAccessibleName(/, 1 new$/);
-  await expect(toast).not.toContainText('Agent answered');
+  await expect(toast.filter({ hasText: 'Agent answered' })).toHaveCount(0);
   await review.card.getByRole('button', { name: 'Close' }).click();
   await expect(toast).toContainText('Agent answered on 2');
   await expect(comments.locator('.newdot')).toBeVisible();
