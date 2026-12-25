@@ -158,12 +158,11 @@ test('a page posting "pin" gets a comment box only while the Comment tool is on'
   assert.equal(uiReducer({ ...initialUi, mode: 'comment' }, pin).composer, composer);
 });
 
-test('a second "pin" does not move a comment box that is already open', () => {
+test('a second "pin" moves the comment box that is open to the new spot, and the Comment tool stays on', () => {
   const placing = uiReducer({ ...initialUi, mode: 'comment' }, { type: 'pin', composer });
   const elsewhere = { anchor: { quote: 'somewhere else' }, x: 1, y: 2 };
-  assert.equal(uiReducer(placing, { type: 'pin', composer: elsewhere }).composer, composer);
-  const closed = uiReducer(placing, { type: 'key', key: 'Escape' });
-  assert.equal(uiReducer(closed, { type: 'pin', composer: elsewhere }).composer, elsewhere);
+  const moved = uiReducer(placing, { type: 'pin', composer: elsewhere });
+  assert.deepEqual([moved.composer, moved.mode], [elsewhere, 'comment']);
 });
 
 test('folding the toolbar closes what it opened, and unfolding brings it back', () => {
@@ -673,6 +672,33 @@ test("a card sits on the pin's right, level with it, and grows away from it and 
   assert.deepEqual([nearRight.left, nearRight.side], [770, 'left']);
   const low = cardBox({ x: 100, y: 700 }, CARD, ROOM);
   assert.deepEqual([low.top + low.height, low.edge], [ROOM.bottom, 'top']);
+});
+
+test('a card stays beside a pin that has scrolled out of the window', () => {
+  const scrolled = cardRoom({ x: 0, y: 1000 }, WINDOW, { top: 0, bottom: 60 });
+  const above = { x: 100, y: 200 };
+  const below = { x: 100, y: 2400 };
+  for (const pin of [above, below]) {
+    const box = cardBox(pin, CARD, scrolled);
+    assert.deepEqual([box.left, box.top, box.edge], [138, pin.y - 28, 'bottom'], JSON.stringify(pin));
+  }
+  // The pin left the window going up, so the card is still fitted from side to side.
+  const nearRight = cardBox({ x: 1100, y: 200 }, CARD, scrolled);
+  assert.deepEqual([nearRight.left, nearRight.top, nearRight.side], [770, 172, 'left']);
+  // And a pin that left it sideways has its card fitted from top to bottom.
+  const sideways = cardRoom({ x: 3000, y: 0 }, WINDOW, { top: 0, bottom: 0 });
+  const low = cardBox({ x: 1100, y: 700 }, CARD, sideways);
+  assert.deepEqual([low.left, low.side, low.top + low.height], [1138, 'right', sideways.bottom]);
+});
+
+test('a card is fitted into the window while any part of its pin is in it', () => {
+  const scrolled = cardRoom({ x: 0, y: 1000 }, WINDOW, { top: 0, bottom: 0 });
+  const atTheTop = cardBox({ x: 100, y: 1001 }, CARD, scrolled);
+  assert.equal(atTheTop.top, scrolled.top);
+  const atTheBottom = cardBox({ x: 100, y: 1827 }, CARD, scrolled);
+  assert.deepEqual([atTheBottom.top + atTheBottom.height, atTheBottom.edge], [scrolled.bottom, 'top']);
+  const atTheRight = cardBox({ x: 1279, y: 1400 }, CARD, scrolled);
+  assert.deepEqual([atTheRight.left, atTheRight.side], [949, 'left']);
 });
 
 test('dragging the corner grows the card away from its pin, and the near side stays put', () => {

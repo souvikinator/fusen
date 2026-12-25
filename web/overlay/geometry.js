@@ -69,20 +69,38 @@ const RIGHT_EDGE_GAP = 12;
 export const CARD_WIDTH = 320;
 export const MIN_CARD = { width: 280, height: 220 };
 
+// cardRoom is the part of the page a card may take: the window, less a gap at its edges and what the toolbar keeps
+// clear. view is the whole of the page the window shows.
 export const cardRoom = (scroll, view, clear) => ({
   left: scroll.x + EDGE_GAP,
   right: scroll.x + view.width - RIGHT_EDGE_GAP,
   top: scroll.y + clear.top + EDGE_GAP,
   bottom: scroll.y + view.height - clear.bottom - EDGE_GAP,
+  view: { left: scroll.x, right: scroll.x + view.width, top: scroll.y, bottom: scroll.y + view.height },
 });
 
-export function cardBox(pin, size, room, side) {
-  const right = pin.x + PIN_SIZE + CARD_GAP;
-  const isRight = side ? side === 'right' : right + size.width <= room.right;
-  const natural = pin.y - PIN_SIZE;
-  const top = Math.max(room.top, Math.min(natural, room.bottom - size.height));
+// roomBeside is the room a card is fitted into beside its pin: the room in the window while the pin is in the window.
+// Along a direction the pin has scrolled out in, there is no limit, so the card stays beside the pin and the two are
+// still together when the pin is scrolled back.
+function roomBeside(pin, room) {
+  const isInAcross = pin.x < room.view.right && pin.x + PIN_SIZE > room.view.left;
+  const isInDown = pin.y - PIN_SIZE < room.view.bottom && pin.y > room.view.top;
   return {
-    left: Math.max(room.left, isRight ? right : pin.x - size.width - CARD_GAP),
+    left: isInAcross ? room.left : -Infinity,
+    right: isInAcross ? room.right : Infinity,
+    top: isInDown ? room.top : -Infinity,
+    bottom: isInDown ? room.bottom : Infinity,
+  };
+}
+
+export function cardBox(pin, size, room, side) {
+  const fit = roomBeside(pin, room);
+  const right = pin.x + PIN_SIZE + CARD_GAP;
+  const isRight = side ? side === 'right' : right + size.width <= fit.right;
+  const natural = pin.y - PIN_SIZE;
+  const top = Math.max(fit.top, Math.min(natural, fit.bottom - size.height));
+  return {
+    left: Math.max(fit.left, isRight ? right : pin.x - size.width - CARD_GAP),
     top,
     width: size.width,
     height: size.height,

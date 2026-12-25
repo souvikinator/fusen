@@ -240,8 +240,9 @@ function useModeMenu(input) {
   };
 }
 
-function ReplyBox({ modes, word, isNew, isFocused, onSend, onCancel, children }) {
-  const input = useRef();
+// ReplyBox is where a comment or a reply is written. input is the ref of its text box: the card that holds the box
+// decides when the keyboard goes there.
+function ReplyBox({ modes, word, isNew, input, onSend, onCancel, children }) {
   const [mode, setMode] = useState(modes[0]);
   const [isEmpty, setIsEmpty] = useState(true);
   const menu = useModeMenu(input);
@@ -250,11 +251,6 @@ function ReplyBox({ modes, word, isNew, isFocused, onSend, onCancel, children })
   useEffect(() => {
     setMode(firstMode);
   }, [firstMode]);
-  useEffect(() => {
-    if (isFocused) {
-      input.current.focus();
-    }
-  }, [isFocused]);
   const grow = () => {
     const box = input.current;
     box.style.height = 'auto';
@@ -347,6 +343,7 @@ function signOff(guest, nameInput) {
 
 function ThreadContent({ thread, number, look, guest, actions, byTap, spotNote, onClose }) {
   const nameInput = useRef();
+  const textInput = useRef();
   const isNew = useNewSince(look.lastSeenOf(thread.id), look.viewer);
   const view = { ...look, isNew };
   const removal = useRemoval({ thread, viewer: look.viewer, byTap, actions });
@@ -360,7 +357,7 @@ function ThreadContent({ thread, number, look, guest, actions, byTap, spotNote, 
     ${isUnanswered(thread, look) && html`<${AskAgain} thread=${thread} canAsk=${look.viewer === 'owner'} actions=${actions} />`}
     ${
       isOpen &&
-      html`<${ReplyBox} modes=${composerModes(look.viewer, thread)} word="Reply" isNew=${false} isFocused=${false}
+      html`<${ReplyBox} modes=${composerModes(look.viewer, thread)} word="Reply" isNew=${false} input=${textInput}
         onSend=${(text, mode) => actions.reply(thread.id, text, mode, signOff(guest, nameInput))} onCancel=${onClose}>
         ${isNameNeeded && html`<${NameRow} nameInput=${nameInput} />`}
       <//>`
@@ -382,20 +379,24 @@ export function ThreadPop({ thread, number, point, scroll, clear, look, guest, a
   `;
 }
 
+// ComposerContent is the comment that is not posted yet. A click on another spot of the page moves it there with
+// everything written in it, so it stays the same box for as long as it is open.
 function ComposerContent({ composer, look, guest, onPost, onCancel }) {
   const nameInput = useRef();
+  const textInput = useRef();
   const isNameNeeded = guest !== undefined && !guest.name;
+  // The keyboard goes to the name while that is still to be written, and to the text otherwise: when the box opens,
+  // and again each time it moves, because the click on the page that moves it takes the keyboard to the page.
   useEffect(() => {
-    if (isNameNeeded) {
-      nameInput.current.focus();
-    }
-  }, []);
+    const isNameNext = isNameNeeded && nameInput.current.value === '';
+    (isNameNext ? nameInput : textInput).current.focus();
+  }, [composer]);
   return html`
     <div class="thead"><b>New comment</b><span class="sp" />
       <button class="hb" data-tip="Cancel (Esc)" aria-label="Cancel" onClick=${onCancel}><${Icon.close} /></button>
     </div>
     <${QuoteLine} anchor=${composer.anchor} />
-    <${ReplyBox} modes=${composerModes(look.viewer, null)} word="Comment" isNew=${true} isFocused=${!isNameNeeded}
+    <${ReplyBox} modes=${composerModes(look.viewer, null)} word="Comment" isNew=${true} input=${textInput}
       onSend=${(text, mode) => onPost(text, mode, signOff(guest, nameInput))} onCancel=${onCancel}>
       ${isNameNeeded && html`<${NameRow} nameInput=${nameInput} />`}
     <//>
@@ -435,7 +436,7 @@ export function Sheet({ open, composer, look, guest, actions, sheet, spotNote, o
       }
       ${
         !open &&
-        html`<${ComposerContent} key=${`${composer.x},${composer.y}`} composer=${composer} look=${look} guest=${guest}
+        html`<${ComposerContent} composer=${composer} look=${look} guest=${guest}
           onPost=${(text, mode, name) => actions.post(text, composer.anchor, name, mode)} onCancel=${onClose} />`
       }
     </div>
