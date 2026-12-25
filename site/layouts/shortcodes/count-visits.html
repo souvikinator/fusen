@@ -1,0 +1,4 @@
+{{- /* The visitor's choice about visit counts, on the privacy page. visits.js shows it and keeps it. */ -}}
+{{- with site.Config.Services.GoogleAnalytics.ID -}}
+<label class="count-visits" hidden><input type="checkbox" id="count-visits"> Count my visits to this website</label>
+{{- end -}}

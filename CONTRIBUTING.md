@@ -28,9 +28,11 @@ CLOUDFLARE_PAGES_PROJECT=my-docs
 come from repository variables.
 
 The website can count its visitors with Google Analytics. The measurement ID is not in the code
-either: `make docs-build` takes it from `GA_MEASUREMENT_ID` the same way, and a build without it
-writes no analytics code. In GitHub Actions it comes from a repository secret of that name. Only
-the website has this; fusen itself and the pages it serves have none.
+either: `make docs-build` takes it from `GA_MEASUREMENT_ID` the same way, and a build without it has
+no analytics code and asks visitors nothing. In GitHub Actions it comes from a repository secret of
+that name. `site/static/visits.js` decides who is counted and who is asked first. Only the website
+has this; fusen itself and the pages it serves have none. If you change what fusen sends or what the
+website counts, change the privacy page too (site/content/privacy.md).
 
 The OAuth client IDs fusen logs in with are not in the code either: builds take them from
 `FUSEN_CLOUDFLARE_CLIENT_ID` and `FUSEN_GITHUB_CLIENT_ID` the same way (see `scripts/ldflags.sh`).
