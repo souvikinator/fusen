@@ -13,8 +13,8 @@
 </p>
 
 <p align="center">
-  <a href="https://getfusen.pages.dev/getting-started/"><b>Get started</b></a> ·
-  <a href="https://getfusen.pages.dev/">Docs</a>
+  <a href="https://getfusen.dev/getting-started/"><b>Get started</b></a> ·
+  <a href="https://getfusen.dev/">Docs</a>
 </p>
 
 ![Commenting on a page; Claude Code edits the file and replies in the thread.](assets/readme/agent-claude.gif)
@@ -22,7 +22,7 @@
 ## Install
 
 ```bash
-curl -fsSL https://getfusen.pages.dev/install.sh | sh
+curl -fsSL https://getfusen.dev/install.sh | sh
 fusen install claude             # or codex, opencode, pi, omp, hermes, all
 ```
 
@@ -44,7 +44,7 @@ Share the page on your wifi or your own Cloudflare account, and people comment o
 ---
 
 <p align="center">
-  <a href="https://getfusen.pages.dev/">Docs</a> ·
+  <a href="https://getfusen.dev/">Docs</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="SECURITY.md">Security</a> ·
   <a href="LICENSE">MIT</a>

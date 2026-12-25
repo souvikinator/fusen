@@ -1,5 +1,5 @@
 #!/bin/sh
-# curl -fsSL https://getfusen.pages.dev/install.sh | sh
+# curl -fsSL https://getfusen.dev/install.sh | sh
 # Env: FUSEN_INSTALL_DIR (default ~/.local/bin), FUSEN_UPDATE_URL (release server).
 set -eu
 
