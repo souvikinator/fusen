@@ -3,7 +3,7 @@ title: Review a page
 group: Reviewing
 weight: 10
 lead: "Comment on any part of a page, ask the agent to change it, and see what it changed."
-description: "Review an agent-written HTML page with fusen: comment on text or any element, send it to your agent, follow its progress, and use the toolbar and keyboard shortcuts."
+description: "Review an agent-written HTML page with fusen: comment on text or any element, send it to your agent, follow its progress, and use keyboard shortcuts."
 aliases: ["/toolbar/"]
 ---
 

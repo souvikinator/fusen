@@ -1,6 +1,8 @@
 <figure class="clip">
   {{- with .Get "video" }}
-  <video src="{{ printf "video/%s.mp4" . | relURL }}" poster="{{ printf "video/%s.jpg" . | relURL }}" aria-label="{{ $.Get "alt" }}" autoplay loop muted playsinline controls preload="metadata"></video>
+  {{- /* The poster is the film's first frame, so its size is the film's: it keeps the place while they load. */ -}}
+  {{- $size := imageConfig (printf "static/video/%s.jpg" .) }}
+  <video src="{{ printf "video/%s.mp4" . | relURL }}" poster="{{ printf "video/%s.jpg" . | relURL }}" width="{{ $size.Width }}" height="{{ $size.Height }}" aria-label="{{ $.Get "alt" }}" autoplay loop muted playsinline controls preload="metadata"></video>
   {{- end }}
   {{- with .Get "image" }}
   <img src="{{ printf "img/%s.png" . | relURL }}" alt="{{ $.Get "alt" }}" loading="lazy">

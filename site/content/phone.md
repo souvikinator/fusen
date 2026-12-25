@@ -4,7 +4,7 @@ linkTitle: On your phone
 group: Reviewing
 weight: 40
 lead: "Read a page, comment and ask the agent from your phone, wherever you are."
-description: "Review agent-written pages on your phone with fusen: comment from a phone on your wifi, or open a page on your phone anywhere through your Cloudflare Worker."
+description: "Review agent-written pages on your phone with fusen: comment on your wifi, or open a page from anywhere through your own Cloudflare Worker."
 ---
 
 <div class="pair">

@@ -1,5 +1,6 @@
 ---
 title: Claude Code
+searchTitle: "Comment on Claude Code's HTML pages"
 group: Agents
 weight: 20
 lead: "fusen wakes Claude Code with your comments, even when it is idle."

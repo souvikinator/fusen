@@ -1,5 +1,6 @@
 ---
 title: OpenCode
+searchTitle: "Comment on OpenCode's HTML pages"
 group: Agents
 weight: 40
 lead: "A fusen plugin gives OpenCode your comments as a new prompt when it is idle."

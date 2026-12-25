@@ -4,7 +4,7 @@ linkTitle: Settings
 group: Reference
 weight: 55
 lead: "What you can change in settings.json, every environment variable, and the files fusen keeps."
-description: "Configure fusen: settings.json for share limits, the gist viewer and your own OAuth clients, environment variables for ports and tokens, and the files in ~/.fusen."
+description: "Configure fusen: settings.json for share limits, the gist viewer and your own OAuth clients, environment variables, and the files it keeps in ~/.fusen."
 ---
 
 ## settings.json

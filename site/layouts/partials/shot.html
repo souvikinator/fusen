@@ -1,7 +1,9 @@
-{{- /* A dark twin, img/<name>-dark.png, is used when it exists. Screenshots of other sites have none. */ -}}
+{{- /* A dark twin, img/<name>-dark.png, is used when it exists. Screenshots of other sites have none. The size keeps the
+       picture's place while it loads. The first on a page is often in view at once, so it alone doesn't wait. */ -}}
+{{- $size := imageConfig (printf "static/img/%s.png" .name) }}
 <picture>
   {{- if os.FileExists (printf "static/img/%s-dark.png" .name) }}
   <source srcset="{{ printf "img/%s-dark.png" .name | relURL }}" media="(prefers-color-scheme: dark)">
   {{- end }}
-  <img src="{{ printf "img/%s.png" .name | relURL }}" alt="{{ .alt }}" loading="lazy">
+  <img src="{{ printf "img/%s.png" .name | relURL }}" alt="{{ .alt }}" width="{{ $size.Width }}" height="{{ $size.Height }}"{{ if not .isFirst }} loading="lazy"{{ end }}>
 </picture>

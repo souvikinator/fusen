@@ -1,5 +1,6 @@
 ---
 title: Agents
+searchTitle: "Coding agents fusen works with"
 group: Agents
 weight: 10
 lead: "The agents fusen works with, and how your comments reach them."

@@ -4,7 +4,6 @@ disableKinds = ['taxonomy', 'term', 'RSS']
 enableRobotsTXT = true
 
 [params]
-description = 'Comment on the pages your coding agent writes, with your team, and the agent fixes them.'
 groups = ['Start', 'Reviewing', 'Sharing', 'Agents', 'Reference']
 repo = 'https://github.com/souvikinator/fusen'
 # The fusen mark's outline, drawn in a 24 by 24 box. Also in web/logo.svg and web/overlay/icons.js.

@@ -1,9 +1,10 @@
 ---
 title: Hermes
+searchTitle: "Comment on Hermes Agent's HTML pages"
 group: Agents
 weight: 60
 lead: "A fusen plugin starts a turn in your Hermes chat with your comments."
-description: "Use fusen with Hermes Agent: a plugin starts a new turn with your page comments in the terminal, the TUI or the desktop app, and the agent edits the file and replies."
+description: "Use fusen with Hermes Agent: a plugin starts a new turn with your page comments, in the terminal, the TUI or the desktop app, and the agent edits the file."
 ---
 
 ## Connect

@@ -308,8 +308,8 @@ a {
   font-size: 14.5px;
 }
 
-.side h6,
-.toc h6 {
+.side p,
+.toc p {
   margin: 0 0 8px;
   padding-left: 14px;
   color: var(--faint);
