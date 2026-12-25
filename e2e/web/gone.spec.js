@@ -39,7 +39,9 @@ async function openPage(site, ...sections) {
       .poll(async () => {
         const pin = await review.pin(number).boundingBox();
         const spot = await on(text).boundingBox();
-        return Math.abs(pin.y + pin.height - (spot.y + spot.height / 2));
+        // Neither is drawn while the page reloads, so look again then.
+        const isDrawn = pin !== null && spot !== null;
+        return isDrawn ? Math.abs(pin.y + pin.height - (spot.y + spot.height / 2)) : Infinity;
       }, `pin ${number} is on “${text}”`)
       .toBeLessThan(24);
   };
