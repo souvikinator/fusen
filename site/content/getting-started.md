@@ -17,15 +17,14 @@ fusen runs on macOS and Linux. Pick one way.
 **In a terminal.** This is the quickest. It needs no sudo and puts fusen in `~/.local/bin`.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/souvikinator/fusen/main/install.sh | sh
+{{< install-command >}}
 ```
 
 **With your agent.** Paste this into your coding agent:
 
 > {{< agent-prompt >}}
 
-The agent builds fusen from source and connects itself, so you can skip step 2. It asks you before
-each change.
+The agent installs fusen and connects itself, so you can skip step 2. It asks you before each change.
 
 **From source.** You need Go 1.27 or newer.
 

@@ -22,7 +22,7 @@
 ## Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/souvikinator/fusen/main/install.sh | sh
+curl -fsSL https://getfusen.pages.dev/install.sh | sh
 fusen install claude             # or codex, opencode, pi, omp, hermes, all
 ```
 

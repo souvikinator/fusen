@@ -18,42 +18,20 @@ pages you write open in their browser with a comment layer, and their comments c
 session. Do the steps in order. Before a step that changes their machine, say what it will do and
 wait for a yes.
 
-### 1. Check the machine
+### 1. Install fusen
 
-fusen runs on macOS and Linux and builds with Go 1.27 or newer.
-
-```bash
-uname -s
-go version
-```
-
-If Go is missing or older, stop and tell them. Don't install Go yourself.
-
-### 2. Build fusen
-
-Ask before cloning. Pick a folder with them; their usual place for code is a good default.
+fusen runs on macOS and Linux. The script downloads the latest release from GitHub, checks it, and puts
+`fusen` in `~/.local/bin`. It needs no `sudo`. Say so, and wait for a yes.
 
 ```bash
-git clone https://github.com/souvikinator/fusen && cd fusen
-make build
+{{< install-command >}}
+fusen --version
 ```
 
-This build has no login clients built in. Reviewing works as is; sharing on Cloudflare or as a
-gist needs their own OAuth client later ([how](../oauth-client/)). Tell them so.
+If the shell can't find `fusen`, `~/.local/bin` isn't on their PATH. Show them the line the script
+printed, and let them add it to their shell's startup file.
 
-### 3. Put it on the PATH
-
-It goes into `~/.local/bin`, so no `sudo`. Ask first.
-
-```bash
-mkdir -p ~/.local/bin && cp dist/fusen ~/.local/bin/
-fusen --help
-```
-
-If the shell can't find `fusen`, `~/.local/bin` isn't on their PATH. Show them the line to add to
-their shell's startup file, and let them add it.
-
-### 4. Show what connecting changes
+### 2. Show what connecting changes
 
 Use the name of the agent you are: `claude`, `codex`, `opencode`, `pi`, `omp` or `hermes`.
 
@@ -63,7 +41,7 @@ fusen install claude --dry-run
 
 Show them the output: the files it would add or change. Wait for a yes.
 
-### 5. Connect
+### 3. Connect
 
 ```bash
 fusen install claude
@@ -73,7 +51,7 @@ fusen doctor
 `fusen doctor` says what works and what is missing. Tell them to restart this session, so the new
 hooks load.
 
-### 6. Try it
+### 4. Try it
 
 After the restart, write a short HTML page and run `fusen open page.html --title "First page"`.
 Ask them to comment on it with **Ask agent**. Their questions arrive in your session:

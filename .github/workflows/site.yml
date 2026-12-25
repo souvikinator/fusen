@@ -9,6 +9,7 @@ on:
       - 'web/overlay/**'
       - 'web/vendor/**'
       - 'assets/brand/og.png'
+      - 'install.sh'
       - 'Makefile'
       - '.github/workflows/site.yml'
   workflow_dispatch:
