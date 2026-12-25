@@ -25,6 +25,17 @@ export const freePort = () =>
     });
   });
 
+// Hands a command its input and closes it. One that reads none, such as `fusen stop`, may be gone before that, which is
+// fine: how it ended says whether it worked.
+const giveInput = ({ stdin }, input) => {
+  stdin.on('error', (error) => {
+    if (error.code !== 'EPIPE') {
+      throw error;
+    }
+  });
+  stdin.end(input);
+};
+
 export const isRunning = (pid) => spawnSync('ps', ['-p', String(pid)]).status === 0;
 
 // Every process that was started inside this sandbox, however it detached itself: they all inherit FUSEN_HOME.
@@ -74,13 +85,13 @@ export async function createSandbox() {
   // Agents give a hook its details as `input` and then close it. A hook waits for that end.
   const fusen = (args, extra = {}, input = '') => {
     const running = run(program, args, { cwd: project, env: { ...env, ...extra } });
-    running.child.stdin.end(input);
+    giveInput(running.child, input);
     return running;
   };
   // For a command that keeps running, such as a listener. `remove` ends it.
   const start = (args, input = '') => {
     const child = spawn(program, args, { cwd: project, env, stdio: ['pipe', 'ignore', 'pipe'] });
-    child.stdin.end(input);
+    giveInput(child, input);
     return child;
   };
   const api = async (route) => {

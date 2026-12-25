@@ -34,18 +34,18 @@ async function openPage(site, ...sections) {
     await expect(review.card).toHaveCount(0);
   };
   const edit = (...next) => site.write('plan.html', pageOf(...next));
-  const isOn = async (number, text) => {
-    await expect
-      .poll(async () => {
-        const pin = await review.pin(number).boundingBox();
-        const spot = await on(text).boundingBox();
-        return Math.abs(pin.y + pin.height - (spot.y + spot.height / 2));
-      }, `pin ${number} is on “${text}”`)
-      .toBeLessThan(24);
-  };
+  // Neither can be measured while the page reloads. `toPass` looks again then.
+  const expectPinOn = (number, text) =>
+    expect(async () => {
+      const pin = await review.pin(number).boundingBox();
+      const spot = await on(text).boundingBox();
+      expect(Math.abs(pin.y + pin.height - (spot.y + spot.height / 2)), `pin ${number} is on “${text}”`).toBeLessThan(
+        24,
+      );
+    }).toPass();
   const list = review.page.getByRole('dialog', { name: 'Comments' });
   const openList = () => review.page.getByRole('button', { name: /^Comments, \d+ open/ }).click();
-  return { ...review, on, select, click, edit, isOn, list, openList };
+  return { ...review, on, select, click, edit, expectPinOn, list, openList };
 }
 
 test('removing a section takes its pins away, and the list says that part is gone', async ({ site, page }) => {
@@ -61,9 +61,9 @@ test('removing a section takes its pins away, and the list says that part is gon
 
   await expect(review.on('What to watch')).toHaveCount(0);
   await expect(review.pins).toHaveText(['3', '4', '5']);
-  await review.isOn(3, 'Four thousand requests a day.');
-  await review.isOn(4, 'One new column.');
-  await review.isOn(5, 'Ask the data team.');
+  await review.expectPinOn(3, 'Four thousand requests a day.');
+  await review.expectPinOn(4, 'One new column.');
+  await review.expectPinOn(5, 'Ask the data team.');
   await review.openList();
   const rows = review.list.getByRole('button', { name: GONE });
   await expect(rows).toHaveCount(2);
@@ -81,7 +81,7 @@ test('removing a section takes its pins away, and the list says that part is gon
   // A section that comes back gets its pin back.
   review.edit(COST, WATCH, SCHEMA, NEXT);
   await expect(review.pins).toHaveText(['2', '3', '4', '5']);
-  await review.isOn(2, 'Deploy the schema first.');
+  await review.expectPinOn(2, 'Deploy the schema first.');
 });
 
 test('a pin stays on its spot when the words there are rewritten', async ({ site }) => {
@@ -96,23 +96,23 @@ test('a pin stays on its spot when the words there are rewritten', async ({ site
   review.edit(cost, watch, schema, NEXT);
 
   await expect(review.on('Three risks')).toBeVisible();
-  await review.isOn(1, 'Three risks');
-  await review.isOn(2, 'The two phone columns are dropped a week later.');
-  await review.isOn(3, 'It serves 4,000 requests every day.');
+  await review.expectPinOn(1, 'Three risks');
+  await review.expectPinOn(2, 'The two phone columns are dropped a week later.');
+  await review.expectPinOn(3, 'It serves 4,000 requests every day.');
 
   // Rewritten again, in edits that also remove the section between the two and then add one before them.
   review.edit(cost, section('Schema', 'One new column.', 'The phone columns go last.'), NEXT);
   await expect(review.on('The phone columns go last.')).toBeVisible();
   await expect(review.pins).toHaveText(['2', '3']);
-  await review.isOn(2, 'The phone columns go last.');
-  await review.isOn(3, 'It serves 4,000 requests every day.');
+  await review.expectPinOn(2, 'The phone columns go last.');
+  await review.expectPinOn(3, 'It serves 4,000 requests every day.');
 
   // As many sections as at first again: the removed one's pin doesn't come back on another.
   review.edit(section('Why', 'Sign-up needs a phone.'), COST, schema, NEXT);
   await expect(review.on('Sign-up needs a phone.')).toBeVisible();
   await expect(review.pins).toHaveText(['2', '3']);
-  await review.isOn(2, 'The two phone columns are dropped a week later.');
-  await review.isOn(3, 'Four thousand requests a day.');
+  await review.expectPinOn(2, 'The two phone columns are dropped a week later.');
+  await review.expectPinOn(3, 'Four thousand requests a day.');
 });
 
 test('a pin follows its text when sections swap places', async ({ site }) => {
@@ -123,8 +123,8 @@ test('a pin follows its text when sections swap places', async ({ site }) => {
   review.edit(SCHEMA, WATCH, COST);
 
   await expect(review.frame.locator('h2').first()).toHaveText('Schema');
-  await review.isOn(1, 'One new column.');
-  await review.isOn(2, 'Four thousand requests a day.');
+  await review.expectPinOn(1, 'One new column.');
+  await review.expectPinOn(2, 'Four thousand requests a day.');
 });
 
 test('a comment whose saved place only holds other parts loses its pin with its text', async ({ site }) => {

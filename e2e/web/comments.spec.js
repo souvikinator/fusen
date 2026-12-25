@@ -278,7 +278,10 @@ test('pins on sticky and fixed parts stay on them while scrolling, after a reloa
   // Each of these pins is as far from its target as in `places`, on screen or not.
   const stays = async (numbers, places) => {
     for (const number of numbers) {
-      await expect.poll(() => offsetOf(review, number), `pin ${number}`).toEqual(places[number - 1]);
+      // `toPass` also looks again when the page is still loading and nothing can be measured yet.
+      await expect(async () => {
+        expect(await offsetOf(review, number), `pin ${number}`).toEqual(places[number - 1]);
+      }).toPass();
     }
   };
   const top = async (selector) => {
