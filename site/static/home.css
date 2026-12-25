@@ -113,15 +113,22 @@
   stroke-linejoin: round;
 }
 
-/* Install: two things to copy, each with one click. */
-.install {
+/* What there is to do: copy the prompt or the install command with one click, or star fusen on GitHub. */
+.hero-do {
   display: flex;
-  align-items: stretch;
   justify-content: center;
   gap: 10px;
 }
 
-.install button,
+.install {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 30px;
+}
+
+.ask,
+.run,
 .star.big {
   display: inline-flex;
   align-items: center;
@@ -147,11 +154,11 @@
 }
 
 .run {
+  justify-content: space-between;
   min-width: 0;
   padding: 0 14px 0 18px;
   border: 1px solid var(--line);
   background: var(--card);
-  box-shadow: var(--lift);
   color: var(--ink);
   font: 400 14px/1 var(--mono);
 }
@@ -166,9 +173,11 @@
 }
 
 .run .line {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   line-height: 1.6;
+  text-align: left;
 }
 
 .run .ic {
@@ -176,13 +185,6 @@
   height: 17px;
   margin-left: 8px;
   color: var(--muted);
-}
-
-/* In the hero, a star on GitHub is the second thing to do, beside installing. */
-.hero-do {
-  display: flex;
-  justify-content: center;
-  gap: 10px;
 }
 
 .star.big {
@@ -825,21 +827,6 @@
   padding-block: 88px;
 }
 
-.cta .install {
-  flex-direction: column;
-  margin-top: 30px;
-}
-
-.cta .run {
-  justify-content: space-between;
-  box-shadow: none;
-}
-
-.cta .run .line {
-  flex: 1;
-  text-align: left;
-}
-
 .session {
   overflow: hidden;
   border: 1px solid var(--term-line);
@@ -1033,43 +1020,18 @@
 }
 
 @media (width <= 1230px) {
-  .cta .run .line {
+  .run .line {
     mask-image: linear-gradient(90deg, #000 88%, transparent);
-  }
-}
-
-@media (width <= 1100px) {
-  .hero-do {
-    flex-direction: column;
-    width: fit-content;
-    margin-inline: auto;
-  }
-
-  .hero .install {
-    flex-direction: column;
   }
 }
 
 @media (width <= 999px) {
-  .install,
-  .hero-do {
-    flex-direction: column;
+  .install {
     max-width: 560px;
   }
 
-  .hero-do {
-    width: auto;
-  }
-
   .run {
-    justify-content: space-between;
     font-size: 13px;
-  }
-
-  .run .line {
-    flex: 1;
-    text-align: left;
-    mask-image: linear-gradient(90deg, #000 88%, transparent);
   }
 
   .share-sec .frame {
@@ -1135,6 +1097,10 @@
 }
 
 @media (width <= 599px) {
+  .hero-do {
+    flex-direction: column;
+  }
+
   .share-words,
   .places li,
   .yours {

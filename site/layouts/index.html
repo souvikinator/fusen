@@ -16,7 +16,7 @@
       <p class="lede">fusen puts a comment layer on the reports, plans and mockups your coding agent writes. You and
         your team point at what should change. The agent fixes the file.</p>
       <div class="hero-do">
-        {{ partial "install.html" . }}
+        {{ partial "copy-prompt.html" . }}
         {{ partial "star.html" (dict "class" "big" "label" "Star on GitHub") }}
       </div>
     </div>
@@ -175,7 +175,13 @@
       <div>
         <h2>Let your agent install it.</h2>
         <p class="sub">Paste one prompt. Your agent installs fusen, connects itself, and asks you before each change.</p>
-        {{ partial "install.html" . }}
+        {{- $command := printf "curl -fsSL %s | sh" ("install.sh" | absURL) }}
+        <div class="install">
+          {{ partial "copy-prompt.html" . }}
+          <button class="run" type="button" data-copy="{{ $command }}" aria-label="Copy the install command">
+            <span class="dollar">$</span><span class="line">{{ $command }}</span><svg class="ic" aria-hidden="true"><use href="#copy" /></svg>
+          </button>
+        </div>
       </div>
       <div class="session" role="img" aria-label="An agent session: you paste the prompt, the agent says what it will change, you say yes, and it installs and connects fusen.">
         <ol>
