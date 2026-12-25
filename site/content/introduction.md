@@ -37,4 +37,6 @@ When you're happy with an answer, you close the thread. Only you can.
 - **It runs on your laptop.** One program, no account. Pages are kept away from your comments and
   your agent: see [Security](../security/).
 
+Do you know Claude's artifacts? See [how fusen compares](../claude-artifacts/).
+
 Ready? [Get started](../getting-started/) in about five minutes.
