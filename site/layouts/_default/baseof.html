@@ -9,7 +9,7 @@
       {{ range site.Params.groups }}
         {{ $group := . }}
         <div class="group">
-          <h6>{{ $group }}</h6>
+          <p>{{ $group }}</p>
           {{ range where site.RegularPages.ByWeight "Params.group" $group }}
             <a href="{{ .RelPermalink }}"{{ if eq .RelPermalink $current.RelPermalink }} class="here" aria-current="page"{{ end }}>{{ .LinkTitle }}</a>
           {{ end }}
@@ -20,7 +20,7 @@
     <aside class="toc">
       {{ $topics := slice }}
       {{ range .Fragments.HeadingsMap }}{{ if eq .Level 2 }}{{ $topics = $topics | append . }}{{ end }}{{ end }}
-      {{ if $topics }}<h6>On this page</h6>{{ .TableOfContents }}{{ end }}
+      {{ if $topics }}<p>On this page</p>{{ .TableOfContents }}{{ end }}
     </aside>
   </div>
   {{ partial "foot.html" . }}

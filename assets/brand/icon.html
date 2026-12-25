@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>fusen icon</title>
+<!-- The mark as a picture, for what can't read logo.svg. #touch is the home screen icon: iOS paints a see-through
+     one black, so it has a white card and room around the mark. -->
+<style>
+  body {
+    display: grid;
+    place-items: center;
+    width: 96px;
+    height: 96px;
+    margin: 0;
+  }
+  img {
+    width: 96px;
+  }
+  :root[data-kind='touch'] body {
+    width: 180px;
+    height: 180px;
+    background: #fff;
+  }
+  :root[data-kind='touch'] img {
+    width: 120px;
+  }
+</style>
+<script>
+  document.documentElement.dataset.kind = location.hash.slice(1);
+</script>
+<img src="../../web/logo.svg" alt="" />

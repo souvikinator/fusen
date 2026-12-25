@@ -3,7 +3,7 @@ title: Share a page
 group: Sharing
 weight: 10
 lead: "Put a copy of a page online and send the link. Nobody needs an account to open it."
-description: "Share an agent-written HTML page with fusen: publish a copy on your wifi, on your own Cloudflare Worker, or as a secret GitHub gist, and update it when the page changes."
+description: "Share an agent-written HTML page with fusen: publish a copy on your wifi, your own Cloudflare Worker or a secret GitHub gist, and update it any time."
 aliases: ["/share-gist/"]
 ---
 

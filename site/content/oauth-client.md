@@ -4,7 +4,7 @@ linkTitle: Your own OAuth client
 group: Sharing
 weight: 60
 lead: "For source builds and company accounts: let fusen log in to Cloudflare and GitHub through a client you made."
-description: "Create your own Cloudflare and GitHub OAuth clients for fusen, step by step with screenshots: the exact scopes, the PKCE redirect, device flow, and how to fix login errors."
+description: "Create your own Cloudflare and GitHub OAuth clients for fusen, with screenshots: the exact scopes, the PKCE redirect, device flow, and login errors."
 ---
 
 To share on Cloudflare or as a gist, fusen logs in to those services. It does that through an

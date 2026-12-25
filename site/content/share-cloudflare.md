@@ -4,7 +4,7 @@ linkTitle: Cloudflare
 group: Sharing
 weight: 30
 lead: "Put pages on your own Cloudflare account. The links work anywhere, even when your laptop is off."
-description: "Share agent-written pages anywhere with fusen and a Cloudflare Worker in your own account, free plan included: connect, deploy, comment live, switch accounts and use it in CI."
+description: "Share agent-written pages anywhere with fusen and a Cloudflare Worker in your own account, free plan included: connect, deploy, comment live, use it in CI."
 ---
 
 fusen has no server of its own. Your pages go on a small Worker in **your** Cloudflare account. The

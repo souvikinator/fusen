@@ -4,9 +4,11 @@
     <nav aria-label="Site">
       <a class="wide-only" href="{{ "" | relURL }}#how">How it works</a>
       <a href="{{ "introduction/" | relURL }}"{{ if .IsPage }} aria-current="page"{{ end }}>Docs</a>
-      <a href="{{ site.Params.repo }}">GitHub</a>
     </nav>
-    <a class="pill dark" href="{{ "" | relURL }}#install">Install</a>
-    {{ if .IsPage }}<button class="menu" type="button" aria-expanded="false" aria-controls="side">Pages</button>{{ end }}
+    <div class="top-do">
+      {{ partial "star.html" (dict "class" "pill" "label" "Star") }}
+      <a class="pill dark" href="{{ "" | relURL }}#install">Install</a>
+      {{ if .IsPage }}<button class="menu" type="button" aria-expanded="false" aria-controls="side">Pages</button>{{ end }}
+    </div>
   </div>
 </header>

@@ -1,5 +1,6 @@
 ---
 title: Claude Code
+searchTitle: "Comment on Claude Code's HTML pages"
 group: Agents
 weight: 20
 lead: "fusen wakes Claude Code with your comments, even when it is idle."
@@ -45,4 +46,6 @@ run on your computer. When you send a comment, a new turn appears in the session
   message.
 - Comments go to the session that opened the page. Another Claude session in the same folder
   doesn't get them.
+- Claude Code can also publish pages to claude.ai, as artifacts.
+  [How the two compare](../claude-artifacts/).
 - You need Claude Code {{< min-version "claude" >}} or newer.

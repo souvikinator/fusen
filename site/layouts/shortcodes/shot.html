@@ -1,4 +1,4 @@
 <figure{{ if .Get "narrow" }} class="narrow"{{ end }}>
-  {{ partial "shot.html" (dict "name" (.Get "name") "alt" (.Get "alt")) }}
+  {{ partial "shot.html" (dict "name" (.Get "name") "alt" (.Get "alt") "isFirst" (eq .Ordinal 0)) }}
   {{ with .Get "caption" }}<figcaption>{{ . }}</figcaption>{{ end }}
 </figure>

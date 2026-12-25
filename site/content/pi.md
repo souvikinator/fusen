@@ -1,5 +1,6 @@
 ---
 title: Pi and oh-my-pi
+searchTitle: "Comment on Pi and oh-my-pi's HTML pages"
 group: Agents
 weight: 50
 lead: "A fusen extension gives Pi or oh-my-pi your comments as a new message."

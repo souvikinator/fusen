@@ -1,0 +1,17 @@
+{{- /* The home page's facts for search engines, as schema.org data: WebSite gives Google the name to show for this site,
+       and SoftwareApplication says what fusen is, what it runs on and that it is free. */ -}}
+{{- $site := dict "@type" "WebSite" "name" site.Title "url" .Permalink -}}
+{{- $app := dict
+  "@type" "SoftwareApplication"
+  "name" site.Title
+  "description" .Description
+  "url" .Permalink
+  "image" ("og.png" | absURL)
+  "applicationCategory" "DeveloperApplication"
+  "operatingSystem" "macOS, Linux"
+  "offers" (dict "@type" "Offer" "price" "0" "priceCurrency" "USD")
+  "license" (printf "%s/blob/main/LICENSE" site.Params.repo)
+  "installUrl" ("getting-started/" | absURL)
+  "sameAs" site.Params.repo
+-}}
+<script type="application/ld+json">{{ dict "@context" "https://schema.org" "@graph" (slice $site $app) | jsonify | safeJS }}</script>

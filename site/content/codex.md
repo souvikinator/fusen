@@ -1,5 +1,6 @@
 ---
 title: Codex
+searchTitle: "Comment on Codex's HTML pages"
 group: Agents
 weight: 30
 lead: "fusen starts a new turn in your idle Codex session with your comments."

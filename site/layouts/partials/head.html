@@ -1,20 +1,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ if .IsHome }}{{ site.Title }}: {{ site.Params.description }}{{ else }}{{ .Title }} · {{ site.Title }}{{ end }}</title>
-{{ $title := cond .IsHome site.Title .Title }}
-{{ $description := or .Params.description .Params.lead site.Params.description }}
-<meta name="description" content="{{ $description }}">
-<link rel="canonical" href="{{ .Permalink }}">
+{{/* A page's front matter holds both. searchTitle is for a page whose heading, read away from the docs, says too little. */}}
+{{ $title := or .Params.searchTitle .Title }}
+<title>{{ $title }}{{ if not .IsHome }} · {{ site.Title }}{{ end }}</title>
+{{ with .Description }}<meta name="description" content="{{ . }}">{{ end }}
+{{ if eq .Kind "404" }}<meta name="robots" content="noindex">{{ else }}<link rel="canonical" href="{{ .Permalink }}">{{ end }}
 <meta property="og:url" content="{{ .Permalink }}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="{{ site.Title }}">
 <meta property="og:title" content="{{ $title }}">
-<meta property="og:description" content="{{ $description }}">
+{{ with .Description }}<meta property="og:description" content="{{ . }}">{{ end }}
 <meta property="og:image" content="{{ "og.png" | absURL }}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The fusen logo, and the words: Comment on the pages your coding agent writes.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="{{ "logo.svg" | relURL }}">
+{{ if .IsHome }}{{ partial "structured-data.html" . }}{{ end }}
+<link rel="icon" href="{{ "logo.svg" | relURL }}" type="image/svg+xml">
+<link rel="icon" href="{{ "favicon.png" | relURL }}" type="image/png" sizes="96x96">
+<link rel="apple-touch-icon" href="{{ "apple-touch-icon.png" | relURL }}">
 <link rel="preload" href="{{ "fonts/hanken-grotesk-latin.woff2" | relURL }}" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="{{ "fonts/instrument-sans-latin.woff2" | relURL }}" as="font" type="font/woff2" crossorigin>
 {{ partial "tokens.html" . }}
