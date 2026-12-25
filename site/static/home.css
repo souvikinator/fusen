@@ -121,7 +121,8 @@
   gap: 10px;
 }
 
-.install button {
+.install button,
+.star.big {
   display: inline-flex;
   align-items: center;
   gap: 10px;
@@ -155,7 +156,8 @@
   font: 400 14px/1 var(--mono);
 }
 
-.run:hover {
+.run:hover,
+.star.big:hover {
   border-color: var(--faint);
 }
 
@@ -174,6 +176,24 @@
   height: 17px;
   margin-left: 8px;
   color: var(--muted);
+}
+
+/* In the hero, a star on GitHub is the second thing to do, beside installing. */
+.hero-do {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.star.big {
+  justify-content: center;
+  padding: 0 20px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  box-shadow: var(--lift);
+  color: var(--ink);
+  font: 600 16px/1 var(--font);
+  text-decoration: none;
 }
 
 [data-copy][data-state='copied'] .ic {
@@ -1019,22 +1039,26 @@
 }
 
 @media (width <= 1100px) {
+  .hero-do {
+    flex-direction: column;
+    width: fit-content;
+    margin-inline: auto;
+  }
+
   .hero .install {
     flex-direction: column;
-    align-items: center;
   }
 }
 
 @media (width <= 999px) {
   .install,
-  .hero .install {
+  .hero-do {
     flex-direction: column;
-    align-items: stretch;
     max-width: 560px;
   }
 
-  .hero .install {
-    margin-inline: auto;
+  .hero-do {
+    width: auto;
   }
 
   .run {

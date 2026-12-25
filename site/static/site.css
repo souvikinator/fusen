@@ -90,6 +90,10 @@ a {
   cursor: pointer;
 }
 
+.pill:hover {
+  border-color: var(--faint);
+}
+
 .pill.dark {
   border-color: var(--button);
   background: var(--button);
@@ -98,6 +102,17 @@ a {
 
 .pill.dark:hover {
   background: var(--button-hover);
+}
+
+.star {
+  gap: 8px;
+}
+
+.star svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: currentcolor;
 }
 
 /* The page for an address that leads nowhere. */
@@ -179,6 +194,11 @@ a {
 .top nav a:hover {
   text-decoration: underline;
   text-underline-offset: 4px;
+}
+
+.top-do {
+  display: flex;
+  gap: 10px;
 }
 
 .menu {
@@ -751,7 +771,7 @@ a {
     gap: 18px;
   }
 
-  .top-in:has(.menu) .pill {
+  .top-in:has(.menu) .pill.dark {
     display: none;
   }
 
@@ -784,5 +804,16 @@ a {
 
   .pager .next {
     grid-column: 1;
+  }
+}
+
+/* The narrowest phones have no room for the word: the mark says GitHub, and the link keeps its name. */
+@media (width <= 359px) {
+  .top .star {
+    padding: 0 8px;
+  }
+
+  .top .star span {
+    display: none;
   }
 }

@@ -15,7 +15,10 @@
       <h1>Your team and your agent,<br>on the same page.</h1>
       <p class="lede">fusen puts a comment layer on the reports, plans and mockups your coding agent writes. You and
         your team point at what should change. The agent fixes the file.</p>
-      {{ partial "install.html" . }}
+      <div class="hero-do">
+        {{ partial "install.html" . }}
+        {{ partial "star.html" (dict "class" "big" "label" "Star on GitHub") }}
+      </div>
     </div>
   </section>
 
