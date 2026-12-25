@@ -24,7 +24,8 @@ function fingerprint(text) {
   return hash.toString(RADIX);
 }
 
-// Leaves out window-sized properties and the box-shadow/outline fusen marks animate.
+// Leaves out window-sized properties, the box-shadow/outline fusen marks animate, and opacity: a page that fades in
+// has another one at every look.
 const LOOKS = [
   'color',
   'background-color',
@@ -36,7 +37,6 @@ const LOOKS = [
   'font-style',
   'text-decoration-line',
   'text-transform',
-  'opacity',
   'display',
   'visibility',
   'fill',
@@ -69,8 +69,6 @@ export function readBlocks(root) {
   return { elements, keys: elements.map((element) => keyOf(element)) };
 }
 
-export const blockKeys = (root) => readBlocks(root).keys;
-
 export function changed(baseline, page) {
   const added = newPositions(baseline, page.keys).map((position) => page.elements[position]);
   return added.filter((element) => added.every((other) => other === element || !element.contains(other)));
@@ -80,12 +78,12 @@ export const drift = (baseline, keys) =>
   Math.max(newPositions(baseline, keys).length, newPositions(keys, baseline).length);
 
 // Bump when keyOf changes.
-export const KEYS_FORMAT = 2;
+export const KEYS_FORMAT = 3;
 
 const snapshotKey = (pageId) => `fusen:snapshot:${KEYS_FORMAT}:${pageId}`;
 
-export function rememberPage(pageId, storage) {
-  storage?.setItem(snapshotKey(pageId), JSON.stringify(blockKeys(document)));
+export function rememberPage(pageId, storage, keys) {
+  storage?.setItem(snapshotKey(pageId), JSON.stringify(keys));
 }
 
 export function takeChanges(pageId, storage) {
