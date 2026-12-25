@@ -27,4 +27,4 @@ Only the latest release gets fixes.
 - **A page's own folder.** fusen serves the folder a page is in, so the page can load its images
   and scripts. Open pages from a project folder, not from your home folder.
 
-The [security docs](https://getfusen.pages.dev/security/) explain each of these.
+The [security docs](https://getfusen.dev/security/) explain each of these.
