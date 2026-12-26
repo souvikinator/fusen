@@ -9,8 +9,8 @@ description: "What getfusen.dev counts with Google Analytics, how to turn that o
 It counts visits with Google Analytics, to see how many people come and which pages they read.
 
 - **What Google gets:** the pages you open, the site you came from, your rough location, your browser
-  and device, and things like scrolling and clicks on links to other sites. Google processes this
-  for us.
+  and device, and things like scrolling, clicks on links to other sites, copying an install prompt or
+  command, and playing the film. Google processes this for us.
 - **Cookies:** `_ga` tells one visitor from another, and `_ga_` with an ID after it keeps track of a
   visit. Both last up to 2 years.
 - **Who is asked first:** visitors in the European Economic Area, the UK and Switzerland. Until you

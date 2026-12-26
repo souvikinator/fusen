@@ -130,6 +130,11 @@ function playSmallStages() {
   }
 }
 
+// Tells visits.js what the visitor did. It decides whether that is counted.
+function say(what) {
+  document.dispatchEvent(new CustomEvent('visitor-did', { detail: what }));
+}
+
 const SAID_FOR = 1800;
 
 // What a copy button shows: its icon, and its words when it has a label. With no words given, the label's own.
@@ -166,6 +171,9 @@ function wireCopy(button) {
     const state = await copyText(button.dataset.copy);
     clearTimeout(timer);
     show(state);
+    if (state === 'copied') {
+      say(button.dataset.counts);
+    }
     timer = setTimeout(() => show('ready'), SAID_FOR);
   });
 }
@@ -260,6 +268,7 @@ function wireIntro(figure) {
     setPlaying(true);
     video.focus();
     await video.play();
+    say('play_film');
   });
   video.addEventListener('ended', () => setPlaying(false));
   setPlaying(false);
