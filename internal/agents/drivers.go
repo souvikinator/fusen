@@ -90,7 +90,7 @@ var claude = Driver{
 		if err != nil {
 			return "", err
 		}
-		err = in.Changes.Write(filepath.Join(dir, "skills", "fusen", "SKILL.md"), skillFile)
+		err = in.Changes.Skill(filepath.Join(dir, "skills", "fusen", "SKILL.md"), skillFile)
 		if err != nil {
 			return "", err
 		}
@@ -234,7 +234,7 @@ var hermes = Driver{
 		if err != nil {
 			return "", err
 		}
-		err = in.Changes.Write(filepath.Join(dir, "skills", "fusen", "SKILL.md"), skillFile)
+		err = in.Changes.Skill(filepath.Join(dir, "skills", "fusen", "SKILL.md"), skillFile)
 		if err != nil {
 			return "", err
 		}
