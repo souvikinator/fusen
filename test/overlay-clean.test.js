@@ -60,11 +60,16 @@ test('change counts are whole numbers, never negative', () => {
 });
 
 test('a picture from the page holds short strings, and never too many', () => {
-  const picture = cleanPicture({ parts: ['abc', 7, 'x'.repeat(40)], moving: [{}, 'a1'], more: 'nope' });
-  assert.deepEqual(picture, { parts: ['abc', '', 'x'.repeat(24)], moving: ['a1'] });
-  assert.equal(cleanPicture({ parts: Array.from({ length: 60_000 }, () => 'k') }).parts.length, 50_000);
-  assert.deepEqual(cleanPicture('nope'), { parts: [], moving: [] });
-  assert.deepEqual(cleanPicture(null), { parts: [], moving: [] });
+  const picture = cleanPicture({
+    keys: ['abc', 7, 'x'.repeat(40)],
+    fileKeys: ['f1'],
+    moving: [{}, 'a1'],
+    more: 'nope',
+  });
+  assert.deepEqual(picture, { keys: ['abc', '', 'x'.repeat(16)], fileKeys: ['f1'], moving: ['a1'] });
+  assert.equal(cleanPicture({ keys: Array.from({ length: 60_000 }, () => 'k') }).keys.length, 50_000);
+  assert.deepEqual(cleanPicture('nope'), { keys: [], fileKeys: [], moving: [] });
+  assert.deepEqual(cleanPicture(null), { keys: [], fileKeys: [], moving: [] });
 });
 
 test('a pin for a thread called __proto__ is an ordinary pin', () => {

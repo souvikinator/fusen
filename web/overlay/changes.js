@@ -7,19 +7,20 @@ const FNV_OFFSET = 0x81_1c_9d_c5;
 const FNV_PRIME = 0x01_00_01_93;
 const RADIX = 36;
 
-const PARTS_LIMIT = 50_000;
-const PART_LENGTH = 24;
+const KEYS_LIMIT = 50_000;
+const KEY_LENGTH = 16;
 
-const cleanStrings = (list) =>
-  Array.isArray(list)
-    ? list.slice(0, PARTS_LIMIT).map((item) => (typeof item === 'string' ? item.slice(0, PART_LENGTH) : ''))
+const cleanKeys = (keys) =>
+  Array.isArray(keys)
+    ? keys.slice(0, KEYS_LIMIT).map((key) => (typeof key === 'string' ? key.slice(0, KEY_LENGTH) : ''))
     : [];
 
-// A picture is what a version of the page is remembered by: its parts, each as a string, and which of them the page keeps
-// changing by itself (moving), by what the file says there. A part that isn't in the file has nothing to go by.
+// A picture is what a version of the page is remembered by: a key for what each part shows, keys for what the file says
+// in the parts that can change by themselves, and which ones did (moving).
 export const cleanPicture = (picture) => ({
-  parts: cleanStrings(picture?.parts),
-  moving: cleanStrings(picture?.moving).filter((said) => said !== ''),
+  keys: cleanKeys(picture?.keys),
+  fileKeys: cleanKeys(picture?.fileKeys),
+  moving: cleanKeys(picture?.moving).filter((said) => said !== ''),
 });
 
 const blocksIn = (root) => [...root.body.querySelectorAll(BLOCKS)].filter((element) => !element.closest('svg svg'));
@@ -88,54 +89,55 @@ function placesIn(root, tree) {
   return places;
 }
 
-// What each part shows (text), how it looks, and what the file says there (said), if the file has it at all.
+// Each part with a key for what it shows and one for what the file says there (said is empty if the file doesn't have it).
 export function readParts(root, tree) {
   const places = placesIn(root, tree);
   const saidIn = new Map(places.map(({ element, said }) => [element, said]));
-  const parts = blocksIn(root).map((element) => ({
-    element,
-    text: fingerprint(`${element.tagName}:${textOf(element)}`),
-    looks: fingerprint(looksOf(element)),
-    said: saidIn.get(element) ?? '',
-  }));
+  const parts = blocksIn(root).map((element) => {
+    const looks = looksOf(element);
+    const said = saidIn.get(element) ?? '';
+    const key = fingerprint(`${element.tagName}:${textOf(element)}:${looks}`);
+    return { element, said, key, fileKey: fingerprint(`${said}:${looks}`) };
+  });
   return { parts, places };
 }
 
-const asString = ({ text, looks, said }) => [text, looks, said].join('.');
-
-const partsOf = (picture) =>
-  picture.parts.map((part) => {
-    const [text, looks, said] = part.split('.', 3);
-    return { text, looks, said };
-  });
-
-// Only what the file says tells whether a part that moves was edited: what it shows depends on when one looks.
-const keysOf = (parts, moving) =>
-  parts.map(({ text, looks, said }) => {
-    const reads = moving.has(said) ? `file ${said}` : text;
-    return `${reads}.${looks}`;
-  });
-
-// A part that reads otherwise now than when the page loaded was changed by the page itself, or by a click.
-export function pictureOf(page, root, tree, moving) {
+// What reads otherwise now than when the page loaded was changed by the page itself, or by a click.
+export function movedSince({ places }, root, tree) {
   const now = placesIn(root, tree);
-  const moved = page.places.filter(({ text }, position) => now[position].text !== text);
-  return {
-    parts: page.parts.map((part) => asString(part)),
-    moving: [...new Set([...moving, ...moved.map(({ said }) => said)])],
-  };
+  return places.filter(({ text }, position) => now[position].text !== text).map(({ said }) => said);
+}
+
+// A part that moves has an empty key: what it showed by chance must not match what another version shows.
+export const pictureOf = ({ parts }, moving, canMove) => ({
+  keys: parts.map(({ said, key }) => (moving.has(said) ? '' : key)),
+  fileKeys: parts.filter((part) => canMove(part)).map(({ fileKey }) => fileKey),
+  moving: [...moving],
+});
+
+// What a part that moves shows depends on when one looks, so only what the file says there tells whether it is new.
+function newParts(picture, { parts }, moving) {
+  const still = parts.filter(({ said }) => !moving.has(said));
+  const moved = parts.filter(({ said }) => moving.has(said));
+  const stillKeys = still.map(({ key }) => key);
+  const movedKeys = moved.map(({ fileKey }) => fileKey);
+  const added = new Set([
+    ...newPositions(picture.keys, stillKeys).map((position) => still[position]),
+    ...newPositions(picture.fileKeys, movedKeys).map((position) => moved[position]),
+  ]);
+  return parts.filter((part) => added.has(part));
 }
 
 export function changed(picture, page, moving) {
-  const before = keysOf(partsOf(picture), moving);
-  const added = newPositions(before, keysOf(page.parts, moving)).map((position) => page.parts[position].element);
+  const added = newParts(picture, page, moving).map(({ element }) => element);
   return added.filter((element) => added.every((other) => other === element || !element.contains(other)));
 }
 
+// How many parts differ, one way or the other: those new here, or those gone from the picture if they are more.
 export function drift(picture, page, moving) {
-  const before = keysOf(partsOf(picture), moving);
-  const now = keysOf(page.parts, moving);
-  return Math.max(newPositions(before, now).length, newPositions(now, before).length);
+  const added = newParts(picture, page, moving).length;
+  const gone = picture.keys.length - (page.parts.length - added);
+  return Math.max(added, gone);
 }
 
 // Bump when a picture changes.

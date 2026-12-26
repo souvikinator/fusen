@@ -8,7 +8,16 @@ import {
   lastLineRect,
   placeThreads,
 } from './anchors.js';
-import { changed, cleanPicture, drift, pictureOf, readParts, rememberPage, takeChanges } from './changes.js';
+import {
+  changed,
+  cleanPicture,
+  drift,
+  movedSince,
+  pictureOf,
+  readParts,
+  rememberPage,
+  takeChanges,
+} from './changes.js';
 import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
 import { controlOf, openAgain, opensFor, watchOpen } from './opens.js';
 import { revealElement } from './reveal.js';
@@ -261,17 +270,22 @@ function dismissChanges() {
   refreshChanges();
 }
 
-const takePicture = () => pictureOf(state.loaded, document, WRITTEN, state.moving);
+const isMoving = ({ said }) => state.moving.has(said);
+const isInFile = ({ said }) => said !== '';
 
-function learnFrom(saved) {
-  const picture = cleanPicture(saved);
+function takePicture(canMove) {
+  state.moving = new Set([...state.moving, ...movedSince(state.loaded, document, WRITTEN)]);
+  return pictureOf(state.loaded, state.moving, canMove);
+}
+
+function learnFrom(picture) {
   state.moving = new Set([...state.moving, ...picture.moving]);
   return picture;
 }
 
 function loadAgain({ isEdited }) {
   storage?.setItem(SCROLL_KEY, JSON.stringify([scrollX, scrollY]));
-  rememberPage(PAGE_ID, storage, { ...takePicture(), file: FILE, isEdited });
+  rememberPage(PAGE_ID, storage, { ...takePicture(isMoving), file: FILE, isEdited });
   location.reload();
 }
 
@@ -357,17 +371,18 @@ const handlers = {
   nextChange,
   dismissChanges,
   compare({ picture: published }) {
-    state.published = published ? learnFrom(published) : null;
+    state.published = published ? learnFrom(cleanPicture(published)) : null;
     refreshChanges();
   },
   remember() {
-    send('picture', { picture: takePicture() });
+    // A published version is compared for long, and any part may turn out to change by itself meanwhile.
+    send('picture', { picture: takePicture(isInFile) });
   },
   mark({ picture: before }) {
     if (!before) {
       return;
     }
-    state.edited = learnFrom(before);
+    state.edited = learnFrom(cleanPicture(before));
     state.isUpdate = true;
     state.position = -1;
     refreshChanges();
