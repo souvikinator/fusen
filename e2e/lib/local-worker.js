@@ -5,8 +5,10 @@ import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { binary, freePort } from './sandbox.js';
 import { test as sharing } from './share-fixtures.js';
@@ -92,6 +94,49 @@ async function runWorker(version) {
   return { url, secret, ready, stop };
 }
 
+// A door in front of the Worker. While it is shut nothing gets through, like a network that is down. fusen calls a Worker
+// lost only when the Worker answers that it doesn't know fusen, so a shut door never looks like that.
+async function hangDoor(worker) {
+  const { hostname, port } = new URL(worker);
+  const callers = new Set();
+  let isShut = false;
+  const server = net.createServer((caller) => {
+    if (isShut) {
+      caller.destroy();
+      return;
+    }
+    callers.add(caller);
+    // Ending early is no failure here: it is what shutting the door does, and what a page does when it closes.
+    pipeline(caller, net.connect(Number(port), hostname), caller, () => callers.delete(caller));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const shut = () => {
+    isShut = true;
+    for (const caller of callers) {
+      caller.destroy();
+    }
+  };
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    shut,
+    open: () => {
+      isShut = false;
+    },
+    remove: async () => {
+      shut();
+      server.close();
+      await once(server, 'close');
+    },
+  };
+}
+
+function connect({ sandbox, url, secret }) {
+  const connection = path.join(sandbox.env.FUSEN_HOME, 'cloudflare');
+  fs.writeFileSync(`${connection}.secret`, `${secret}\n`, { mode: 0o600 });
+  fs.writeFileSync(`${connection}.json`, JSON.stringify({ name: 'fusen-e2e', url }), { mode: 0o600 });
+}
+
 export const test = sharing.extend({
   // One for all the tests of a worker process: it takes a while to start, and it keeps pages apart by their ids.
   localWorker: [
@@ -111,9 +156,7 @@ export const test = sharing.extend({
   // This test's fusen, connected to that Worker. `owner` calls the Worker the way fusen does.
   cloud: async ({ localWorker, sandbox }, use) => {
     const { url, secret } = localWorker;
-    const connection = path.join(sandbox.env.FUSEN_HOME, 'cloudflare');
-    fs.writeFileSync(`${connection}.secret`, `${secret}\n`, { mode: 0o600 });
-    fs.writeFileSync(`${connection}.json`, JSON.stringify({ name: 'fusen-e2e', url }), { mode: 0o600 });
+    connect({ sandbox, url, secret });
     const owner = (method, route, body) =>
       fetch(`${url}/_owner${route}`, {
         method,
@@ -121,6 +164,17 @@ export const test = sharing.extend({
         body: JSON.stringify(body),
       });
     await use({ url, owner });
+  },
+
+  // This test's fusen, connected to that Worker through a door the test can shut.
+  door: async ({ localWorker, sandbox }, use) => {
+    const door = await hangDoor(localWorker.url);
+    connect({ sandbox, url: door.url, secret: localWorker.secret });
+    try {
+      await use(door);
+    } finally {
+      await door.remove();
+    }
   },
 });
 
