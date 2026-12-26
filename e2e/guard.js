@@ -1,8 +1,10 @@
-// Fails the run if the fusen part of your own agents' files changed. Nothing here should touch it: every test has a
-// home folder of its own. These are all the files `fusen install` writes.
+// Runs once around all the tests. It builds the program one of them needs, and fails the run if the fusen part of your
+// own agents' files changed. Nothing here should touch it: every test has a home folder of its own. These are all the
+// files `fusen install` writes.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { buildLaterVersion } from './later-version.js';
 
 const OWNED = [
   '.claude/skills/fusen/SKILL.md',
@@ -34,6 +36,7 @@ const read = (files, part) =>
 const snapshot = () => new Map([...read(OWNED, (text) => text), ...read(MARKED, between), ...read(SHARED, naming)]);
 
 export default function guard() {
+  buildLaterVersion();
   const before = snapshot();
   return () => {
     const changed = [...snapshot()].filter(([file, part]) => part !== before.get(file)).map(([file]) => file);

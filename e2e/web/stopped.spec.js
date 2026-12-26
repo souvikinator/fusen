@@ -1,7 +1,6 @@
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { LATER_VERSION } from '../later-version.js';
 import { expect, test } from '../lib/share-fixtures.js';
 import { collaborator, needsWifi, sharePanel, visit } from '../lib/sharing.js';
 
@@ -74,14 +73,10 @@ test('a collaborator’s tab never says that fusen isn’t running', async ({ si
   await expect(guest.page.getByRole('status', { name: /^(Agent|fusen)/ })).toHaveCount(0);
 });
 
-const REPO = fileURLToPath(new URL('../..', import.meta.url));
-
 // Puts a later version in place of this sandbox's fusen, as an update does. The running one stays the old one.
 function replaceProgram(sandbox) {
   const program = path.join(sandbox.root, 'bin', 'fusen');
-  execFileSync('go', ['build', '-ldflags', '-X main.version=v99.0.0', '-o', `${program}.new`, './cmd/fusen'], {
-    cwd: REPO,
-  });
+  fs.copyFileSync(LATER_VERSION, `${program}.new`);
   fs.renameSync(`${program}.new`, program);
 }
 
