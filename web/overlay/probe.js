@@ -270,13 +270,17 @@ function dismissChanges() {
   refreshChanges();
 }
 
+function addMoving(moving) {
+  state.moving = new Set([...state.moving, ...moving]);
+}
+
 function takePicture() {
-  state.moving = new Set([...state.moving, ...movedSince(state.loaded, document, WRITTEN)]);
+  addMoving(movedSince(state.loaded, document, WRITTEN));
   return pictureOf(state.loaded, state.moving);
 }
 
 function learnFrom(picture) {
-  state.moving = new Set([...state.moving, ...picture.moving]);
+  addMoving(picture.moving);
   return picture;
 }
 

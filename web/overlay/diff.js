@@ -1,38 +1,58 @@
 const ALONE = -1;
+const START = Symbol('start');
+const END = Symbol('end');
 
-// Finds which part of the previous list each part of the current one is, by Paul Heckel's method (1978): what is there
-// once in both lists is the same part, and so are equal neighbours of the same part. Every step takes time by the length
-// of the lists, however much has changed.
+const placesByKey = (keys, places) => Map.groupBy(places, (place) => keys[place]);
+
+// The places without a pair from this one on, until the next pair.
+function aloneFrom(pairs, place, step) {
+  const alone = [];
+  for (let next = place; pairs[next] === ALONE; next += step) {
+    alone.push(next);
+  }
+  return alone;
+}
+
+// Pairs the parts of two versions of a page by Paul Heckel's method (1978): what is there once in both is the same part,
+// and so are equal neighbours of the same part. How long it takes depends on how many parts there are, not on how many
+// of them changed.
 class Pairs {
   constructor(previous, current) {
-    this.previous = previous;
-    this.current = current;
-    this.toCurrent = new Int32Array(previous.length).fill(ALONE);
-    this.toPrevious = new Int32Array(current.length).fill(ALONE);
+    // Both versions start and end the same, so every other part is between two pairs.
+    this.previous = [START, ...previous, END];
+    this.current = [START, ...current, END];
+    this.toCurrent = new Int32Array(this.previous.length).fill(ALONE);
+    this.toPrevious = new Int32Array(this.current.length).fill(ALONE);
   }
 
   pairIfEqual(before, now) {
-    const areFree = this.toCurrent[before] === ALONE && this.toPrevious[now] === ALONE;
-    if (!areFree || this.previous[before] !== this.current[now]) {
+    const areAlone = this.toCurrent[before] === ALONE && this.toPrevious[now] === ALONE;
+    if (!areAlone || this.previous[before] !== this.current[now]) {
       return;
     }
     this.toCurrent[before] = now;
     this.toPrevious[now] = before;
   }
 
+  pairInOrder(before, now) {
+    for (const [position, place] of now.slice(0, before.length).entries()) {
+      this.pairIfEqual(before[position], place);
+    }
+  }
+
   pairOnlyOnes() {
-    const places = placesOfOnlyOnes(this.previous);
-    for (const [key, now] of placesOfOnlyOnes(this.current)) {
-      this.pairIfEqual(places.get(key), now);
+    const before = placesByKey(this.previous, this.previous.keys());
+    for (const [key, now] of placesByKey(this.current, this.current.keys())) {
+      if (now.length === 1 && before.get(key)?.length === 1) {
+        this.pairInOrder(before.get(key), now);
+      }
     }
   }
 
   pairNeighbours() {
-    this.pairIfEqual(0, 0);
     for (let now = 1; now < this.current.length; now += 1) {
       this.pairNextTo(now - 1, 1);
     }
-    this.pairIfEqual(this.previous.length - 1, this.current.length - 1);
     for (let now = this.current.length - 2; now >= 0; now -= 1) {
       this.pairNextTo(now + 1, -1);
     }
@@ -44,59 +64,40 @@ class Pairs {
     }
   }
 
-  // What has no pair yet is compared with what had its place between the same neighbours.
   pairTheRest() {
-    let start = 0;
-    for (let end = 0; end <= this.current.length; end += 1) {
-      if (this.toPrevious[end] === ALONE) {
+    let last = 0;
+    for (const now of this.current.keys()) {
+      if (this.toPrevious[now] === ALONE) {
         continue;
       }
-      if (end > start) {
-        this.pairStretch(start, end);
+      if (now - last > 1) {
+        this.pairBetween(last, now);
       }
-      start = end + 1;
+      last = now;
     }
   }
 
   // As many parts as before: each is the one in its place. Otherwise only how many there are of each tells which are new.
-  pairStretch(start, end) {
-    const candidates = this.previousBetween(start - 1, end);
-    if (candidates.length === end - start) {
-      for (const [offset, before] of candidates.entries()) {
-        this.pairIfEqual(before, start + offset);
-      }
+  pairBetween(first, last) {
+    const before = this.previousBetween(first, last);
+    const now = aloneFrom(this.toPrevious, first + 1, 1);
+    if (before.length === now.length) {
+      this.pairInOrder(before, now);
       return;
     }
-    const byKey = Map.groupBy(candidates.toReversed(), (before) => this.previous[before]);
-    for (let now = start; now < end; now += 1) {
-      this.pairIfEqual(byKey.get(this.current[now])?.pop(), now);
+    const beforeByKey = placesByKey(this.previous, before);
+    for (const [key, places] of placesByKey(this.current, now)) {
+      this.pairInOrder(beforeByKey.get(key) ?? [], places);
     }
   }
 
-  // The previous parts without a pair after the first neighbour and before the last. That is one stretch, or two if the
-  // neighbours stood apart.
+  // What was next to both, which is the same stretch twice unless something moved.
   previousBetween(first, last) {
-    const after = this.aloneFrom(first < 0 ? 0 : this.toPrevious[first] + 1, 1);
-    const before = this.aloneFrom((this.toPrevious[last] ?? this.previous.length) - 1, -1).toReversed();
-    return after[0] === before[0] ? after : [...after, ...before];
+    const after = aloneFrom(this.toCurrent, this.toPrevious[first] + 1, 1);
+    const before = aloneFrom(this.toCurrent, this.toPrevious[last] - 1, -1).toReversed();
+    const isSameStretch = after[0] === before[0];
+    return isSameStretch ? after : [...after, ...before];
   }
-
-  aloneFrom(place, step) {
-    const alone = [];
-    for (let before = place; this.toCurrent[before] === ALONE; before += step) {
-      alone.push(before);
-    }
-    return alone;
-  }
-}
-
-// Where each key is that the list has once. Any other has no place.
-function placesOfOnlyOnes(keys) {
-  const places = new Map();
-  for (const [place, key] of keys.entries()) {
-    places.set(key, places.has(key) ? undefined : place);
-  }
-  return places;
 }
 
 export function newPositions(previous, current) {
@@ -104,11 +105,9 @@ export function newPositions(previous, current) {
   pairs.pairOnlyOnes();
   pairs.pairNeighbours();
   pairs.pairTheRest();
-  const added = [];
-  for (const [now, before] of pairs.toPrevious.entries()) {
-    if (before === ALONE) {
-      added.push(now);
-    }
-  }
-  return added;
+  // One place further on, because START comes first.
+  return current
+    .keys()
+    .filter((position) => pairs.toPrevious[position + 1] === ALONE)
+    .toArray();
 }

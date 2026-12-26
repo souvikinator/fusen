@@ -117,12 +117,13 @@ export const pictureOf = ({ parts }, moving) => ({
   moving: [...moving],
 });
 
+const newAmong = (parts, before, now) => new Set(newPositions(before, now).map((position) => parts[position]));
+
 // What a part that moves shows depends on when one looks, so only what the file says there tells whether it is new.
 function newParts(picture, page, moving) {
   const now = pictureOf(page, moving);
-  const newToSee = new Set(newPositions(picture.keys, now.keys).map((position) => page.parts[position]));
-  const written = inFile(page.parts);
-  const newInFile = new Set(newPositions(picture.fileKeys, now.fileKeys).map((position) => written[position]));
+  const newToSee = newAmong(page.parts, picture.keys, now.keys);
+  const newInFile = newAmong(inFile(page.parts), picture.fileKeys, now.fileKeys);
   return page.parts.filter((part) => (moving.has(part.said) ? newInFile : newToSee).has(part));
 }
 
