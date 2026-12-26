@@ -1,0 +1,14 @@
+{
+  "name": "fusen",
+  "owner": {
+    "name": "souvikinator",
+    "url": "https://github.com/souvikinator"
+  },
+  "plugins": [
+    {
+      "name": "fusen",
+      "source": "./plugins/fusen",
+      "category": "productivity"
+    }
+  ]
+}

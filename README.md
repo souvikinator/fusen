@@ -34,6 +34,8 @@ Restart your agent, then ask it for a page:
 
 > Write the checkout RCA as rca.html and open it with fusen.
 
+You can also start with the [plugin for Claude Code and Codex, or the skill for other agents](https://getfusen.dev/plugin/).
+
 ## How it works
 
 1. **Your agent writes a page.** It opens in your browser, with fusen's toolbar on it.

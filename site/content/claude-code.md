@@ -18,6 +18,8 @@ fusen install claude
 This adds fusen's hooks to `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`), and the fusen skill to
 `~/.claude/skills/fusen/`. Restart any Claude Code sessions that are open, so they load the hooks.
 
+You can also start with the [Claude Code plugin](../plugin/). With the command above, you don't need it.
+
 ## What you see
 
 From your first message in a session, a hook listens in the background. Between turns Claude is

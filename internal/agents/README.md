@@ -22,10 +22,14 @@ internal/agents/
   opencode/plugin.js  runs inside OpenCode (copied in by install, with the binary and agent filled in)
   pi/extension.ts     runs inside Pi and oh-my-pi (copied in the same way)
   hermes/plugin.py    runs inside Hermes (copied in the same way, next to its plugin.yaml)
-  skill/SKILL.md      what an agent should know; the skill, or the AGENTS.md block
 ```
 
-The plugin, extension and skill are compiled into the binary, so installing needs nothing else.
+What an agent should know is one file, `plugins/fusen/skills/fusen/SKILL.md`. Install writes it as the skill, or as the
+AGENTS.md block. It lives in the plugin that Claude's and Codex's plugin lists and skills.sh hand out, which carries no
+hooks: only `fusen install` adds those, so an agent with both never runs them twice. The plugin has no version on
+purpose, so a change to its folder is its update.
+
+The plugins, extension and skill are compiled into the binary, so installing needs nothing else.
 
 ## What a driver provides
 

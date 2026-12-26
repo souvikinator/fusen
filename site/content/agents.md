@@ -34,6 +34,9 @@ agent isn't connected. To go on with a page in the new chat, ask the agent to op
 The pages about Claude Code, Codex, OpenCode and Pi each have a video: the page in the browser on one
 side, the agent in its terminal on the other.
 
+You can also start with the [plugin for Claude Code and Codex, or the skill for the other agents](../plugin/).
+With `fusen install`, you don't need it.
+
 ## What the agent runs
 
 ```bash

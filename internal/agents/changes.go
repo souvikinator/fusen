@@ -36,6 +36,16 @@ func (c *ChangeSet) Write(file string, content []byte) error {
 	return c.replace(file, old, exists, content)
 }
 
+// Skill puts fusen's skill in file. Finding one there doesn't mean fusen is installed in the agent: skills.sh and the
+// plugin lists bring the skill alone.
+func (c *ChangeSet) Skill(file string, skill []byte) error {
+	old, exists, err := safefile.Read(file)
+	if err != nil {
+		return err
+	}
+	return c.replace(file, old, exists, skill)
+}
+
 func (c *ChangeSet) replace(file string, old []byte, exists bool, content []byte) error {
 	if exists && bytes.Equal(old, content) {
 		c.record("unchanged", file)

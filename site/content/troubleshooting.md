@@ -20,8 +20,9 @@ message, which starts it, and see [Logs](#logs) if that doesn't help.
 
 **Why:** no agent is listening for your comments.
 
-**Fix:** run `fusen install <agent>` and restart the agent. If the agent is in the middle of a
-task, wait for it to finish. Your questions are saved and reach the agent later.
+**Fix:** run `fusen install <agent>` and restart the agent. The [plugin or skill](../plugin/) alone
+doesn't connect it. If the agent is in the middle of a task, wait for it to finish. Your questions are
+saved and reach the agent later.
 
 In a desktop app, send the session any message: fusen listens again. In the Codex app, also check
 that fusen's hooks are trusted under **Settings > Hooks**.

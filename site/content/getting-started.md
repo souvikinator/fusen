@@ -82,6 +82,25 @@ you're happy, close the thread with ✓.
 </li>
 </ol>
 
+## Or start with the plugin
+
+You can also start from inside your agent. Add fusen as a plugin or skill, and the agent tells you how
+to install and connect fusen when it writes a page. Done the steps above? Then you don't need it.
+
+```bash
+# Claude Code: type this in a session
+/plugin install fusen --marketplace souvikinator/fusen
+
+# Codex
+codex plugin marketplace add souvikinator/fusen
+codex plugin add fusen@fusen
+
+# OpenCode, Pi, oh-my-pi and Hermes
+npx skills add souvikinator/fusen -g
+```
+
+[Plugin and skill](../plugin/) has the details.
+
 ## Check it works
 
 ```bash

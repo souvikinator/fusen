@@ -16,6 +16,17 @@ This opens the page in the user's browser with a comment layer on top. Then **en
 normally**. When the user asks you something on the page, it comes back to you automatically as
 a new message, even if you are idle by then. You do not need to poll or wait.
 
+## If fusen isn't set up yet
+
+fusen is a program of its own, and this skill can't work without it. If the `fusen` command isn't found, hand over the
+file's path as you normally would and tell the user, once, how to set fusen up. Leave the installing to them:
+
+1. Install fusen: https://github.com/souvikinator/fusen#install
+2. Connect their agent: `fusen install claude` (or `codex`, `opencode`, `pi`, `omp`, `hermes`), then start a new session.
+
+The second step is what brings comments back to you. If pages open but the user's comments never reach you, it is
+missing: `fusen doctor` says which agents are connected.
+
 ## When comments arrive
 
 Each thread has an id like `c_1a2b3c4d` and says what it is attached to (quoted text, an

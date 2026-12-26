@@ -14,3 +14,4 @@ shoot banner.html#dark banner-dark.png 1280,240 2
 shoot og.html og.png 1200,630 1
 shoot icon.html ../../site/static/favicon.png 96,96 1
 shoot icon.html#touch ../../site/static/apple-touch-icon.png 180,180 1
+shoot icon.html#touch ../../plugins/fusen/.claude-plugin/icon.png 180,180 4

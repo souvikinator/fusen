@@ -91,3 +91,34 @@ func TestServeLeavesAgentsAloneWhenNotTheFusenOnPath(t *testing.T) {
 		t.Errorf("a fusen that is not on PATH changed the settings:\n%s", after)
 	}
 }
+
+// skills.sh and Claude's and Codex's plugins bring fusen's skill without its hooks. Only `fusen install` may add those.
+func TestServeLeavesAnAgentAloneThatOnlyHasTheSkill(t *testing.T) {
+	t.Parallel()
+	c := newRefreshCase(t)
+	for _, folder := range []string{".claude", ".hermes"} {
+		err := os.RemoveAll(filepath.Join(c.home, folder))
+		if err != nil {
+			t.Fatal(err)
+		}
+		skill := filepath.Join(c.home, folder, "skills", "fusen", "SKILL.md")
+		err = os.MkdirAll(filepath.Dir(skill), 0o750)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = os.WriteFile(skill, []byte("an older skill"), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.refresh(filepath.Dir(c.binary))
+	for _, file := range []string{c.settings, filepath.Join(c.home, ".hermes", "plugins", "fusen", "__init__.py")} {
+		_, err := os.Stat(file)
+		if !os.IsNotExist(err) {
+			t.Errorf("fusen was wired into an agent that only had its skill: %s (%v)", file, err)
+		}
+	}
+	if strings.Contains(c.log.String(), "updated agent") {
+		t.Errorf("log: %s", c.log.String())
+	}
+}

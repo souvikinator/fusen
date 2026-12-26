@@ -1,0 +1,42 @@
+# fusen
+
+Your agent writes a report, a plan or a mockup as an HTML page. fusen opens it in your browser with a comment layer on
+top. You click what should change, the comment goes to the session that wrote the page, and the agent fixes the file and
+answers under your comment. Share a link and your team can comment on the same page, with no account.
+
+This plugin teaches your agent when to open a page with fusen and how to answer your comments. The program itself is
+separate, so set it up once.
+
+## Get the plugin
+
+| Agent        | Run                                                                                    |
+| ------------ | -------------------------------------------------------------------------------------- |
+| Claude Code  | `/plugin install fusen --marketplace souvikinator/fusen`                               |
+| Codex        | `codex plugin marketplace add souvikinator/fusen`, then `codex plugin add fusen@fusen` |
+| Other agents | `npx skills add souvikinator/fusen -g`                                                 |
+
+## Set up fusen
+
+1. Install fusen on macOS or Linux: [getfusen.dev/getting-started](https://getfusen.dev/getting-started/).
+2. Connect your agent, then start a new session:
+
+   ```bash
+   fusen install claude   # or codex, opencode, pi, omp, hermes
+   ```
+
+The second step adds the hooks that bring your comments back to the agent. This plugin has no hooks of its own.
+
+## Try it
+
+- "Write up yesterday's checkout outage as rca.html and open it with fusen."
+- "Mock up three versions of the pricing page and open them with fusen."
+- "Turn this migration plan into an HTML page I can comment on."
+
+## Good to know
+
+- Your pages stay on your computer until you share one. fusen has no account and never calls a model itself.
+- Comments don't reach the agent? Run `fusen doctor`, or see
+  [troubleshooting](https://getfusen.dev/troubleshooting/).
+- [Docs](https://getfusen.dev/introduction/), [privacy](https://getfusen.dev/privacy/) and
+  [source](https://github.com/souvikinator/fusen). Questions and bugs go to
+  [GitHub issues](https://github.com/souvikinator/fusen/issues).
