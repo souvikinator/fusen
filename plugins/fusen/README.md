@@ -34,6 +34,10 @@ The second step adds the hooks that bring your comments back to the agent. This 
 
 ## Good to know
 
+- The skill has your agent run one program, the `fusen` you installed: `fusen open`, `reply`, `list` and `comments`. It
+  downloads nothing and never installs fusen for you.
+- fusen itself runs on your computer and asks GitHub for a new version a few times a day. `FUSEN_NO_UPDATE_CHECK=1` turns
+  that off.
 - Your pages stay on your computer until you share one. fusen has no account and never calls a model itself.
 - Comments don't reach the agent? Run `fusen doctor`, or see
   [troubleshooting](https://getfusen.dev/troubleshooting/).
