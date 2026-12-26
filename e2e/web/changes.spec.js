@@ -211,3 +211,59 @@ test('an edit to what a page draws once it has loaded is marked too', async ({ s
   await expect(review.frame.locator('h2')).toHaveText('Costs in June');
   await expectMarked(review.frame, 'H2');
 });
+
+const votes = (title, answers) =>
+  `<!doctype html><title>Votes</title><h1>${title}</h1><table>${answers
+    .map(([team, answer]) => `<tr><td>${team}</td><td id="${team}">${answer}</td></tr>`)
+    .join('')}</table>`;
+const ANSWERS = ['no', 'yes', 'no', 'yes', 'no', 'yes'].map((answer, team) => [`team${team}`, answer]);
+const withAnswers = (changes) => ANSWERS.map(([team, answer]) => [team, changes[team] ?? answer]);
+
+test('an edit to what reads like other parts of the page is marked where it was made', async ({ site, page }) => {
+  site.write('votes.html', votes('Votes', ANSWERS));
+  const review = await site.open('votes.html');
+  await expect(review.frame.locator('#team0')).toHaveText('no');
+
+  site.write('votes.html', votes('Votes', withAnswers({ team0: 'yes' })));
+
+  await expect(page.locator('.pill .pill-main')).toContainText('1 change');
+  await expect(review.frame.locator('[data-fusen-changed]')).toHaveId('team0');
+});
+
+test('two edits that leave as many of each answer as before both count', async ({ site, page }) => {
+  site.write('votes.html', votes('Votes', ANSWERS));
+  const review = await site.open('votes.html');
+  await expect(review.frame.locator('#team0')).toHaveText('no');
+
+  site.write('votes.html', votes('Votes', withAnswers({ team0: 'yes', team1: 'no' })));
+
+  await expect(page.locator('.pill .pill-main')).toContainText('2 changes');
+  await expect(review.frame.locator('[data-fusen-changed]').first()).toHaveId('team0');
+  await expect(review.frame.locator('[data-fusen-changed]').last()).toHaveId('team1');
+});
+
+test('rows in another order are not a change', async ({ site, page }) => {
+  site.write('votes.html', votes('Votes', ANSWERS));
+  const review = await site.open('votes.html');
+  await expect(review.frame.locator('td').first()).toHaveText('team0');
+
+  site.write('votes.html', votes('Votes, sorted', ANSWERS.toReversed()));
+
+  await expect(page.locator('.pill .pill-main')).toContainText('1 change');
+  await expectMarked(review.frame, 'H1');
+  await expect(review.frame.locator('td').first()).toHaveText('team5');
+});
+
+const listed = (step) =>
+  `<!doctype html><title>Plan</title><ul><li><p>First, ${step}.</p><p>Then ship.</p></li><li>Later</li></ul>`;
+
+test('an edit inside a part marks the innermost part that changed', async ({ site }) => {
+  site.write('plan.html', listed('test'));
+  const review = await site.open('plan.html');
+  await expect(review.frame.locator('p').first()).toHaveText('First, test.');
+
+  site.write('plan.html', listed('test twice'));
+
+  await expect(review.frame.locator('p').first()).toHaveText('First, test twice.');
+  await expectMarked(review.frame, 'P');
+});
