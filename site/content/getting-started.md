@@ -48,8 +48,8 @@ fusen install claude   # or codex, opencode, pi, omp, hermes, all
 Then restart your agent. To see what this changes before it runs, add `--dry-run`.
 [Agents](../agents/) lists what each agent gets.
 
-Added fusen as a [plugin or skill](../plugin/)? You still need this step: it brings your comments back
-to the agent.
+Added fusen as a [plugin or skill](../plugin/)? You still need steps 1 and 2: the plugin doesn't contain
+fusen, and this step is what brings your comments back to the agent.
 
 </li>
 <li>

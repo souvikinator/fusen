@@ -18,7 +18,8 @@ fusen install claude
 This adds fusen's hooks to `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`), and the fusen skill to
 `~/.claude/skills/fusen/`. Restart any Claude Code sessions that are open, so they load the hooks.
 
-fusen is also a [Claude Code plugin](../plugin/), which brings the skill alone.
+fusen is also a [Claude Code plugin](../plugin/). It adds only the skill, so you still need the command
+above.
 
 ## What you see
 
