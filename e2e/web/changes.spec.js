@@ -267,3 +267,24 @@ test('an edit inside a part marks the innermost part that changed', async ({ sit
   await expect(review.frame.locator('p').first()).toHaveText('First, test twice.');
   await expectMarked(review.frame, 'P');
 });
+
+const CELLS = 52_000;
+const bigTable = (title, font) => `<!doctype html><title>Export</title><style>td{font-family:${font}}</style>
+<h1>${title}</h1><script>document.title = 'Export, loaded';</script><table>${Array.from(
+  { length: CELLS / 4 },
+  (_, row) => `<tr><td>Team ${row}</td><td>${row % 3 === 0 ? 'yes' : 'no'}</td><td>${row % 10}</td><td>-</td></tr>`,
+).join('')}</table>`;
+
+test('a very big page shows what changed too, one part or every one', async ({ site, page }) => {
+  site.write('export.html', bigTable('Export', 'serif'));
+  const review = await site.open('export.html');
+  await expect(review.frame.locator('tr').last()).toContainText('Team');
+  const pill = page.locator('.pill .pill-main');
+
+  site.write('export.html', bigTable('Export of May', 'serif'));
+  await expect(pill).toContainText('1 change');
+  await expectMarked(review.frame, 'H1');
+
+  site.write('export.html', bigTable('Export of May', 'monospace'));
+  await expect(pill).toContainText(`${CELLS} changes`);
+});

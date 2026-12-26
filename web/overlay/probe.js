@@ -270,12 +270,9 @@ function dismissChanges() {
   refreshChanges();
 }
 
-const isMoving = ({ said }) => state.moving.has(said);
-const isInFile = ({ said }) => said !== '';
-
-function takePicture(canMove) {
+function takePicture() {
   state.moving = new Set([...state.moving, ...movedSince(state.loaded, document, WRITTEN)]);
-  return pictureOf(state.loaded, state.moving, canMove);
+  return pictureOf(state.loaded, state.moving);
 }
 
 function learnFrom(picture) {
@@ -285,7 +282,7 @@ function learnFrom(picture) {
 
 function loadAgain({ isEdited }) {
   storage?.setItem(SCROLL_KEY, JSON.stringify([scrollX, scrollY]));
-  rememberPage(PAGE_ID, storage, { ...takePicture(isMoving), file: FILE, isEdited });
+  rememberPage(PAGE_ID, storage, { ...takePicture(), file: FILE, isEdited });
   location.reload();
 }
 
@@ -375,8 +372,7 @@ const handlers = {
     refreshChanges();
   },
   remember() {
-    // A published version is compared for long, and any part may turn out to change by itself meanwhile.
-    send('picture', { picture: takePicture(isInFile) });
+    send('picture', { picture: takePicture() });
   },
   mark({ picture: before }) {
     if (!before) {

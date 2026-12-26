@@ -15,8 +15,8 @@ const cleanKeys = (keys) =>
     ? keys.slice(0, KEYS_LIMIT).map((key) => (typeof key === 'string' ? key.slice(0, KEY_LENGTH) : ''))
     : [];
 
-// A picture is what a version of the page is remembered by: a key for what each part shows, keys for what the file says
-// in the parts that can change by themselves, and which ones did (moving).
+// A picture is what a version of the page is remembered by: a key for what each part shows, one for what the file says
+// in each part it has (none if nothing on the page can change by itself), and which parts did change (moving).
 export const cleanPicture = (picture) => ({
   keys: cleanKeys(picture?.keys),
   fileKeys: cleanKeys(picture?.fileKeys),
@@ -108,29 +108,28 @@ export function movedSince({ places }, root, tree) {
   return places.filter(({ text }, position) => now[position].text !== text).map(({ said }) => said);
 }
 
+const inFile = (parts) => parts.filter(({ said }) => said !== '');
+
 // A part that moves has an empty key: what it showed by chance must not match what another version shows.
-export const pictureOf = ({ parts }, moving, canMove) => ({
+export const pictureOf = ({ parts }, moving) => ({
   keys: parts.map(({ said, key }) => (moving.has(said) ? '' : key)),
-  fileKeys: parts.filter((part) => canMove(part)).map(({ fileKey }) => fileKey),
+  fileKeys: inFile(parts).map(({ fileKey }) => fileKey),
   moving: [...moving],
 });
 
 // What a part that moves shows depends on when one looks, so only what the file says there tells whether it is new.
-function newParts(picture, { parts }, moving) {
-  const still = parts.filter(({ said }) => !moving.has(said));
-  const moved = parts.filter(({ said }) => moving.has(said));
-  const stillKeys = still.map(({ key }) => key);
-  const movedKeys = moved.map(({ fileKey }) => fileKey);
-  const added = new Set([
-    ...newPositions(picture.keys, stillKeys).map((position) => still[position]),
-    ...newPositions(picture.fileKeys, movedKeys).map((position) => moved[position]),
-  ]);
-  return parts.filter((part) => added.has(part));
+function newParts(picture, page, moving) {
+  const now = pictureOf(page, moving);
+  const newToSee = new Set(newPositions(picture.keys, now.keys).map((position) => page.parts[position]));
+  const written = inFile(page.parts);
+  const newInFile = new Set(newPositions(picture.fileKeys, now.fileKeys).map((position) => written[position]));
+  return page.parts.filter((part) => (moving.has(part.said) ? newInFile : newToSee).has(part));
 }
 
 export function changed(picture, page, moving) {
   const added = newParts(picture, page, moving).map(({ element }) => element);
-  return added.filter((element) => added.every((other) => other === element || !element.contains(other)));
+  // In page order what an element contains comes right after it, so the next one tells.
+  return added.filter((element, position) => !element.contains(added[position + 1] ?? null));
 }
 
 // How many parts differ, one way or the other: those new here, or those gone from the picture if they are more.
