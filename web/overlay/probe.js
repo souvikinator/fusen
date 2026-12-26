@@ -8,7 +8,7 @@ import {
   lastLineRect,
   placeThreads,
 } from './anchors.js';
-import { changed, cleanKeys, drift, readBlocks, rememberPage, takeChanges } from './changes.js';
+import { changed, cleanPicture, drift, pictureOf, readParts, rememberPage, takeChanges } from './changes.js';
 import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
 import { controlOf, openAgain, opensFor, watchOpen } from './opens.js';
 import { revealElement } from './reveal.js';
@@ -19,6 +19,9 @@ import { allViews, viewFor, viewOf, watchFrames } from './views.js';
 const script = document.querySelector('script[data-fusen-probe]');
 const PAGE_ID = script.dataset.fusenProbe;
 const SHELLS = new Set((script.dataset.fusenShell ?? '').split(' ').filter(Boolean));
+const FILE = script.dataset.fusenFile;
+// Empty for a page without scripts, and missing from one published by an older fusen.
+const WRITTEN = JSON.parse(script.dataset.fusenWritten || '[]');
 const SCROLL_KEY = `fusen:scroll:${PAGE_ID}`;
 const FLASH_MS = 1200;
 const UPDATE_GLOW_MS = 4500;
@@ -45,7 +48,9 @@ const state = {
   gone: [],
   // The page's parts as they were when it loaded. Versions are compared by these: what a script or a click changed
   // since then is no edit.
-  loaded: { elements: [], keys: [] },
+  loaded: { parts: [], places: [] },
+  // The parts the page was ever seen changing by itself, by what the file says there.
+  moving: new Set(),
   changes: [],
   edited: null,
   position: -1,
@@ -229,13 +234,13 @@ function glow(elements, attribute, ms) {
 
 function refreshChanges() {
   const baseline = state.published ?? state.edited;
-  setMarks(baseline ? changed(baseline, state.loaded) : []);
-  state.unpublished = state.published ? drift(state.published, state.loaded.keys) : null;
+  setMarks(baseline ? changed(baseline, state.loaded, state.moving) : []);
+  state.unpublished = state.published ? drift(state.published, state.loaded, state.moving) : null;
   reportChanges();
 }
 
 function readPage() {
-  state.loaded = readBlocks(document);
+  state.loaded = readParts(document, WRITTEN);
   refreshChanges();
 }
 
@@ -256,10 +261,29 @@ function dismissChanges() {
   refreshChanges();
 }
 
-function reloadForEdit() {
+const takePicture = () => pictureOf(state.loaded, document, WRITTEN, state.moving);
+
+function learnFrom(saved) {
+  const picture = cleanPicture(saved);
+  state.moving = new Set([...state.moving, ...picture.moving]);
+  return picture;
+}
+
+function loadAgain({ isEdited }) {
   storage?.setItem(SCROLL_KEY, JSON.stringify([scrollX, scrollY]));
-  rememberPage(PAGE_ID, storage, state.loaded.keys);
+  rememberPage(PAGE_ID, storage, { ...takePicture(), file: FILE, isEdited });
   location.reload();
+}
+
+// The page before the edit it was loaded again for. When fusen was only away, there is one if the file is another now.
+function pictureBeforeEdit() {
+  const saved = takeChanges(PAGE_ID, storage);
+  if (!saved) {
+    return null;
+  }
+  const picture = learnFrom(saved);
+  const wasEdited = saved.isEdited || saved.file !== FILE;
+  return wasEdited ? picture : null;
 }
 
 function restoreScroll() {
@@ -329,25 +353,25 @@ const handlers = {
       scrollTo({ top, behavior: 'smooth' });
     }
   },
-  reload: reloadForEdit,
+  reload: loadAgain,
   nextChange,
   dismissChanges,
-  compare({ keys }) {
-    state.published = Array.isArray(keys) ? cleanKeys(keys) : null;
+  compare({ picture: published }) {
+    state.published = published ? learnFrom(published) : null;
     refreshChanges();
   },
   remember() {
-    send('blocks', { keys: state.loaded.keys });
+    send('picture', { picture: takePicture() });
   },
-  mark({ keys }) {
-    if (!Array.isArray(keys)) {
+  mark({ picture: before }) {
+    if (!before) {
       return;
     }
-    state.edited = cleanKeys(keys);
+    state.edited = learnFrom(before);
     state.isUpdate = true;
     state.position = -1;
     refreshChanges();
-    glow(changed(state.edited, state.loaded), 'fusenUpdated', UPDATE_GLOW_MS);
+    glow(changed(state.edited, state.loaded, state.moving), 'fusenUpdated', UPDATE_GLOW_MS);
   },
 };
 
@@ -403,10 +427,10 @@ function start() {
 
   restoreScroll();
   send('ready', { title: document.title });
-  state.edited = takeChanges(PAGE_ID, storage);
+  state.edited = pictureBeforeEdit();
   readPage();
   if (state.edited) {
-    glow(changed(state.edited, state.loaded), 'fusenFlash', FLASH_MS);
+    glow(changed(state.edited, state.loaded, state.moving), 'fusenFlash', FLASH_MS);
   }
 }
 

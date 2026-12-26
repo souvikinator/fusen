@@ -151,10 +151,10 @@ function usePublished({ app, remember }) {
   const { frame, toaster } = app;
   return useCallback(
     async (number) => {
-      const keys = await frame.pageKeys();
+      const picture = await frame.takePicture();
       try {
-        if (keys) {
-          remember(number, keys);
+        if (picture) {
+          remember(number, picture);
         }
       } catch (error) {
         toaster.flash(`Published, but couldn't remember this version: ${error.message}`, ERROR_TOAST_MS);

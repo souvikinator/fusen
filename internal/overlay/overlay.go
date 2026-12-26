@@ -3,6 +3,8 @@ package overlay
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"html"
 	"io/fs"
 	"net/http"
@@ -73,33 +75,37 @@ func ShellPolicy(frameSource string, connect ...string) string {
 		"; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"
 }
 
-// Probe tells the probe which page it is in and who may talk to it.
+// Probe tells the probe which page it is in, who may talk to it, and what the page's file says (see Written).
 type Probe struct {
 	PageID       string
 	ShellOrigins []string
+	Written      string
 }
 
 var lastBody = regexp.MustCompile(`(?i)</body\s*>`)
 
-// InjectProbe adds the probe's script before the last </body>, or at the end.
+// InjectProbe adds the probe's script before the last </body>, or at the end. The checksum of the file tells the probe
+// after a restart of fusen whether the page was edited meanwhile.
 func InjectProbe(page []byte, probe Probe) []byte {
-	tag := []byte(`<script type="module" src="/_fusen/probe.js"` +
-		` data-fusen-probe="` + html.EscapeString(probe.PageID) + `"` +
-		` data-fusen-shell="` + html.EscapeString(strings.Join(probe.ShellOrigins, " ")) + `"></script>`)
+	return insertLast(page, []byte(`<script type="module" src="/_fusen/probe.js"`+
+		` data-fusen-probe="`+html.EscapeString(probe.PageID)+`"`+
+		` data-fusen-shell="`+html.EscapeString(strings.Join(probe.ShellOrigins, " "))+`"`+
+		` data-fusen-file="`+fmt.Sprintf("%x", sha256.Sum256(page))+`"`+
+		` data-fusen-written="`+html.EscapeString(probe.Written)+`"></script>`))
+}
+
+func insertLast(page, tag []byte) []byte {
 	matches := lastBody.FindAllIndex(page, -1)
 	if len(matches) == 0 {
 		return append(bytes.Clone(page), tag...)
 	}
 	at := matches[len(matches)-1][0]
-	out := make([]byte, 0, len(page)+len(tag))
-	out = append(out, page[:at]...)
-	out = append(out, tag...)
-	return append(out, page[at:]...)
+	return slices.Concat(page[:at], tag, page[at:])
 }
 
 var moduleName = regexp.MustCompile(`^[a-z-]+\.js$`)
 
-var probeModules = []string{"probe.js", "anchors.js", "changes.js", "diff.js", "theme.js", "styles.js", "tokens.js", "colors.js", "views.js", "keys.js", "reveal.js", "opens.js"}
+var probeModules = []string{"probe.js", "anchors.js", "blocks.js", "changes.js", "diff.js", "theme.js", "styles.js", "tokens.js", "colors.js", "views.js", "keys.js", "reveal.js", "opens.js"}
 
 const moduleType = "text/javascript; charset=utf-8"
 

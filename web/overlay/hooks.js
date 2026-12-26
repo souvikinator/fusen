@@ -10,7 +10,7 @@ import {
   SHIPPED_VIEW,
   UnreachableError,
 } from './api.js';
-import { KEYS_FORMAT } from './changes.js';
+import { PICTURE_FORMAT } from './changes.js';
 import { mountPoint } from './host.js';
 import { listen } from './live.js';
 import { MODES } from './state.js';
@@ -269,16 +269,16 @@ export function useSharingState({ isOpen, news, loads, flash }) {
   return { state, load };
 }
 
-const PRINT_KEY = `fusen:published:${KEYS_FORMAT}:${PAGE_ID}`;
+const PRINT_KEY = `fusen:published:${PICTURE_FORMAT}:${PAGE_ID}`;
 
 export function usePublishedPrint({ version, isChanged, post }) {
   const [print, setPrint] = useState(() => readJson(PRINT_KEY));
   useEffect(() => {
     const isCurrent = version !== null && print?.version === version && isChanged !== false;
-    post('compare', { keys: isCurrent ? print.keys : null });
+    post('compare', { picture: isCurrent ? print.picture : null });
   }, [version, isChanged, print, post]);
-  return useCallback((number, keys) => {
-    const next = { version: number, keys };
+  return useCallback((number, picture) => {
+    const next = { version: number, picture };
     writeJson(PRINT_KEY, next);
     setPrint(next);
   }, []);

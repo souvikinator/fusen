@@ -63,6 +63,7 @@ files = [
   'anchors.js',
   'api.js',
   'bar.js',
+  'blocks.js',
   'changes.js',
   'components.js',
   'controls.js',

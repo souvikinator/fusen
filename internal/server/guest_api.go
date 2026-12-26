@@ -139,10 +139,6 @@ func guestContentPolicy(shellOrigin string) string {
 	return "sandbox " + overlay.SandboxGuest + "; frame-ancestors " + shellOrigin
 }
 
-func guestProbe(pageID, shellOrigin string) overlay.Probe {
-	return overlay.Probe{PageID: pageID, ShellOrigins: []string{shellOrigin}}
-}
-
 func (s *Server) guestContent(w http.ResponseWriter, r *http.Request) {
 	share, err := s.share(r)
 	if err != nil {
@@ -161,7 +157,7 @@ func (s *Server) guestContent(w http.ResponseWriter, r *http.Request) {
 	}
 	shell := "http://" + r.Host
 	w.Header().Set("Content-Security-Policy", guestContentPolicy(shell))
-	writeHTML(w, http.StatusOK, overlay.InjectProbe(page, guestProbe(share.PageID, shell)))
+	writeHTML(w, http.StatusOK, s.withProbe(page, share.PageID, shell))
 }
 
 func (s *Server) guestErrorPage(w http.ResponseWriter, err error) {

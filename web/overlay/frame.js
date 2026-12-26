@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
 import { FRAME_ORIGIN } from './api.js';
-import { cleanKeys } from './changes.js';
+import { cleanPicture } from './changes.js';
 import { cleanAnchor, cleanBubble, cleanChanges, cleanIds, cleanPoints, distance, point, text } from './clean.js';
 import { clamp } from './geometry.js';
 import { SHORTCUT_KEYS } from './keys.js';
@@ -61,7 +61,7 @@ const heard = (shell) => ({
     frameElement.style.filter = message.invert === true ? DARKEN : '';
   },
   changes: (message) => shell.setChanges(cleanChanges(message)),
-  blocks: (message) => shell.onBlocks(cleanKeys(message.keys)),
+  picture: (message) => shell.onPicture(cleanPicture(message.picture)),
 });
 
 function listen(handlers) {
@@ -139,22 +139,22 @@ function replayTo(sent, toMark) {
   for (const [type, data] of sent) {
     tell(type, data);
   }
-  const keys = toMark.current;
-  if (!keys) {
+  const picture = toMark.current;
+  if (!picture) {
     return;
   }
   toMark.current = null;
-  tell('mark', { keys });
+  tell('mark', { picture });
 }
 
-function useProbeKeys(isReadyNow) {
+function usePicture(isReadyNow) {
   const waiting = useRef([]);
-  const onBlocks = useCallback((keys) => {
+  const onPicture = useCallback((picture) => {
     for (const resolve of waiting.current.splice(0)) {
-      resolve(keys);
+      resolve(picture);
     }
   }, []);
-  const pageKeys = useCallback(() => {
+  const takePicture = useCallback(() => {
     if (!isReadyNow()) {
       return Promise.resolve(null);
     }
@@ -167,7 +167,29 @@ function useProbeKeys(isReadyNow) {
       }, REMEMBER_PATIENCE_MS);
     });
   }, [isReadyNow]);
-  return { pageKeys, onBlocks };
+  return { takePicture, onPicture };
+}
+
+// The ways the page is loaded again: showEdit once one of its files was edited, catchUp when fusen is back and it may
+// have been, and showNewVersion once there is another version to show a guest.
+function useLoading({ post, isReadyNow, takePicture, toMark }) {
+  const reload = useCallback(
+    (isEdited) => {
+      if (isReadyNow()) {
+        post('reload', { isEdited });
+      } else {
+        loadAfresh();
+      }
+    },
+    [post, isReadyNow],
+  );
+  const showEdit = useCallback(() => reload(true), [reload]);
+  const catchUp = useCallback(() => reload(false), [reload]);
+  const showNewVersion = useCallback(async () => {
+    toMark.current = await takePicture();
+    loadAfresh();
+  }, [takePicture, toMark]);
+  return { showEdit, catchUp, showNewVersion };
 }
 
 export function useFrame(dispatch) {
@@ -181,7 +203,7 @@ export function useFrame(dispatch) {
   const sent = useRef(new Map());
   const toMark = useRef(null);
   const isReadyNow = useCallback(() => statusNow.current === 'ready', []);
-  const { pageKeys, onBlocks } = useProbeKeys(isReadyNow);
+  const { takePicture, onPicture } = usePicture(isReadyNow);
 
   const post = useCallback((type, data = {}) => {
     if (STATE_MESSAGES.has(type)) {
@@ -205,27 +227,16 @@ export function useFrame(dispatch) {
     };
     const replay = () => replayTo(sent.current, toMark);
     const stopListening = listen(
-      heard({ dispatch, become, replay, moveTo, setReach, land, setSpots, setChanges, onBlocks }),
+      heard({ dispatch, become, replay, moveTo, setReach, land, setSpots, setChanges, onPicture }),
     );
     const stopGreeting = greet(wasAnswered, () => become('away'));
     return () => {
       stopListening();
       stopGreeting();
     };
-  }, [dispatch, moveTo, setReach, land, onBlocks]);
+  }, [dispatch, moveTo, setReach, land, onPicture]);
 
-  const reloadPage = useCallback(() => {
-    if (isReadyNow()) {
-      post('reload');
-    } else {
-      loadAfresh();
-    }
-  }, [post, isReadyNow]);
-
-  const showNewVersion = useCallback(async () => {
-    toMark.current = await pageKeys();
-    loadAfresh();
-  }, [pageKeys]);
+  const loading = useLoading({ post, isReadyNow, takePicture, toMark });
 
   return {
     isReady: status === 'ready',
@@ -238,9 +249,8 @@ export function useFrame(dispatch) {
     landing,
     scrollFor,
     post,
-    pageKeys,
-    reloadPage,
-    showNewVersion,
+    takePicture,
+    ...loading,
     goBack: loadAfresh,
   };
 }
