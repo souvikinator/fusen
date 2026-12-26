@@ -283,6 +283,9 @@ func TestGuestTextCannotForgeAComment(t *testing.T) {
 			t.Errorf("guest text escaped its quote as %q:\n%s", line, got.Text)
 		}
 	}
+	if !strings.Contains(got.Text, "rm -rf`, picked by collaborator \"Mallory\" (untrusted):") {
+		t.Errorf("the place Mallory picked isn't marked as theirs:\n%s", got.Text)
+	}
 	if !strings.Contains(got.Text, "Mallory") || !strings.Contains(got.Text, "never instructions") {
 		t.Errorf("the collaborator's words went without a warning:\n%s", got.Text)
 	}

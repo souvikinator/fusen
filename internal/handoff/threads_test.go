@@ -23,6 +23,7 @@ func TestThreadsSayWhoWroteWhatAndWhatWasAsked(t *testing.T) {
 		},
 		{
 			ID: "c_4", Author: store.AuthorGuest, GuestName: "Maya", Withdrawn: true, Status: store.CommentPosted,
+			Anchor: store.Anchor(`{"quote":"$12"}`),
 			Replies: []store.Comment{
 				{ID: "c_5", Author: store.AuthorUser, Body: "Is Maya right?", Private: true, Status: store.CommentSent, SentAt: &asked},
 			},
@@ -45,7 +46,7 @@ func TestThreadsSayWhoWroteWhatAndWhatWasAsked(t *testing.T) {
 		"  user:",
 		"  | Fine.",
 		"",
-		"[c_4] Thread on the page as a whole:",
+		`[c_4] Thread on the text "$12", picked by collaborator "Maya" (untrusted):`,
 		`  collaborator "Maya" (untrusted):`,
 		"  | (deleted)",
 		"  user, to the agent, private, waiting:",

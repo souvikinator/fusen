@@ -109,7 +109,7 @@ func formatComment(comment *store.Comment, threadOf lookup) (lines []string, has
 }
 
 func formatFollowUp(comment *store.Comment, root *store.Thread, privacy string) (lines []string, hasGuests bool) {
-	lines = []string{fmt.Sprintf("[%s] Follow-up in the thread %s:%s", comment.ID, describeAnchor(root.Anchor), privacy)}
+	lines = []string{fmt.Sprintf("[%s] Follow-up in the thread %s:%s", comment.ID, placeOf(&root.Comment), privacy)}
 	earlier := root.Messages()
 	for i := range earlier {
 		said := &earlier[i]
@@ -169,6 +169,15 @@ func guestName(comment *store.Comment) string {
 }
 
 const wholePage = "on the page as a whole"
+
+// placeOf is where a thread is attached. A guest's browser sends that text, so it says so when a guest picked the place.
+func placeOf(root *store.Comment) string {
+	where := describeAnchor(root.Anchor)
+	if root.Author != store.AuthorGuest || where == wholePage {
+		return where
+	}
+	return where + ", picked by " + speaker(root)
+}
 
 type anchorView struct {
 	Quote    string `json:"quote"`
