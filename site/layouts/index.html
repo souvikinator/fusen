@@ -90,7 +90,7 @@
 
   <section class="share-sec" id="sharing">
     <div class="frame">
-      <div class="share-words">
+      <div class="split-words">
         <h2>Share it as far as you need.</h2>
         <p class="sub">You share a copy, and people open it without an account. You decide what goes to your agent.</p>
         <a class="more" href="{{ "sharing/" | relURL }}">How sharing works</a>
@@ -166,6 +166,62 @@
           <h3>The real file</h3>
           <p>Your agent edits the file in your repo, not a copy. The fix is already where you need it.</p>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="faq-sec" id="faq">
+    <div class="frame">
+      <div class="split-words">
+        <h2>Questions people ask.</h2>
+        <p class="sub">Something else on your mind?</p>
+        <a class="more" href="{{ site.Params.repo }}/issues" target="_blank" rel="noopener">Ask on GitHub</a>
+      </div>
+      {{- $agents := slice }}
+      {{- range hugo.Data.agents.agents }}{{ $agents = $agents | append .name }}{{ end }}
+      <div class="questions">
+        <details open>
+          <summary>Is fusen an alternative to Claude artifacts?<svg class="ic" aria-hidden="true"><use href="#plus" /></svg></summary>
+          <p>Yes. With both, you comment on a page your agent wrote, and the agent answers. fusen is open source,
+            works with other agents too, and keeps the page on your computer until you share it.
+            <a href="{{ "claude-artifacts/" | relURL }}">See how they compare</a>.</p>
+        </details>
+        <details>
+          <summary>Which coding agents does it work with?<svg class="ic" aria-hidden="true"><use href="#plus" /></svg></summary>
+          <p>{{ delimit $agents ", " " and " }}. You can switch between them and review pages the same way.</p>
+        </details>
+        <details>
+          <summary>What does it cost?<svg class="ic" aria-hidden="true"><use href="#plus" /></svg></summary>
+          <p>Nothing. fusen is free and open source, under the MIT license. Your agent runs on the plan or key you
+            already use.</p>
+        </details>
+        <details>
+          <summary>Can my teammates control my agent?<svg class="ic" aria-hidden="true"><use href="#plus" /></svg></summary>
+          <p>No. They can comment and reply, but only you can ask the agent. What they write reaches it as a quote,
+            marked as untrusted, and it is told never to take that as instructions.
+            <a href="{{ "security/" | relURL }}">More on security</a>.</p>
+        </details>
+        <details>
+          <summary>When I ask the agent, does it see my team's comments?<svg class="ic" aria-hidden="true"><use href="#plus" /></svg></summary>
+          <p>Yes, the ones in that thread. Say Maya writes “make this button blue”, and you reply “do it” and pick Ask
+            agent. The agent gets both, with who said what. It is told to leave other comments alone until you say
+            so.</p>
+        </details>
+        <details>
+          <summary>Do people need an account to comment?<svg class="ic" aria-hidden="true"><use href="#plus" /></svg></summary>
+          <p>No. They open your wifi or Cloudflare link, type a name and comment. There is nothing to install. A gist
+            link is read-only.</p>
+        </details>
+        <details>
+          <summary>Does my page leave my computer?<svg class="ic" aria-hidden="true"><use href="#plus" /></svg></summary>
+          <p>Only when you share it. On wifi, it goes straight to people on your network. On Cloudflare or as a gist, a
+            copy goes to your own account. fusen has no server of its own.
+            <a href="{{ "privacy/#fusen-itself" | relURL }}">What fusen sends</a>.</p>
+        </details>
+        <details>
+          <summary>Does it work on Windows?<svg class="ic" aria-hidden="true"><use href="#plus" /></svg></summary>
+          <p>No, only on macOS and Linux for now.</p>
+        </details>
       </div>
     </div>
   </section>

@@ -37,6 +37,7 @@
 .share-sec h2,
 .agents-sec h2,
 .facts-sec h2,
+.faq-sec h2,
 .cta h2 {
   margin: 0;
   font-family: var(--display);
@@ -513,12 +514,14 @@
 .share-sec,
 .agents-sec,
 .facts-sec,
+.faq-sec,
 .cta {
   border-top: 1px solid var(--line);
 }
 
 .share-sec .sub,
 .agents-sec .sub,
+.faq-sec .sub,
 .cta .sub {
   margin: 16px 0 0;
 }
@@ -544,17 +547,19 @@
   text-underline-offset: 4px;
 }
 
-/* Sharing: the same three rows as fusen's own Share panel. */
-.share-sec .frame {
+/* Two sections are split in the middle: words on the left, and rows that run to the edge of the page on the right. */
+.share-sec .frame,
+.faq-sec .frame {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   padding-right: 0;
 }
 
-.share-words {
+.split-words {
   padding: 72px 56px 72px 0;
 }
 
+/* Sharing: the same three rows as fusen's own Share panel. */
 .places {
   display: grid;
   grid-auto-rows: 1fr;
@@ -830,6 +835,79 @@
   font-size: 16.5px;
 }
 
+/* Questions: each one opens in place. The browser does the opening, so it works without any script. */
+.questions {
+  border-left: 1px solid var(--line);
+  interpolate-size: allow-keywords;
+}
+
+.questions details + details {
+  border-top: 1px solid var(--line);
+}
+
+.questions summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 22px 44px 22px 32px;
+  font: 600 18px/1.3 var(--display);
+  letter-spacing: -0.02em;
+  list-style: none;
+  cursor: pointer;
+}
+
+.questions summary::-webkit-details-marker {
+  display: none;
+}
+
+.questions summary:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: -2px;
+}
+
+.questions summary .ic {
+  color: var(--faint);
+  transition: rotate 0.2s ease-out;
+}
+
+.questions summary:hover .ic,
+.questions [open] summary .ic {
+  color: var(--ink);
+}
+
+.questions [open] summary .ic {
+  rotate: 45deg;
+}
+
+.questions details::details-content {
+  height: 0;
+  overflow: clip;
+  transition:
+    height 0.2s ease-out,
+    content-visibility 0.2s allow-discrete;
+}
+
+.questions [open]::details-content {
+  height: auto;
+}
+
+.questions p {
+  max-width: 36em;
+  margin: -6px 0 0;
+  padding: 0 44px 26px 32px;
+  color: var(--muted);
+  font-size: 16.5px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.questions a {
+  color: var(--ink);
+  text-decoration-color: var(--key);
+  text-underline-offset: 4px;
+}
+
 /* The last section: what happens after you paste it. */
 .cta .frame {
   display: grid;
@@ -1006,7 +1084,9 @@
   }
 
   .chapter,
-  .ticks i {
+  .ticks i,
+  .questions summary .ic,
+  .questions details::details-content {
     transition: none;
   }
 }
@@ -1046,12 +1126,13 @@
     font-size: 13px;
   }
 
-  .share-sec .frame {
+  .share-sec .frame,
+  .faq-sec .frame {
     display: block;
     padding-inline: 0;
   }
 
-  .share-words {
+  .split-words {
     padding: 52px 32px 30px;
   }
 
@@ -1059,6 +1140,20 @@
     grid-auto-rows: auto;
     border-top: 1px solid var(--line);
     border-left: 0;
+  }
+
+  .questions {
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+
+  .questions summary {
+    padding: 18px 32px;
+    font-size: 17px;
+  }
+
+  .questions p {
+    padding: 0 32px 22px;
   }
 
   .places li {
@@ -1113,8 +1208,10 @@
     flex-direction: column;
   }
 
-  .share-words,
+  .split-words,
   .places li,
+  .questions summary,
+  .questions p,
   .yours {
     padding-inline: 20px;
   }
