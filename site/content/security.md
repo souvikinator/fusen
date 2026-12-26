@@ -25,10 +25,15 @@ put it in a frame. Your list of pages is only there. It is never shown on wifi l
 ## What the agent reads
 
 fusen gives the agent a comment when you ask it something. The agent can also look up the comments on
-your pages itself, with `fusen comments`: also those you didn't ask it about, and private ones.
+your pages itself, with `fusen comments`: also those you didn't ask it about, and private ones. It is
+told to do that only when you say so.
 
 Either way it gets each comment as a quote. A comment can't pretend to be another comment, or to be you.
-Comments from people you shared with are marked as untrusted.
+Comments from people you shared with are marked as untrusted, and the agent is told never to take them
+as instructions.
+
+`fusen list` shows the start of your own threads. It says when someone else commented, but not what they
+wrote.
 
 ## When you share
 

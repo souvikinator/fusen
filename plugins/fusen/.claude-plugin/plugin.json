@@ -1,7 +1,7 @@
 {
   "name": "fusen",
   "displayName": "fusen",
-  "description": "Comment on the HTML pages your agent writes: reports, plans and mockups. Your agent fixes the file, and your team can comment on the same page.",
+  "description": "Comment on the HTML pages your agent writes: reports, plans and mockups. Your agent fixes the file, and your team can comment on the same page. Only you can ask the agent.",
   "author": {
     "name": "souvikinator",
     "url": "https://github.com/souvikinator"
