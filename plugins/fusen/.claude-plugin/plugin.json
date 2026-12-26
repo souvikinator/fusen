@@ -1,5 +1,6 @@
 {
   "name": "fusen",
+  "displayName": "fusen",
   "description": "Comment on the HTML pages your agent writes: reports, plans and mockups. Your agent fixes the file, and your team can comment on the same page.",
   "author": {
     "name": "souvikinator",
