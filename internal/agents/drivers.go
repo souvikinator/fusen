@@ -10,11 +10,10 @@ import (
 	"regexp"
 
 	"github.com/souvikinator/fusen/internal/safefile"
+	"github.com/souvikinator/fusen/plugins"
 )
 
 var (
-	//go:embed skill/SKILL.md
-	skillFile []byte
 	//go:embed opencode/plugin.js
 	opencodePlugin []byte
 	//go:embed pi/extension.ts
@@ -90,7 +89,7 @@ var claude = Driver{
 		if err != nil {
 			return "", err
 		}
-		err = in.Changes.Skill(filepath.Join(dir, "skills", "fusen", "SKILL.md"), skillFile)
+		err = in.Changes.Skill(filepath.Join(dir, "skills", "fusen", "SKILL.md"), plugins.Skill)
 		if err != nil {
 			return "", err
 		}
@@ -127,7 +126,7 @@ var codex = Driver{
 		if err != nil {
 			return "", err
 		}
-		err = in.Changes.Instructions(filepath.Join(dir, "AGENTS.md"), skillFile)
+		err = in.Changes.Instructions(filepath.Join(dir, "AGENTS.md"), plugins.Skill)
 		if err != nil {
 			return "", err
 		}
@@ -184,7 +183,7 @@ func installPlugin(in *InstallContext, dir, kind, file string, template []byte, 
 	if err != nil {
 		return err
 	}
-	return in.Changes.Instructions(filepath.Join(dir, "AGENTS.md"), skillFile)
+	return in.Changes.Instructions(filepath.Join(dir, "AGENTS.md"), plugins.Skill)
 }
 
 var pi = Driver{
@@ -234,7 +233,7 @@ var hermes = Driver{
 		if err != nil {
 			return "", err
 		}
-		err = in.Changes.Skill(filepath.Join(dir, "skills", "fusen", "SKILL.md"), skillFile)
+		err = in.Changes.Skill(filepath.Join(dir, "skills", "fusen", "SKILL.md"), plugins.Skill)
 		if err != nil {
 			return "", err
 		}

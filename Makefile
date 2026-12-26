@@ -6,7 +6,7 @@ LINT := $(TOOLS)/golangci-lint
 DEADCODE := $(TOOLS)/deadcode
 VULNCHECK := $(TOOLS)/govulncheck
 RUFF := $(CURDIR)/.tools/python/bin/ruff
-PKGS := ./cmd/... ./internal/... ./web/...
+PKGS := ./cmd/... ./internal/... ./plugins/... ./web/...
 # deadcode and govulncheck read the standard library GOROOT and PATH point at, which must be the repo's Go.
 REPO_GO = GOROOT="$$(go env GOROOT)" PATH="$$(go env GOROOT)/bin:$$PATH"
 
