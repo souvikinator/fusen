@@ -4,7 +4,7 @@ searchTitle: "fusen as a Claude Code or Codex plugin"
 group: Agents
 weight: 15
 lead: "Add fusen as a plugin in Claude Code or Codex, or as a skill in other agents."
-description: "Add fusen as a plugin in Claude Code or Codex, or as a skill in OpenCode, Pi, oh-my-pi and Hermes. What the plugin does, and what you still need to install."
+description: "Add fusen as a plugin in Claude Code or Codex, or as a skill in OpenCode, Pi, oh-my-pi and Hermes. What it does, and what you still need to install."
 ---
 
 fusen opens your agent's HTML pages in the browser, and brings your comments back to the agent. The
