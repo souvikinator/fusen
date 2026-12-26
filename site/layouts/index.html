@@ -136,7 +136,7 @@
             <span class="tile">{{ partial (printf "agent-logo/%s.html" .install) . }}</span>
             <b>{{ .name }}</b>
             <span class="version">{{ .min_version }} or newer</span>
-            <button type="button" data-copy="fusen install {{ .install }}" aria-label="Copy fusen install {{ .install }}">fusen install {{ .install }}<svg class="ic" aria-hidden="true"><use href="#copy" /></svg></button>
+            <button type="button" data-copy="fusen install {{ .install }}" data-counts="copy_agent_command" aria-label="Copy fusen install {{ .install }}">fusen install {{ .install }}<svg class="ic" aria-hidden="true"><use href="#copy" /></svg></button>
           </li>
           {{ end }}
         </ul>
@@ -234,7 +234,7 @@
         {{- $command := printf "curl -fsSL %s | sh" ("install.sh" | absURL) }}
         <div class="install">
           {{ partial "copy-prompt.html" . }}
-          <button class="run" type="button" data-copy="{{ $command }}" aria-label="Copy the install command">
+          <button class="run" type="button" data-copy="{{ $command }}" data-counts="copy_install_command" aria-label="Copy the install command">
             <span class="dollar">$</span><span class="line">{{ $command }}</span><svg class="ic" aria-hidden="true"><use href="#copy" /></svg>
           </button>
         </div>

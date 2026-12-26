@@ -33,9 +33,10 @@ async function removeCookies() {
 
 const tag = document.querySelector('#google-tag');
 const box = document.querySelector('#count-visits'); // on the privacy page only
-const page = { isTagIn: false, notice: null };
+const page = { isTagIn: false, isCounted: false, notice: null };
 
 async function count(isCounted) {
+  page.isCounted = isCounted;
   globalThis[`ga-disable-${tag.dataset.id}`] = !isCounted; // Google's own switch, for a tag that is already running
   if (isCounted && !page.isTagIn) {
     page.isTagIn = true;
@@ -63,6 +64,13 @@ function ask() {
   }
   document.body.prepend(page.notice); // first, so the keyboard reaches it without going through the whole page
 }
+
+// The home page says what the visitor did, like copying the install command. It is passed on only for a counted visit.
+document.addEventListener('visitor-did', ({ detail }) => {
+  if (page.isCounted) {
+    globalThis.gtag('event', detail);
+  }
+});
 
 async function start() {
   box?.addEventListener('change', () => void answer(box.checked));
