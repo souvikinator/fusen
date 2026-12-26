@@ -22,8 +22,7 @@ This adds fusen's hooks to `~/.codex/hooks.json` (or `$CODEX_HOME`) and a short 
 2. Codex asks you to review new hooks. Open `/hooks` and trust fusen's, on Stop and
    UserPromptSubmit.
 
-fusen is also a [Codex plugin](../plugin/). It only tells Codex how to use fusen, so you still need the
-command above.
+You can also start with the [Codex plugin](../plugin/). With the command above, you don't need it.
 
 ## How it works
 

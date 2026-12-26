@@ -3,17 +3,18 @@ title: Plugin and skill
 searchTitle: "fusen as a Claude Code or Codex plugin"
 group: Agents
 weight: 15
-lead: "Add fusen as a plugin in Claude Code or Codex, or as a skill in other agents."
-description: "Add fusen as a plugin in Claude Code or Codex, or as a skill in OpenCode, Pi, oh-my-pi and Hermes. What it does, and what you still need to install."
+lead: "Another way to start with fusen: from inside your agent."
+description: "Start with fusen as a plugin in Claude Code or Codex, or as a skill in OpenCode, Pi, oh-my-pi and Hermes. Your agent then helps you set it up."
 ---
 
-fusen opens your agent's HTML pages in the browser, and brings your comments back to the agent. The
-plugin only teaches the agent when to open a page with fusen, and how to answer your comments. fusen
-itself is a separate program, so there are two steps.
+There are two ways to start with fusen, and you need only one:
 
-> Already ran `fusen install`? Then you have all of this, and don't need the plugin.
+- **[Get started](../getting-started/).** You install fusen and run `fusen install`. That already gives
+  your agent everything in the plugin, so you can skip this page.
+- **The plugin or skill, on this page.** You add it to your agent first. The agent then tells you how to
+  set up fusen when it writes a page for you.
 
-## 1. Add the plugin
+## Add it
 
 **Claude Code.** Type this in a session:
 
@@ -36,23 +37,14 @@ npx skills add souvikinator/fusen -g
 
 `-g` adds the skill for all your projects. Without it, only the project you're in gets it.
 
-## 2. Install and connect fusen
+## What happens next
 
-fusen runs on macOS and Linux. Run these in a terminal, or
-[let your agent do it](../agent-setup/):
+Start a new session and ask your agent for a page. The plugin only teaches the agent how to use fusen;
+fusen itself is a separate program. So the first time, the agent gives you the page's path and tells
+you how to install fusen and connect it. It doesn't install anything by itself.
 
-```bash
-{{< install-command >}}
-fusen install claude   # or codex, opencode, pi, omp, hermes, all
-```
-
-Then start a new session. Codex also asks you to [trust the new hooks](../codex/#connect).
-
-`fusen install` adds the hooks that bring your comments back to the agent. The plugin has none, so
-having both is fine: every comment still arrives once.
-
-If you skip this step, your agent still writes the page. It gives you the file's path and tells you how
-to set fusen up. It doesn't install anything by itself.
+Once fusen is connected, pages open in your browser and your comments go back to the agent. You can
+keep the plugin: every comment still arrives once.
 
 ## Update or remove it
 
