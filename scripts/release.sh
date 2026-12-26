@@ -15,6 +15,14 @@ for variable in FUSEN_SITE_URL FUSEN_CLOUDFLARE_CLIENT_ID FUSEN_GITHUB_CLIENT_ID
 done
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+
+# Codex shows the plugin's version, so it follows fusen's.
+manifest="$root/plugins/fusen/plugin.json"
+if [[ "$(jq -r .version "$manifest")" != "${version#v}" ]]; then
+  echo "set \"version\" in $manifest to ${version#v}" >&2
+  exit 1
+fi
+
 out="$root/dist/release/$version"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
