@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "fusen",
-  "description": "Comment on the HTML pages your agent writes: reports, plans and mockups. Your agent fixes the file, and your team can comment on the same page.",
+  "description": "Comment on the HTML pages your agent writes: reports, plans and mockups. You ask on the page and your agent fixes the file. Your team can comment too, but only you can ask the agent. Needs the fusen program, which you install separately.",
   "author": {
     "name": "souvikinator",
     "url": "https://github.com/souvikinator"

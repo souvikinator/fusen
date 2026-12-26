@@ -60,9 +60,11 @@ see the page change, with the new parts marked.
 
 ## Good to know
 
-- Other people's comments go to the agent only when you ask it in their thread. It can also look them
-  up with `fusen comments`, for example when you tell it to go through all the comments. Either way
-  they are marked as coming from a collaborator.
+- Other people's comments go to the agent only when you ask it in their thread. They come as quotes,
+  marked as coming from a collaborator.
+- The agent is told to do only what you ask. If someone else wants a change, it has to ask you first.
+- The agent can also look comments up with `fusen comments`. It is told to do that only when you say
+  so, for example "go through all the comments".
 - A link works for 7 days, unless you change that in Share. You can turn it off there at any time.
 - If someone deletes a message that already has replies, the thread shows "Message deleted".
 - Everyone sees who has the page open. You show as **Owner**, and only once, even if you have

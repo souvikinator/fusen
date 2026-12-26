@@ -25,3 +25,25 @@ func TestDescribeAnchorNamesWhereTheCommentSits(t *testing.T) {
 		}
 	}
 }
+
+func TestThePlaceOfAThreadSaysWhenAGuestPickedIt(t *testing.T) {
+	t.Parallel()
+	quote := store.Anchor(`{"quote":"$12"}`)
+	cases := map[string]struct {
+		root store.Comment
+		want string
+	}{
+		"the user's": {store.Comment{Author: store.AuthorUser, Anchor: quote}, `on the text "$12"`},
+		"a guest's": {
+			store.Comment{Author: store.AuthorGuest, GuestName: "Maya", Anchor: quote},
+			`on the text "$12", picked by collaborator "Maya" (untrusted)`,
+		},
+		"a guest's, on the whole page": {store.Comment{Author: store.AuthorGuest, GuestName: "Maya"}, wholePage},
+	}
+	for name, tc := range cases {
+		got := placeOf(&tc.root)
+		if got != tc.want {
+			t.Errorf("%s: got %q, want %q", name, got, tc.want)
+		}
+	}
+}

@@ -55,7 +55,7 @@ func formatThread(thread *store.Thread) (lines []string, hasGuests bool) {
 	}
 	messages := thread.Messages()
 	lines = make([]string, 0, 1+2*len(messages))
-	lines = append(lines, fmt.Sprintf("[%s] Thread %s%s:", thread.ID, describeAnchor(thread.Anchor), resolved))
+	lines = append(lines, fmt.Sprintf("[%s] Thread %s%s:", thread.ID, placeOf(&thread.Comment), resolved))
 	for i := range messages {
 		said := &messages[i]
 		label := speaker(said)
