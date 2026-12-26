@@ -414,7 +414,7 @@ test('a place that can’t take an update holds back no other, and catches up on
   site,
   sandbox,
   page,
-  cloud: _cloud,
+  door,
   join,
 }) => {
   site.write('report.html', reportPage());
@@ -432,10 +432,7 @@ test('a place that can’t take an update holds back no other, and catches up on
   const behind = share.row('Cloudflare').locator('.note.warn').filter({ hasText: 'Still on version' });
   const publish = share.panel.getByRole('button', { name: 'Publish update' });
 
-  // The Worker takes nothing from a fusen with another secret.
-  const file = path.join(sandbox.env.FUSEN_HOME, 'cloudflare.secret');
-  const secret = fs.readFileSync(file, 'utf8');
-  fs.writeFileSync(file, 'another-secret\n');
+  door.shut();
   site.write('report.html', reportPage({ version: 'v2' }));
   await expect(share.note).toHaveText(/not published$/);
   await publish.click();
@@ -451,7 +448,7 @@ test('a place that can’t take an update holds back no other, and catches up on
   await expect(share.pill).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Share · not on Cloudflare yet' }).locator('.pdot')).toBeVisible();
 
-  fs.writeFileSync(file, secret);
+  door.open();
   await share.open();
   await publish.click();
 
