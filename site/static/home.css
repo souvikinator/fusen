@@ -532,6 +532,18 @@
   text-underline-offset: 4px;
 }
 
+.also {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.also a {
+  color: inherit;
+  text-decoration-color: var(--key);
+  text-underline-offset: 4px;
+}
+
 /* Sharing: the same three rows as fusen's own Share panel. */
 .share-sec .frame {
   display: grid;

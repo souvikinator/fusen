@@ -22,6 +22,8 @@ This adds fusen's hooks to `~/.codex/hooks.json` (or `$CODEX_HOME`) and a short 
 2. Codex asks you to review new hooks. Open `/hooks` and trust fusen's, on Stop and
    UserPromptSubmit.
 
+fusen is also a [Codex plugin](../plugin/), which brings the skill alone.
+
 ## How it works
 
 A Codex hook can't wake a session that is idle. So fusen uses Codex's **app-server daemon**: the
