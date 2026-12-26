@@ -237,8 +237,12 @@ func (a *app) printPage(page *server.PageSummary) {
 	a.printf("    %s%s\n", page.File, owner)
 	for _, thread := range page.OpenThreads {
 		body := plain.Clip(plain.Squash(thread.Body), 80)
-		if thread.Withdrawn {
+		switch {
+		case thread.Withdrawn:
 			body = "(deleted)"
+		case thread.Author == store.AuthorGuest:
+			// An agent may run this unasked, and a guest's words must not reach it that way.
+			body = "a collaborator's comment: `fusen comments` shows it"
 		}
 		// An agent checking its work reads this list, so a thread it already answered must say so.
 		status := string(thread.Status)

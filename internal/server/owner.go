@@ -167,6 +167,7 @@ type heard struct {
 type ThreadLine struct {
 	ID        string              `json:"id"`
 	Status    store.CommentStatus `json:"status"`
+	Author    store.Author        `json:"author"`
 	Body      string              `json:"body"`
 	Withdrawn bool                `json:"withdrawn,omitempty"`
 	Answered  bool                `json:"answered,omitempty"`
@@ -211,8 +212,8 @@ func (item *PageSummary) count(thread *store.Thread) {
 	if thread.Status != store.CommentResolved {
 		item.Open++
 		line := ThreadLine{
-			ID: thread.ID, Status: thread.Status, Body: thread.Body, Withdrawn: thread.Withdrawn,
-			Answered: thread.Answered(),
+			ID: thread.ID, Status: thread.Status, Author: thread.Author, Body: thread.Body,
+			Withdrawn: thread.Withdrawn, Answered: thread.Answered(),
 		}
 		item.OpenThreads = append(item.OpenThreads, line)
 	}
