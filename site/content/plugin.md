@@ -1,7 +1,7 @@
 ---
 title: Plugin and skill
 searchTitle: "fusen as a Claude Code, Codex, Hermes or Pi plugin"
-group: Agents
+group: Start
 weight: 15
 lead: "Another way to start with fusen: from inside your agent."
 description: "Start with fusen as a plugin in Claude Code, Codex, Hermes or Pi, or as a skill in OpenCode and oh-my-pi. Your agent then helps you set it up."
