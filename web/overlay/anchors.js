@@ -2,7 +2,6 @@ const CONTEXT_CHARS = 40;
 // How much of the text beside a rewritten spot has to be the same still, spaces aside.
 const BESIDE_CHARS = 20;
 const LABEL_CHARS = 120;
-const PIN_OFFSET = { x: 4, y: 14 };
 
 const hasUniqueId = (element) =>
   element.id !== '' && element.ownerDocument.querySelectorAll(`#${CSS.escape(element.id)}`).length === 1;
@@ -31,7 +30,7 @@ export function cssPath(element, countOf = fromStart) {
     }
     segments.unshift(pathSegment(node, countOf));
   }
-  return segments.join(' > ') || 'body';
+  return segments.join(' > ') || (element === documentElement ? ':root' : 'body');
 }
 
 export function queryOrNull(doc, selector) {
@@ -58,7 +57,7 @@ function squashedOf(text) {
   return { text: at.map((index) => text[index]).join(''), at };
 }
 
-function textIndex(doc) {
+export function textIndex(doc) {
   const nodes = [];
   let text = '';
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
@@ -102,28 +101,31 @@ function bestQuoteOffset(text, { quote, prefix = '', suffix = '' }) {
       best = { at, score };
     }
   }
-  return best?.at;
+  return best;
 }
 
-function locateQuote(anchor, index) {
+export const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
+
+const elementAt = (anchor, doc) => (anchor?.selector ? queryOrNull(doc, anchor.selector) : null);
+
+function locateQuote(anchor, index, leastSame = 0) {
   const quote = squash(anchor?.quote ?? '');
   if (quote === '') {
     return null;
   }
   const { text, at } = index.squashed;
-  const found = bestQuoteOffset(text, {
-    quote,
-    prefix: squash(anchor.prefix ?? ''),
-    suffix: squash(anchor.suffix ?? ''),
-  });
-  if (found === undefined) {
+  const prefix = squash(anchor.prefix ?? '');
+  const suffix = squash(anchor.suffix ?? '');
+  const found = bestQuoteOffset(text, { quote, prefix, suffix });
+  const range = found ? rangeAt(index, at[found.at], at[found.at + quote.length - 1] + 1) : null;
+  if (!range) {
     return null;
   }
-  const range = rangeAt(index, at[found], at[found + quote.length - 1] + 1);
-  return range ? { range } : null;
+  const isWhereItWas = Boolean(elementAt(anchor, index.doc)?.contains(range.startContainer));
+  const saved = quote.length + prefix.length + suffix.length;
+  const same = quote.length + found.score;
+  return isWhereItWas || same >= Math.min(leastSame, saved) ? { range } : null;
 }
-
-const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
 
 // Text of the element's own, not of a block inside it.
 function hasOwnText(element) {
@@ -137,7 +139,8 @@ function hasOwnText(element) {
   return false;
 }
 
-const elementAt = (anchor, doc) => (anchor?.selector ? queryOrNull(doc, anchor.selector) : null);
+const isLabelled = (element, anchor) =>
+  labelOf(element) === anchor.text && (!anchor.tag || element.localName === anchor.tag);
 
 // A clicked element is found by its label, as quoted text is by its words: first where it was, then where it moved to.
 function locateLabel(anchor, index) {
@@ -145,12 +148,12 @@ function locateLabel(anchor, index) {
     return null;
   }
   const there = elementAt(anchor, index.doc);
-  if (there && labelOf(there) === anchor.text) {
+  if (there && isLabelled(there, anchor)) {
     return { element: there };
   }
   const words = locateQuote({ ...anchor, quote: anchor.text }, index);
   for (let element = words && elementOf(words.range.startContainer); element; element = element.parentElement) {
-    if (labelOf(element) === anchor.text) {
+    if (isLabelled(element, anchor)) {
       return { element };
     }
   }
@@ -200,73 +203,15 @@ function locateElement(anchor, index) {
 
 export const lastLineRect = (range) => [...range.getClientRects()].at(-1) ?? range.getBoundingClientRect();
 
-export const besideText = (rect, offset) => ({
-  x: rect.right + offset.x + scrollX + PIN_OFFSET.x,
-  y: rect.top + offset.y + scrollY + rect.height / 2 + PIN_OFFSET.y,
-});
-
-// checkVisibility also catches content-visibility: hidden, which is how a closed <details> hides its
-// content while keeping its boxes, so getClientRects alone still finds them.
 export const elementOfHit = (hit) => hit.element ?? elementOf(hit.range.startContainer);
 
 // A comment stays with its spot by what the spot says, then by the text around it, then by its place among the page's
 // elements. A spot none of them finds is gone from the page.
-const locate = (anchor, index) =>
-  locateQuote(anchor, index) ??
+export const locate = (anchor, index) =>
+  locateQuote(anchor, index, BESIDE_CHARS) ??
   locateLabel(anchor, index) ??
   locateBetween(anchor, index) ??
   locateElement(anchor, index);
-
-export function isShown(hit) {
-  return elementOfHit(hit).checkVisibility() && (hit.range ?? hit.element).getClientRects().length > 0;
-}
-
-// What a comment is on, shown or not, so the page can be asked to show it.
-export function hitOf(anchor, viewFor) {
-  const view = viewFor(anchor?.frame);
-  return view ? locate(anchor, textIndex(view.doc)) : null;
-}
-
-function pinPoint({ hit, anchor, view }) {
-  const offset = view.offset();
-  if (hit.range) {
-    return besideText(lastLineRect(hit.range), offset);
-  }
-  const rect = hit.element.getBoundingClientRect();
-  return {
-    x: rect.left + offset.x + scrollX + (anchor.x ?? 0) * rect.width,
-    y: rect.top + offset.y + scrollY + (anchor.y ?? 0) * rect.height,
-  };
-}
-
-const STUCK = new Set(['fixed', 'sticky']);
-const isStuck = (element) =>
-  element !== null && (STUCK.has(getComputedStyle(element).position) || isStuck(element.parentElement));
-
-// A pin moves against the page as it scrolls when its element, or the frame it is in, sits in a fixed or sticky part.
-// Only those pins are measured again on scroll: a sticky part only moves while it is stuck, and measuring finds that.
-function placeThread({ thread, view, hit }) {
-  const placed = { thread, hit, anchor: thread.anchor, view, isMoving: isStuck(view.element ?? elementOfHit(hit)) };
-  return { ...placed, point: pinPoint(placed) };
-}
-
-// placeThreads tells the threads whose spot shows, with their points, from those whose spot is gone. A thread in neither
-// has its spot on a part of the page that is hidden now.
-export function placeThreads(threads, viewFor) {
-  const indexes = new Map();
-  const indexOf = (doc) => indexes.get(doc) ?? indexes.set(doc, textIndex(doc)).get(doc);
-  const looked = threads.map((thread) => {
-    const view = viewFor(thread.anchor?.frame);
-    return { thread, view, hit: view ? locate(thread.anchor, indexOf(view.doc)) : null };
-  });
-  return {
-    placed: looked.filter(({ hit }) => hit && isShown(hit)).map((found) => placeThread(found)),
-    gone: looked.filter(({ hit }) => !hit).map(({ thread }) => thread),
-  };
-}
-
-// followScroll measures again the pins that move as the page scrolls, and keeps the others.
-export const followScroll = (placed) => placed.map((pin) => (pin.isMoving ? { ...pin, point: pinPoint(pin) } : pin));
 
 const pieceOf = (node, range) =>
   node.data.slice(
@@ -323,17 +268,17 @@ function textAround(range) {
   return { prefix: before.toString().slice(-CONTEXT_CHARS), suffix: after.toString().slice(0, CONTEXT_CHARS) };
 }
 
-const inFrame = (anchor, view) => (view.frame ? { ...anchor, frame: view.frame } : anchor);
+export const inFrame = (anchor, view) => (view.frame ? { ...anchor, frame: view.frame } : anchor);
 
-export function anchorFromSelection(selection, view) {
-  const range = selection.getRangeAt(0);
+export function anchorOfRange(range) {
   const pieces = piecesIn(range);
   const quote = readableText(pieces);
-  if (!quote.trim()) {
-    return null;
-  }
-  const selector = cssPath(elementAround(pieces), fromBothEnds);
-  return inFrame({ quote, ...textAround(range), selector }, view);
+  return quote.trim() ? { quote, ...textAround(range), selector: cssPath(elementAround(pieces), fromBothEnds) } : null;
+}
+
+export function anchorFromSelection(selection, view) {
+  const quoted = anchorOfRange(selection.getRangeAt(0));
+  return quoted && inFrame(quoted, view);
 }
 
 function ownText(element) {
@@ -347,25 +292,20 @@ function ownText(element) {
   return text;
 }
 
-const fractionOf = (offset, size) => (size > 0 ? Number((offset / size).toFixed(4)) : 0);
-
 function labelOf(element) {
   const label = ownText(element) || element.getAttribute('alt') || element.getAttribute('aria-label') || '';
   return label.trim().slice(0, LABEL_CHARS);
 }
 
-export function anchorFromPoint(element, clientX, clientY, view) {
-  const rect = element.getBoundingClientRect();
-  const around = view.doc.createRange();
+export function anchorOfElement(element) {
+  const around = element.ownerDocument.createRange();
   around.selectNodeContents(element);
-  const anchor = {
+  return {
     ...textAround(around),
     selector: cssPath(element, fromBothEnds),
     text: labelOf(element),
-    x: fractionOf(clientX - rect.left, rect.width),
-    y: fractionOf(clientY - rect.top, rect.height),
+    tag: element.localName,
   };
-  return inFrame(anchor, view);
 }
 
 export const quoteLabel = (quote) => `“${quote.trim().replaceAll(/\s+/g, ' ')}”`;

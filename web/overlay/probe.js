@@ -1,13 +1,4 @@
-import {
-  anchorFromPoint,
-  anchorFromSelection,
-  besideText,
-  elementOfHit,
-  followScroll,
-  hitOf,
-  lastLineRect,
-  placeThreads,
-} from './anchors.js';
+import { anchorFromSelection, textIndex } from './anchors.js';
 import {
   changed,
   cleanPicture,
@@ -18,9 +9,11 @@ import {
   rememberPage,
   takeChanges,
 } from './changes.js';
+import { followPage } from './follow.js';
 import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
-import { controlOf, openAgain, opensFor, watchOpen } from './opens.js';
-import { revealElement } from './reveal.js';
+import { controlOf, opensFor, watchOpen } from './opens.js';
+import { bringIntoSight } from './sight.js';
+import { besideWords, findSpot, sightOf, spotAt } from './spots.js';
 import { FRAME as FRAME_CSS, PAGE as PAGE_CSS } from './styles.js';
 import { surfaceColor, themePlan } from './theme.js';
 import { allViews, viewFor, viewOf, watchFrames } from './views.js';
@@ -53,8 +46,11 @@ const state = {
   threads: [],
   openId: null,
   mode: 'browse',
-  placed: [],
+  found: [],
   gone: [],
+  isContentChanged: false,
+  showing: new Set(),
+  sent: null,
   // The page's parts as they were when it loaded. Versions are compared by these: what a script or a click changed
   // since then is no edit.
   loaded: { parts: [], places: [] },
@@ -66,7 +62,6 @@ const state = {
   isUpdate: false,
   published: null,
   unpublished: null,
-  isScrollQueued: false,
 };
 
 function send(type, data = {}) {
@@ -76,22 +71,10 @@ function send(type, data = {}) {
   }
 }
 
-// The points of the threads placed, and the ids of those looked for and not placed, so the shell can open them anyway.
-// gone are the ones among them whose spot was removed from the page, rather than hidden on it.
-function sendPoints() {
-  const points = state.placed.map(({ thread, point }) => ({ id: thread.id, x: point.x, y: point.y }));
-  const placed = new Set(state.placed.map(({ thread }) => thread.id));
-  const missing = state.threads.filter((thread) => !placed.has(thread.id)).map((thread) => thread.id);
-  const gone = state.gone.map((thread) => thread.id);
-  const reach = document.documentElement.scrollHeight - innerHeight;
-  send('points', { points, missing, gone, reach, scroll: { x: scrollX, y: scrollY } });
-}
-
-function place() {
-  Object.assign(state, placeThreads(state.threads, viewFor));
-  sendPoints();
-  highlight();
-}
+const onPage = ({ x, y }, view) => {
+  const offset = view.offset();
+  return { x: x + offset.x + scrollX, y: y + offset.y + scrollY };
+};
 
 function highlight() {
   const marks = new Map();
@@ -101,7 +84,7 @@ function highlight() {
       marks.set(doc, { win, others: new win.Highlight(), focused: new win.Highlight() });
     }
   }
-  for (const { thread, hit } of state.placed) {
+  for (const { thread, hit } of state.found) {
     const mark = hit.range ? marks.get(hit.range.startContainer.ownerDocument) : null;
     if (mark && thread.status !== 'resolved') {
       (thread.id === state.openId ? mark.focused : mark.others).add(hit.range);
@@ -113,22 +96,57 @@ function highlight() {
   }
 }
 
-function onScroll() {
-  if (state.isScrollQueued) {
-    return;
-  }
-  state.isScrollQueued = true;
-  requestAnimationFrame(() => {
-    state.isScrollQueued = false;
-    const isFollowing = state.placed.some(({ isMoving }) => isMoving);
-    if (isFollowing) {
-      state.placed = followScroll(state.placed);
-      sendPoints();
-      return;
-    }
-    send('scroll', { x: scrollX, y: scrollY });
+function findSpots() {
+  const indexes = new Map();
+  const indexOf = (doc) => indexes.get(doc) ?? indexes.set(doc, textIndex(doc)).get(doc);
+  const looked = state.threads.map((thread) => {
+    const view = viewFor(thread.anchor?.frame);
+    return { thread, view, hit: view ? findSpot(thread.anchor, indexOf(view.doc)) : null };
   });
+  state.found = looked.filter(({ hit }) => hit);
+  state.gone = looked.filter(({ hit }) => !hit).map(({ thread }) => thread);
+  state.isContentChanged = false;
+  highlight();
 }
+
+function foundSpots() {
+  if (state.isContentChanged) {
+    findSpots();
+  }
+  return state.found;
+}
+
+const seenPoints = () =>
+  foundSpots()
+    .filter(({ thread }) => !state.showing.has(thread.id))
+    .map(({ thread, view, hit }) => ({ id: thread.id, view, sight: sightOf(hit, thread.anchor) }))
+    .filter(({ sight }) => sight.isSeen)
+    .map(({ id, view, sight }) => ({ id, ...onPage(sight, view) }));
+
+function sendPoints() {
+  const points = seenPoints();
+  const settled = state.threads.filter((thread) => !state.showing.has(thread.id));
+  const placed = new Set(points.map(({ id }) => id));
+  const missing = settled.filter((thread) => !placed.has(thread.id)).map((thread) => thread.id);
+  const gone = state.gone.map((thread) => thread.id);
+  const reach = document.documentElement.scrollHeight - innerHeight;
+  const places = JSON.stringify({ points, missing, gone, reach });
+  const scroll = { x: scrollX, y: scrollY };
+  if (places !== state.sent?.places) {
+    send('points', { points, missing, gone, reach, scroll });
+  } else if (scroll.x !== state.sent.scroll.x || scroll.y !== state.sent.scroll.y) {
+    send('scroll', scroll);
+  }
+  state.sent = { places, scroll };
+  return places;
+}
+
+const following = followPage({
+  measure: sendPoints,
+  onContentChanged: () => {
+    state.isContentChanged = true;
+  },
+});
 
 // The browser fires scrollend for a wheel or a finger that stops, even while the page's own smooth scroll goes on. So
 // the page has stopped only if the next frame finds it in the same place; if not, another scrollend follows.
@@ -164,9 +182,8 @@ function onClick(event) {
   event.preventDefault();
   event.stopPropagation();
   const view = viewOf(event.currentTarget);
-  const offset = view.offset();
-  const anchor = { ...anchorFromPoint(event.target, event.clientX, event.clientY, view), ...opensFor(event.target) };
-  send('pin', { anchor, x: event.clientX + offset.x + scrollX, y: event.clientY + offset.y + scrollY });
+  const anchor = { ...spotAt(event.target, event.clientX, event.clientY, view), ...opensFor(event.target) };
+  send('pin', { anchor, ...onPage({ x: event.clientX, y: event.clientY }, view) });
 }
 
 function selectionBubble(view) {
@@ -178,12 +195,11 @@ function selectionBubble(view) {
   if (!quoted) {
     return null;
   }
-  const anchor = { ...quoted, ...opensFor(selection.getRangeAt(0).startContainer) };
-  const offset = view.offset();
   const range = selection.getRangeAt(0);
+  const anchor = { ...quoted, ...opensFor(range.startContainer) };
   const box = range.getBoundingClientRect();
-  const x = box.left + box.width / 2 + offset.x + scrollX;
-  return { anchor, x, y: box.top + offset.y + scrollY, pin: besideText(lastLineRect(range), offset) };
+  const at = onPage({ x: box.left + box.width / 2, y: box.top }, view);
+  return { anchor, ...at, pin: onPage(besideWords(range), view) };
 }
 
 function onMouseUp(event) {
@@ -323,22 +339,27 @@ const handlers = {
       return;
     }
     state.threads = threads.filter((thread) => isId(thread?.id));
-    place();
+    state.sent = null;
+    findSpots();
+    sendPoints();
+    following.wake();
   },
   open({ id }) {
     state.openId = isId(id) ? id : null;
     highlight();
   },
-  // The ways the page itself declares come first, then the controls the person had clicked to see it.
   async show({ id }) {
-    const thread = state.threads.find((candidate) => candidate.id === id);
-    const hit = thread ? hitOf(thread.anchor, viewFor) : null;
-    if (!hit) {
+    const spot = foundSpots().find(({ thread }) => thread.id === id);
+    if (!spot || state.showing.has(id) || sightOf(spot.hit, spot.thread.anchor).isSeen) {
       return;
     }
-    revealElement(elementOfHit(hit));
-    await openAgain(hit, thread.anchor.opens ?? []);
-    place();
+    state.showing.add(id);
+    try {
+      await bringIntoSight(spot.thread.anchor, spot.view.doc, following.settle);
+    } finally {
+      state.showing.delete(id);
+      following.wake();
+    }
   },
   mode({ mode }) {
     state.mode = mode === 'comment' ? 'comment' : 'browse';
@@ -417,25 +438,20 @@ function listenIn(doc, css) {
   doc.addEventListener('click', onClick, { capture: true });
   doc.addEventListener('mouseup', onMouseUp);
   doc.addEventListener('mousedown', () => send('selection', { bubble: null }));
-  doc.addEventListener('click', () => requestAnimationFrame(place));
   doc.defaultView.addEventListener('keydown', onKeyDown);
-  new ResizeObserver(() => place()).observe(doc.body);
+  following.watch(doc);
 }
 
 function listenInFrame(doc) {
   listenIn(doc, FRAME_CSS);
-  doc.defaultView.addEventListener('scroll', place, { passive: true });
-  place();
+  state.isContentChanged = true;
 }
 
 function start() {
   listenIn(document, PAGE_CSS);
   watchFrames(listenInFrame);
   addEventListener('message', onMessage);
-  addEventListener('scroll', onScroll, { passive: true });
   addEventListener('scrollend', onScrollEnd);
-  addEventListener('resize', place);
-  addEventListener('load', place);
   // Again once everything is in: some pages draw themselves only then.
   addEventListener('load', readPage);
   addEventListener('pagehide', () => send('leave'));
