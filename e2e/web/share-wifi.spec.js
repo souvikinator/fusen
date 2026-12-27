@@ -561,3 +561,30 @@ test('a guest gets what the owner publishes, with the changed heading marked', a
   await expect(heading).toHaveCSS('color', 'rgb(0, 128, 0)');
   await expectMarked(guest.content, 'H1');
 });
+
+test('a guest of a page that changes by itself sees only the edit marked', async ({ site, sandbox, page, join }) => {
+  const counting = `<p id="count">Counting</p><script>
+  let count = 0;
+  setInterval(() => { document.querySelector('#count').textContent = 'Counted to ' + (count += 1); }, 300);
+</script>`;
+  const review = await openReport(site, sandbox, reportPage({ extra: counting }));
+  const link = await shareOnWifi(page);
+  const guest = collaborator(await join());
+  await visit(guest.page, link);
+  const count = guest.content.locator('#count');
+  await expect(count).toHaveText(/^Counted to/);
+  // The guest's next look at the page comes late, when it has counted on.
+  await guest.page.route('**/_fusen/probe.js', async (route) => {
+    await expect(count).toHaveText(/^Counted to/);
+    await route.continue();
+  });
+
+  site.write('report.html', reportPage({ version: 'v2', extra: counting }));
+  await expect(review.frame.locator('h1')).toHaveText('Latency RCA v2');
+  const { pill } = sharePanel(page);
+  await expect(pill).toContainText('1 change');
+  await pill.getByRole('button', { name: 'Publish', exact: true }).click();
+
+  await expect(guest.content.locator('h1')).toHaveText('Latency RCA v2');
+  await expectMarked(guest.content, 'H1');
+});

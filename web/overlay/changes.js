@@ -1,6 +1,7 @@
+import blocks from './blocks.js';
 import { newPositions } from './diff.js';
 
-const BLOCKS = 'h1,h2,h3,h4,h5,h6,p,li,dt,dd,td,th,pre,blockquote,figcaption,caption,summary,label,button,img,svg';
+const BLOCKS = blocks.join(',');
 
 const FNV_OFFSET = 0x81_1c_9d_c5;
 const FNV_PRIME = 0x01_00_01_93;
@@ -9,10 +10,18 @@ const RADIX = 36;
 const KEYS_LIMIT = 50_000;
 const KEY_LENGTH = 16;
 
-export const cleanKeys = (keys) =>
+const cleanKeys = (keys) =>
   Array.isArray(keys)
     ? keys.slice(0, KEYS_LIMIT).map((key) => (typeof key === 'string' ? key.slice(0, KEY_LENGTH) : ''))
     : [];
+
+// A picture is what a version of the page is remembered by: a key for what each part shows, one for what the file says
+// in each part it has (none if nothing on the page can change by itself), and which parts did change (moving).
+export const cleanPicture = (picture) => ({
+  keys: cleanKeys(picture?.keys),
+  fileKeys: cleanKeys(picture?.fileKeys),
+  moving: cleanKeys(picture?.moving).filter((said) => said !== ''),
+});
 
 const blocksIn = (root) => [...root.body.querySelectorAll(BLOCKS)].filter((element) => !element.closest('svg svg'));
 
@@ -59,31 +68,85 @@ function looksOf(block) {
   return looks.join('|');
 }
 
-function keyOf(element) {
+function textOf(element) {
   const content = element.tagName === 'IMG' ? element.getAttribute('src') : element.textContent;
-  return fingerprint(`${element.tagName}:${(content ?? '').replaceAll(/\s+/g, ' ').trim()}:${looksOf(element)}`);
+  return (content ?? '').replaceAll(/\s+/g, ' ').trim();
 }
 
-export function readBlocks(root) {
-  const elements = blocksIn(root);
-  return { elements, keys: elements.map((element) => keyOf(element)) };
+// The parts the page's file has, in its order: what the file says there, and the element in that place now with its text.
+// A script may have put another one there, or none. See Written in internal/overlay for the tree.
+function placesIn(root, tree) {
+  const places = [];
+  const visit = (element, [, said, ...inner]) => {
+    if (said) {
+      places.push({ said: said.toString(RADIX), element, text: element ? textOf(element) : null });
+    }
+    for (const part of inner) {
+      visit(element?.children[part[0]], part);
+    }
+  };
+  visit(root.body, tree);
+  return places;
 }
 
-export function changed(baseline, page) {
-  const added = newPositions(baseline, page.keys).map((position) => page.elements[position]);
-  return added.filter((element) => added.every((other) => other === element || !element.contains(other)));
+// Each part with a key for what it shows and one for what the file says there (said is empty if the file doesn't have it).
+export function readParts(root, tree) {
+  const places = placesIn(root, tree);
+  const saidIn = new Map(places.map(({ element, said }) => [element, said]));
+  const parts = blocksIn(root).map((element) => {
+    const looks = looksOf(element);
+    const said = saidIn.get(element) ?? '';
+    const key = fingerprint(`${element.tagName}:${textOf(element)}:${looks}`);
+    return { element, said, key, fileKey: fingerprint(`${said}:${looks}`) };
+  });
+  return { parts, places };
 }
 
-export const drift = (baseline, keys) =>
-  Math.max(newPositions(baseline, keys).length, newPositions(keys, baseline).length);
+// What reads otherwise now than when the page loaded was changed by the page itself, or by a click.
+export function movedSince({ places }, root, tree) {
+  const now = placesIn(root, tree);
+  return places.filter(({ text }, position) => now[position].text !== text).map(({ said }) => said);
+}
 
-// Bump when keyOf changes.
-export const KEYS_FORMAT = 3;
+const inFile = (parts) => parts.filter(({ said }) => said !== '');
 
-const snapshotKey = (pageId) => `fusen:snapshot:${KEYS_FORMAT}:${pageId}`;
+// A part that moves has an empty key: what it showed by chance must not match what another version shows.
+export const pictureOf = ({ parts }, moving) => ({
+  keys: parts.map(({ said, key }) => (moving.has(said) ? '' : key)),
+  fileKeys: inFile(parts).map(({ fileKey }) => fileKey),
+  moving: [...moving],
+});
 
-export function rememberPage(pageId, storage, keys) {
-  storage?.setItem(snapshotKey(pageId), JSON.stringify(keys));
+const newAmong = (parts, before, now) => new Set(newPositions(before, now).map((position) => parts[position]));
+
+// What a part that moves shows depends on when one looks, so only what the file says there tells whether it is new.
+function newParts(picture, page, moving) {
+  const now = pictureOf(page, moving);
+  const newToSee = newAmong(page.parts, picture.keys, now.keys);
+  const newInFile = newAmong(inFile(page.parts), picture.fileKeys, now.fileKeys);
+  return page.parts.filter((part) => (moving.has(part.said) ? newInFile : newToSee).has(part));
+}
+
+export function changed(picture, page, moving) {
+  const added = newParts(picture, page, moving).map(({ element }) => element);
+  // In page order what an element contains comes right after it, so the next one tells.
+  return added.filter((element, position) => !element.contains(added[position + 1] ?? null));
+}
+
+// How many parts differ, one way or the other: those new here, or those gone from the picture if they are more.
+export function drift(picture, page, moving) {
+  const added = newParts(picture, page, moving).length;
+  const gone = picture.keys.length - (page.parts.length - added);
+  return Math.max(added, gone);
+}
+
+// Bump when a picture changes.
+export const PICTURE_FORMAT = 4;
+
+const snapshotKey = (pageId) => `fusen:snapshot:${PICTURE_FORMAT}:${pageId}`;
+
+export function rememberPage(pageId, storage, picture) {
+  storage?.setItem(snapshotKey(pageId), JSON.stringify(picture));
 }
 
 export function takeChanges(pageId, storage) {

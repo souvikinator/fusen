@@ -202,13 +202,13 @@ function useBase() {
   const [ui, dispatch] = useReducer(uiReducer, initialUi, startUi);
   const frame = useFrame(dispatch);
   const toaster = useToast();
-  const { showNewVersion, reloadPage } = frame;
-  const onNewVersion = IS_ON_LINK ? showNewVersion : reloadPage;
+  const { showNewVersion, showEdit, catchUp } = frame;
+  const onNewVersion = IS_ON_LINK ? showNewVersion : showEdit;
   const guestName = useGuestName();
   const serverVersion = useServerVersion();
   const data = usePageData({
     onNewVersion,
-    onServerBack: reloadPage,
+    onServerBack: catchUp,
     onServerVersion: serverVersion.hear,
     flash: toaster.flash,
     name: IS_GUEST ? guestName.name : '',

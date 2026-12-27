@@ -30,6 +30,12 @@ export default defineConfig({
     ['html', { open: 'never', outputFolder: '../dist/e2e-report' }],
     ['./report/status.js', { tables }],
   ],
-  use: { channel: 'chrome', screenshot: 'only-on-failure', video: 'retain-on-failure' },
+  use: {
+    channel: 'chrome',
+    screenshot: 'only-on-failure',
+    video: 'retain-on-failure',
+    // fusen listens on 127.0.0.1, but Chrome tries ::1 too, where another program may have the same port.
+    launchOptions: { args: ['--host-resolver-rules=MAP fusen.localhost 127.0.0.1'] },
+  },
   projects,
 });

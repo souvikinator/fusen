@@ -67,35 +67,135 @@ const LIVELY = `<style>@keyframes appear{from{opacity:0}to{opacity:1}} p{animati
   });
 </script>`;
 
-test('what a page changes by itself never counts as a change, only the edit does', async ({ site, sandbox, page }) => {
+// Holds back fusen's own script in the page until the page has counted on, as a slow computer or connection does.
+const holdFusenBack = (page, count) =>
+  page.route('**/_fusen/probe.js', async (route) => {
+    await expect(count).toHaveText(/^Counted to/);
+    await route.continue();
+  });
+
+// fusen gives the page room for its bar only after its first look at it.
+const untilFusenLooked = (review) => expect(review.frame.locator('html')).toHaveAttribute('style', /--fusen-room/);
+
+const untilItCountsOn = async (count) => {
+  const seen = await count.textContent();
+  await expect(count).not.toHaveText(seen);
+};
+
+for (const { when, isSlow } of [
+  { when: 'loads quickly', isSlow: false },
+  { when: 'has counted on before fusen looks at it', isSlow: true },
+]) {
+  test(`what a page changes by itself never counts as a change, only the edit does: it ${when}`, async ({
+    site,
+    sandbox,
+    page,
+  }) => {
+    site.write('report.html', reportWith('v1', 'The end.') + LIVELY);
+    const review = await site.open('report.html');
+    const share = sharePanel(page);
+    await share.open();
+    await share.turnOn('Same wifi');
+    await share.close();
+    const count = review.frame.locator('#count');
+    const useThePage = async () => {
+      await review.frame.locator('#next').click();
+      await expect(review.frame.locator('#costs')).toBeVisible();
+      await untilItCountsOn(count);
+    };
+    await useThePage();
+    if (isSlow) {
+      await holdFusenBack(page, count);
+    }
+
+    // fusen loads the page again when it is back, in case the file was edited meanwhile.
+    await sandbox.fusen(['stop', '--updating']);
+    await expect(page.locator('.toast').filter({ hasText: 'fusen is updating' })).toBeVisible();
+    await sandbox.serve();
+    await expect(review.frame.locator('#plan')).toBeVisible();
+    await untilFusenLooked(review);
+    await expectMarked(review.frame);
+    await expect(page.locator('.pill')).toHaveCount(0);
+
+    await useThePage();
+    site.write('report.html', reportWith('v2', 'The end.') + LIVELY);
+    await expect(review.frame.locator('#title')).toHaveText('Latency RCA v2');
+    await expect(share.pill).toContainText('1 change');
+    await expectMarked(review.frame, 'H1');
+  });
+}
+
+test('an edit to a part the page itself keeps changing is marked, wherever that part moved to', async ({
+  site,
+  page,
+}) => {
   site.write('report.html', reportWith('v1', 'The end.') + LIVELY);
   const review = await site.open('report.html');
-  const share = sharePanel(page);
-  await share.open();
-  await share.turnOn('Same wifi');
-  await share.close();
   const count = review.frame.locator('#count');
-  const useThePage = async () => {
-    await review.frame.locator('#next').click();
-    await expect(review.frame.locator('#costs')).toBeVisible();
-    await expect(count).toHaveText(/^Counted to/);
-  };
-  await useThePage();
+  await untilItCountsOn(count);
+  await holdFusenBack(page, count);
 
-  // fusen loads the page again when it is back, in case the file was edited meanwhile.
-  await sandbox.fusen(['stop', '--updating']);
-  await expect(page.locator('.toast').filter({ hasText: 'fusen is updating' })).toBeVisible();
-  await sandbox.serve();
-  await expect(review.frame.locator('#plan')).toBeVisible();
-  await expect(count).toHaveText(/^Counted to/);
+  const withNote = `${reportWith('v1', 'The end.')}<h2>Rolled back at 15:40.</h2>${LIVELY}`;
+  site.write('report.html', withNote);
+  await expect(review.frame.locator('h2')).toBeVisible();
+  await expectMarked(review.frame, 'H2');
+
+  await untilItCountsOn(count);
+  site.write('report.html', withNote.replace('Counting', 'Counting the requests'));
+  await expect(page.locator('.pill .pill-main')).toContainText('1 change');
+  await expectMarked(review.frame, 'P');
+  await expect(review.frame.locator('[data-fusen-changed]')).toHaveText(/^Counted to/);
+});
+
+// A script writes the number from its data, once, over what the file says there.
+const filledIn = (total) => `<!doctype html><title>Costs</title><h1>Costs</h1><p id="total">Loading</p>
+<script>document.querySelector('#total').textContent = '${total} dollars';</script>`;
+
+test('an edit to the data a page fills itself in with is marked', async ({ site }) => {
+  site.write('costs.html', filledIn(120));
+  const review = await site.open('costs.html');
+  await expect(review.frame.locator('#total')).toHaveText('120 dollars');
+
+  site.write('costs.html', filledIn(180));
+
+  await expect(review.frame.locator('#total')).toHaveText('180 dollars');
+  await expectMarked(review.frame, 'P');
+});
+
+const clockDrawnByScript = (title) => `<!doctype html><title>Status</title><h1>${title}</h1><div id="box"></div>
+<script>
+  let ticks = 0;
+  const draw = () => { document.querySelector('#box').innerHTML = '<p id="count">Counted to ' + (ticks += 1) + '</p>'; };
+  setInterval(draw, 300);
+</script>`;
+
+test('fusen coming back marks nothing on a page nobody edited, and the edit made meanwhile', async ({
+  site,
+  sandbox,
+  page,
+}) => {
+  site.write('status.html', clockDrawnByScript('Status'));
+  const review = await site.open('status.html');
+  const count = review.frame.locator('#count');
+  await untilItCountsOn(count);
+  await holdFusenBack(page, count);
+  const restart = async (heading) => {
+    await sandbox.fusen(['stop', '--updating']);
+    await expect(page.locator('.toast').filter({ hasText: 'fusen is updating' })).toBeVisible();
+    site.write('status.html', clockDrawnByScript(heading));
+    const ready = page.waitForEvent('framenavigated');
+    await sandbox.serve();
+    await ready;
+    await untilFusenLooked(review);
+  };
+
+  await restart('Status');
   await expectMarked(review.frame);
   await expect(page.locator('.pill')).toHaveCount(0);
 
-  await useThePage();
-  site.write('report.html', reportWith('v2', 'The end.') + LIVELY);
-  await expect(review.frame.locator('#title')).toHaveText('Latency RCA v2');
-  await expect(share.pill).toContainText('1 change');
-  await expectMarked(review.frame, 'H1');
+  await restart('Status at noon');
+  await expect(review.frame.locator('h1')).toHaveText('Status at noon');
+  await expect(review.frame.locator('h1[data-fusen-changed]')).toHaveCount(1);
 });
 
 const drawnOnLoad = (title) => `<!doctype html><title>Costs</title><h1>Costs</h1><div id="chart"></div>
@@ -110,4 +210,81 @@ test('an edit to what a page draws once it has loaded is marked too', async ({ s
 
   await expect(review.frame.locator('h2')).toHaveText('Costs in June');
   await expectMarked(review.frame, 'H2');
+});
+
+const votes = (title, answers) =>
+  `<!doctype html><title>Votes</title><h1>${title}</h1><table>${answers
+    .map(([team, answer]) => `<tr><td>${team}</td><td id="${team}">${answer}</td></tr>`)
+    .join('')}</table>`;
+const ANSWERS = ['no', 'yes', 'no', 'yes', 'no', 'yes'].map((answer, team) => [`team${team}`, answer]);
+const withAnswers = (changes) => ANSWERS.map(([team, answer]) => [team, changes[team] ?? answer]);
+
+test('an edit to what reads like other parts of the page is marked where it was made', async ({ site, page }) => {
+  site.write('votes.html', votes('Votes', ANSWERS));
+  const review = await site.open('votes.html');
+  await expect(review.frame.locator('#team0')).toHaveText('no');
+
+  site.write('votes.html', votes('Votes', withAnswers({ team0: 'yes' })));
+
+  await expect(page.locator('.pill .pill-main')).toContainText('1 change');
+  await expect(review.frame.locator('[data-fusen-changed]')).toHaveId('team0');
+});
+
+test('two edits that leave as many of each answer as before both count', async ({ site, page }) => {
+  site.write('votes.html', votes('Votes', ANSWERS));
+  const review = await site.open('votes.html');
+  await expect(review.frame.locator('#team0')).toHaveText('no');
+
+  site.write('votes.html', votes('Votes', withAnswers({ team0: 'yes', team1: 'no' })));
+
+  await expect(page.locator('.pill .pill-main')).toContainText('2 changes');
+  await expect(review.frame.locator('[data-fusen-changed]').first()).toHaveId('team0');
+  await expect(review.frame.locator('[data-fusen-changed]').last()).toHaveId('team1');
+});
+
+test('rows in another order are not a change', async ({ site, page }) => {
+  site.write('votes.html', votes('Votes', ANSWERS));
+  const review = await site.open('votes.html');
+  await expect(review.frame.locator('td').first()).toHaveText('team0');
+
+  site.write('votes.html', votes('Votes, sorted', ANSWERS.toReversed()));
+
+  await expect(page.locator('.pill .pill-main')).toContainText('1 change');
+  await expectMarked(review.frame, 'H1');
+  await expect(review.frame.locator('td').first()).toHaveText('team5');
+});
+
+const listed = (step) =>
+  `<!doctype html><title>Plan</title><ul><li><p>First, ${step}.</p><p>Then ship.</p></li><li>Later</li></ul>`;
+
+test('an edit inside a part marks the innermost part that changed', async ({ site }) => {
+  site.write('plan.html', listed('test'));
+  const review = await site.open('plan.html');
+  await expect(review.frame.locator('p').first()).toHaveText('First, test.');
+
+  site.write('plan.html', listed('test twice'));
+
+  await expect(review.frame.locator('p').first()).toHaveText('First, test twice.');
+  await expectMarked(review.frame, 'P');
+});
+
+const CELLS = 52_000;
+const bigTable = (title, font) => `<!doctype html><title>Export</title><style>td{font-family:${font}}</style>
+<h1>${title}</h1><script>document.title = 'Export, loaded';</script><table>${Array.from(
+  { length: CELLS / 4 },
+  (_, row) => `<tr><td>Team ${row}</td><td>${row % 3 === 0 ? 'yes' : 'no'}</td><td>${row % 10}</td><td>-</td></tr>`,
+).join('')}</table>`;
+
+test('a very big page shows what changed too, one part or every one', async ({ site, page }) => {
+  site.write('export.html', bigTable('Export', 'serif'));
+  const review = await site.open('export.html');
+  await expect(review.frame.locator('tr').last()).toContainText('Team');
+  const pill = page.locator('.pill .pill-main');
+
+  site.write('export.html', bigTable('Export of May', 'serif'));
+  await expect(pill).toContainText('1 change');
+  await expectMarked(review.frame, 'H1');
+
+  site.write('export.html', bigTable('Export of May', 'monospace'));
+  await expect(pill).toContainText(`${CELLS} changes`);
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cleanKeys } from '../web/overlay/changes.js';
+import { cleanPicture } from '../web/overlay/changes.js';
 import { cleanAnchor, cleanBubble, cleanChanges, cleanIds, cleanPoints, distance } from '../web/overlay/clean.js';
 
 test('an anchor keeps only the fields fusen uses, at the sizes it allows', () => {
@@ -59,10 +59,17 @@ test('change counts are whole numbers, never negative', () => {
   assert.equal(cleanChanges({ isUpdate: 'yes' }).isUpdate, false, 'only a real true counts as an update');
 });
 
-test('block keys from the page are short strings, and never too many', () => {
-  assert.deepEqual(cleanKeys(['abc', 7, 'x'.repeat(40)]), ['abc', '', 'x'.repeat(16)]);
-  assert.equal(cleanKeys(Array.from({ length: 60_000 }, () => 'k')).length, 50_000);
-  assert.deepEqual(cleanKeys('nope'), []);
+test('a picture from the page holds short strings, and never too many', () => {
+  const picture = cleanPicture({
+    keys: ['abc', 7, 'x'.repeat(40)],
+    fileKeys: ['f1'],
+    moving: [{}, 'a1'],
+    more: 'nope',
+  });
+  assert.deepEqual(picture, { keys: ['abc', '', 'x'.repeat(16)], fileKeys: ['f1'], moving: ['a1'] });
+  assert.equal(cleanPicture({ keys: Array.from({ length: 60_000 }, () => 'k') }).keys.length, 50_000);
+  assert.deepEqual(cleanPicture('nope'), { keys: [], fileKeys: [], moving: [] });
+  assert.deepEqual(cleanPicture(null), { keys: [], fileKeys: [], moving: [] });
 });
 
 test('a pin for a thread called __proto__ is an ordinary pin', () => {

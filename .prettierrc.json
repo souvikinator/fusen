@@ -4,7 +4,7 @@
   "embeddedLanguageFormatting": "off",
   "overrides": [
     {
-      "files": ["web/overlay/colors.js", "web/overlay/limits.js"],
+      "files": ["web/overlay/blocks.js", "web/overlay/colors.js", "web/overlay/limits.js"],
       "options": {
         "singleQuote": false,
         "quoteProps": "preserve",

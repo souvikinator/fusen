@@ -200,6 +200,26 @@ test('changes: only blocks that are new count, duplicates included', () => {
   assert.deepEqual(newPositions([], ['H1:x']), [0]);
 });
 
+const grid = (cells) => [...cells].map((cell) => `TD:${cell}`);
+const votes = (...answers) => answers.flatMap((answer, team) => [`TD:Team ${team}`, `TD:${answer}`]);
+
+test('changes: an edit is marked where it was made, also to what reads like other parts', () => {
+  assert.deepEqual(newPositions(votes('No', 'Yes', 'No', 'Yes'), votes('Yes', 'Yes', 'No', 'Yes')), [1]);
+  assert.deepEqual(newPositions(votes('No', 'Yes', 'No', 'Yes'), votes('Yes', 'No', 'No', 'Yes')), [1, 3]);
+});
+
+test('changes: a part that only moved is not new, and neither is what moved with it', () => {
+  assert.deepEqual(newPositions(['P:intro', 'P:a', 'P:b'], ['P:a', 'P:b', 'P:intro']), []);
+  const sorted = ['TD:Team 2', 'TD:Yes', 'TD:Team 1', 'TD:Yes', 'TD:Team 0', 'TD:No'];
+  assert.deepEqual(newPositions(votes('No', 'Yes', 'Yes'), sorted), []);
+});
+
+test('changes: where no part is the only one of its kind, each is compared with the one in its place', () => {
+  assert.deepEqual(newPositions(grid('YNYNYNY'), grid('YYYNYYY')), [1, 5]);
+  assert.deepEqual(newPositions(grid('aYNYb'), grid('aNYYNb')), [4], 'one part more: one is new');
+  assert.deepEqual(newPositions(grid('aYNYb'), grid('aYNb')), [], 'one part less: none is new');
+});
+
 const at = (minute) => `2026-12-08T10:${String(minute).padStart(2, '0')}:00Z`;
 const say = (id, minute, fields = {}) => ({ id, author: 'user', body: id, createdAt: at(minute), ...fields });
 const ask = (id, minute, fields = {}) => say(id, minute, { sentAt: at(minute), status: 'delivered', ...fields });
