@@ -36,6 +36,14 @@ To publish one, run the `release` workflow by hand from main (Actions > release 
 with the version. It runs the checks, builds these files, tags the commit and publishes them as the
 GitHub release.
 
+The plugin has the same version. Before a release, set it in `plugins/fusen/plugin.json` and run
+`make plugin-packages`. If the plugin's text changed since the last release, publish it after the
+release too:
+
+- **Pi**: `npm publish dist/pi-fusen`.
+- **Hermes**: open a pull request on `NousResearch/hermes-agent` that sets `sha` and `version` in
+  `plugin-catalog/fusen-comments.yaml`. `sha` is the release's commit.
+
 ## Where fusen looks
 
 `https://api.github.com/repos/souvikinator/fusen/releases/latest`, the GitHub releases API.

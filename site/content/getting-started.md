@@ -95,7 +95,13 @@ to install and connect fusen when it writes a page. Done the steps above? Then y
 codex plugin marketplace add souvikinator/fusen
 codex plugin add fusen@fusen
 
-# OpenCode, Pi, oh-my-pi and Hermes
+# Hermes
+hermes plugins install fusen-comments --enable
+
+# Pi
+pi install npm:pi-fusen
+
+# OpenCode and oh-my-pi
 npx skills add souvikinator/fusen -g
 ```
 

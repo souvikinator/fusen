@@ -14,6 +14,8 @@ separate, so set it up once.
 | ------------ | -------------------------------------------------------------------------------------- |
 | Claude Code  | `/plugin install fusen --marketplace souvikinator/fusen`                               |
 | Codex        | `codex plugin marketplace add souvikinator/fusen`, then `codex plugin add fusen@fusen` |
+| Hermes       | `hermes plugins install fusen-comments --enable`                                       |
+| Pi           | `pi install npm:pi-fusen`                                                              |
 | Other agents | `npx skills add souvikinator/fusen -g`                                                 |
 
 ## Set up fusen

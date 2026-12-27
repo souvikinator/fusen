@@ -1,10 +1,10 @@
 ---
 title: Plugin and skill
-searchTitle: "fusen as a Claude Code or Codex plugin"
+searchTitle: "fusen as a Claude Code, Codex, Hermes or Pi plugin"
 group: Agents
 weight: 15
 lead: "Another way to start with fusen: from inside your agent."
-description: "Start with fusen as a plugin in Claude Code or Codex, or as a skill in OpenCode, Pi, oh-my-pi and Hermes. Your agent then helps you set it up."
+description: "Start with fusen as a plugin in Claude Code, Codex, Hermes or Pi, or as a skill in OpenCode and oh-my-pi. Your agent then helps you set it up."
 ---
 
 There are two ways to start with fusen, and you need only one:
@@ -29,7 +29,21 @@ codex plugin marketplace add souvikinator/fusen
 codex plugin add fusen@fusen
 ```
 
-**Other agents.** OpenCode, Pi, oh-my-pi and Hermes take it as a skill. Run this in a terminal:
+**Hermes.** Run this in a terminal:
+
+```bash
+hermes plugins install fusen-comments --enable
+```
+
+The name matters: `fusen` in Hermes' catalog is somebody else's plugin, for sticky notes.
+
+**Pi.** Run this in a terminal:
+
+```bash
+pi install npm:pi-fusen
+```
+
+**Other agents.** OpenCode and oh-my-pi take it as a skill. Run this in a terminal:
 
 ```bash
 npx skills add souvikinator/fusen -g
@@ -48,11 +62,13 @@ keep the plugin: every comment still arrives once.
 
 ## Update or remove it
 
-| Agent        | Update                                   | Remove                            |
-| ------------ | ---------------------------------------- | --------------------------------- |
-| Claude Code  | `claude plugin update fusen@fusen`       | `claude plugin uninstall fusen`   |
-| Codex        | `codex plugin marketplace upgrade fusen` | `codex plugin remove fusen@fusen` |
-| Other agents | `npx skills update fusen`                | `npx skills remove -g fusen`      |
+| Agent        | Update                                   | Remove                                 |
+| ------------ | ---------------------------------------- | -------------------------------------- |
+| Claude Code  | `claude plugin update fusen@fusen`       | `claude plugin uninstall fusen`        |
+| Codex        | `codex plugin marketplace upgrade fusen` | `codex plugin remove fusen@fusen`      |
+| Hermes       | `hermes plugins update fusen-comments`   | `hermes plugins remove fusen-comments` |
+| Pi           | `pi update npm:pi-fusen`                 | `pi remove npm:pi-fusen`               |
+| Other agents | `npx skills update fusen`                | `npx skills remove -g fusen`           |
 
 Run these in a terminal, then start a new session. If you added the skill without `-g`, run its commands
 in that project, and leave `-g` out.
