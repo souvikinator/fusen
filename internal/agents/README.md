@@ -26,9 +26,9 @@ internal/agents/
 
 What an agent should know is one file, `plugins/fusen/skills/fusen/SKILL.md`. Install writes it as the skill, or as the
 AGENTS.md block. It lives in the plugin that Claude's and Codex's plugin lists and skills.sh hand out, which carries no
-hooks: only `fusen install` adds those, so an agent with both never runs them twice. `make plugin-packages` makes the copies
-for Hermes' catalog (`plugins/hermes`) and for Pi (npm) from it. The plugin has no version on
-purpose, so a change to its folder is its update.
+hooks: only `fusen install` adds those, so an agent with both never runs them twice. Its Claude manifest has no version
+on purpose, so a change to its folder is its update. `make plugin-packages` makes the copies for Hermes' catalog
+(`plugins/hermes`) and for Pi (npm) from it.
 
 The plugins, extension and skill are compiled into the binary, so installing needs nothing else.
 
