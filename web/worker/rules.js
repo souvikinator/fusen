@@ -98,7 +98,7 @@ export function cleanAnchor(anchor) {
   if (typeof anchor !== 'object' || Array.isArray(anchor)) {
     throw new HttpError(400, 'anchor must be an object of text fields');
   }
-  const clean = { ...anchorText(anchor), ...anchorOpens(anchor), ...anchorPoint(anchor) };
+  const clean = { ...anchorText(anchor), ...anchorOpens(anchor), ...anchorPoint(anchor), ...anchorNear(anchor) };
   return Object.keys(clean).length > 0 ? clean : null;
 }
 
@@ -133,6 +133,28 @@ function anchorPoint({ x, y }) {
     throw new HttpError(400, 'anchor x and y must be between 0 and 1');
   }
   return { ...(!isAbsent(x) && { x }), ...(!isAbsent(y) && { y }) };
+}
+
+const isObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isMeasure = (measure) =>
+  isObject(measure) &&
+  limits.anchorMeasuredFrom.includes(measure.of) &&
+  !isAbsent(measure.at) &&
+  isFraction(measure.at) &&
+  Number.isFinite(measure.by);
+
+const measureOf = ({ of, at, by }) => ({ of, at, by });
+
+function anchorNear({ near }) {
+  if (isAbsent(near)) {
+    return {};
+  }
+  const piece = isObject(near) && isObject(near.piece) ? anchorText(near.piece) : {};
+  if (Object.keys(piece).length === 0 || !isMeasure(near.across) || !isMeasure(near.down)) {
+    throw new HttpError(400, 'anchor near must name a piece and say how far the spot is from it');
+  }
+  return { near: { piece, across: measureOf(near.across), down: measureOf(near.down) } };
 }
 
 const hex = (bytes) => [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');

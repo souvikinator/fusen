@@ -142,5 +142,290 @@
   },
   { "name": "a control that is not text", "anchor": { "quote": "q", "opens": ["#a", 7] }, "expect": { "status": 400 } },
   { "name": "an empty control", "anchor": { "quote": "q", "opens": [""] }, "expect": { "status": 400 } },
-  { "name": "controls that are not a list", "anchor": { "quote": "q", "opens": "#a" }, "expect": { "status": 400 } }
+  { "name": "controls that are not a list", "anchor": { "quote": "q", "opens": "#a" }, "expect": { "status": 400 } },
+  {
+    "name": "an element keeps its kind",
+    "anchor": { "selector": "#bars > rect", "text": "Thu: 66 orders", "tag": "rect" },
+    "expect": { "anchor": { "selector": "#bars > rect", "text": "Thu: 66 orders", "tag": "rect" } }
+  },
+  {
+    "name": "tag may hold exactly 100 characters",
+    "anchor": { "tag": { "$repeat": "a", "times": 100 } },
+    "expect": { "anchor": { "tag": { "$repeat": "a", "times": 100 } } }
+  },
+  {
+    "name": "tag may not hold 101 characters",
+    "anchor": { "tag": { "$repeat": "a", "times": 101 } },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "a spot in empty space keeps the piece it is beside and how far from it",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": { "quote": "seven", "prefix": "over ", "suffix": " days", "selector": "main > p" },
+        "across": { "of": "piece", "at": 1, "by": 12.5 },
+        "down": { "of": "box", "at": 0, "by": -8 }
+      }
+    },
+    "expect": {
+      "anchor": {
+        "selector": "main",
+        "near": {
+          "piece": { "quote": "seven", "prefix": "over ", "suffix": " days", "selector": "main > p" },
+          "across": { "of": "piece", "at": 1, "by": 12.5 },
+          "down": { "of": "box", "at": 0, "by": -8 }
+        }
+      }
+    }
+  },
+  {
+    "name": "a piece that is an element is kept",
+    "anchor": {
+      "selector": "svg",
+      "near": {
+        "piece": { "selector": "svg > rect", "text": "Thu", "tag": "rect" },
+        "across": { "of": "piece", "at": 1, "by": 12.5 },
+        "down": { "of": "box", "at": 0, "by": -8 }
+      }
+    },
+    "expect": {
+      "anchor": {
+        "selector": "svg",
+        "near": {
+          "piece": { "selector": "svg > rect", "text": "Thu", "tag": "rect" },
+          "across": { "of": "piece", "at": 1, "by": 12.5 },
+          "down": { "of": "box", "at": 0, "by": -8 }
+        }
+      }
+    }
+  },
+  {
+    "name": "fields near does not know are dropped",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": {
+          "quote": "seven",
+          "prefix": "over ",
+          "suffix": " days",
+          "selector": "main > p",
+          "near": { "piece": { "quote": "q" } }
+        },
+        "across": { "of": "piece", "at": 1, "by": 12.5, "unit": "em" },
+        "down": { "of": "box", "at": 0, "by": -8 },
+        "onclick": "alert(1)"
+      }
+    },
+    "expect": {
+      "anchor": {
+        "selector": "main",
+        "near": {
+          "piece": { "quote": "seven", "prefix": "over ", "suffix": " days", "selector": "main > p" },
+          "across": { "of": "piece", "at": 1, "by": 12.5 },
+          "down": { "of": "box", "at": 0, "by": -8 }
+        }
+      }
+    }
+  },
+  {
+    "name": "a null near is left out",
+    "anchor": { "selector": "main", "near": null },
+    "expect": { "anchor": { "selector": "main" } }
+  },
+  { "name": "near that is text", "anchor": { "selector": "main", "near": "seven" }, "expect": { "status": 400 } },
+  { "name": "near that is a list", "anchor": { "selector": "main", "near": [] }, "expect": { "status": 400 } },
+  { "name": "near that is empty", "anchor": { "selector": "main", "near": {} }, "expect": { "status": 400 } },
+  {
+    "name": "near without a piece",
+    "anchor": {
+      "selector": "main",
+      "near": { "across": { "of": "piece", "at": 1, "by": 12.5 }, "down": { "of": "box", "at": 0, "by": -8 } }
+    },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "near with a piece that says nothing",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": {},
+        "across": { "of": "piece", "at": 1, "by": 12.5 },
+        "down": { "of": "box", "at": 0, "by": -8 }
+      }
+    },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "near with a piece of names in upper case",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": { "Quote": "seven" },
+        "across": { "of": "piece", "at": 1, "by": 12.5 },
+        "down": { "of": "box", "at": 0, "by": -8 }
+      }
+    },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "near with a piece that is a list",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": [],
+        "across": { "of": "piece", "at": 1, "by": 12.5 },
+        "down": { "of": "box", "at": 0, "by": -8 }
+      }
+    },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "a piece's quote that is not text",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": { "quote": 7, "prefix": "over ", "suffix": " days", "selector": "main > p" },
+        "across": { "of": "piece", "at": 1, "by": 12.5 },
+        "down": { "of": "box", "at": 0, "by": -8 }
+      }
+    },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "a piece's selector may not hold 1001 characters",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": {
+          "quote": "seven",
+          "prefix": "over ",
+          "suffix": " days",
+          "selector": { "$repeat": "a", "times": 1001 }
+        },
+        "across": { "of": "piece", "at": 1, "by": 12.5 },
+        "down": { "of": "box", "at": 0, "by": -8 }
+      }
+    },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "near measured one way only",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": { "quote": "seven", "prefix": "over ", "suffix": " days", "selector": "main > p" },
+        "across": { "of": "piece", "at": 1, "by": 12.5 }
+      }
+    },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "near measured from something unknown",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": { "quote": "seven", "prefix": "over ", "suffix": " days", "selector": "main > p" },
+        "across": { "of": "page", "at": 1, "by": 12.5 },
+        "down": { "of": "box", "at": 0, "by": -8 }
+      }
+    },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "near that does not say what it is measured from",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": { "quote": "seven", "prefix": "over ", "suffix": " days", "selector": "main > p" },
+        "across": { "at": 1, "by": 12.5 },
+        "down": { "of": "box", "at": 0, "by": -8 }
+      }
+    },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "near past the end of what it is measured from",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": { "quote": "seven", "prefix": "over ", "suffix": " days", "selector": "main > p" },
+        "across": { "of": "piece", "at": 1, "by": 12.5 },
+        "down": { "of": "box", "at": 1.01, "by": -8 }
+      }
+    },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "near before the start of what it is measured from",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": { "quote": "seven", "prefix": "over ", "suffix": " days", "selector": "main > p" },
+        "across": { "of": "piece", "at": 1, "by": 12.5 },
+        "down": { "of": "box", "at": -0.01, "by": -8 }
+      }
+    },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "near with a share that is text",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": { "quote": "seven", "prefix": "over ", "suffix": " days", "selector": "main > p" },
+        "across": { "of": "piece", "at": "1", "by": 12.5 },
+        "down": { "of": "box", "at": 0, "by": -8 }
+      }
+    },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "near with a null share",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": { "quote": "seven", "prefix": "over ", "suffix": " days", "selector": "main > p" },
+        "across": { "of": "piece", "at": null, "by": 12.5 },
+        "down": { "of": "box", "at": 0, "by": -8 }
+      }
+    },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "near with a distance that is text",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": { "quote": "seven", "prefix": "over ", "suffix": " days", "selector": "main > p" },
+        "across": { "of": "piece", "at": 1, "by": "12" },
+        "down": { "of": "box", "at": 0, "by": -8 }
+      }
+    },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "near with no distance",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": { "quote": "seven", "prefix": "over ", "suffix": " days", "selector": "main > p" },
+        "across": { "of": "piece", "at": 1, "by": 12.5 },
+        "down": { "of": "box", "at": 0 }
+      }
+    },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "near with a measure that is a number",
+    "anchor": {
+      "selector": "main",
+      "near": {
+        "piece": { "quote": "seven", "prefix": "over ", "suffix": " days", "selector": "main > p" },
+        "across": 4,
+        "down": { "of": "box", "at": 0, "by": -8 }
+      }
+    },
+    "expect": { "status": 400 }
+  }
 ]
