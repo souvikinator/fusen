@@ -53,7 +53,7 @@ const state = {
   isContentChanged: false,
   showing: new Set(),
   sent: null,
-  draftRest: null,
+  rest: null,
   // The page's parts as they were when it loaded. Versions are compared by these: what a script or a click changed
   // since then is no edit.
   loaded: { parts: [], places: [] },
@@ -134,31 +134,32 @@ function restOf(page, last) {
   return { page, screen, frames: isStill ? Math.min(last.frames + 1, REST_FRAMES) : 0 };
 }
 
-function pointsAtRest(seen) {
-  const id = state.threads.find(({ status }) => status === 'draft')?.id;
-  const draft = seen.find((point) => point.id === id);
-  state.draftRest = draft ? restOf(draft, state.draftRest) : null;
-  const isMoving = state.draftRest !== null && state.draftRest.frames < REST_FRAMES;
-  return isMoving ? seen.filter((point) => point !== draft) : seen;
+const subjectOfBox = () => state.threads.find(({ status }) => status === 'draft')?.id ?? state.openId;
+
+function isBoxMoving(seen) {
+  const id = subjectOfBox();
+  const page = seen.find((point) => point.id === id);
+  state.rest = page ? restOf(page, state.rest) : null;
+  return id !== null && (state.rest === null || state.rest.frames < REST_FRAMES);
 }
 
 function sendPoints() {
-  const seen = seenPoints();
-  const points = pointsAtRest(seen);
+  const points = seenPoints();
+  const isMoving = isBoxMoving(points);
   const settled = state.threads.filter((thread) => !state.showing.has(thread.id));
-  const placed = new Set(seen.map(({ id }) => id));
+  const placed = new Set(points.map(({ id }) => id));
   const missing = settled.filter((thread) => !placed.has(thread.id)).map((thread) => thread.id);
   const gone = state.gone.map((thread) => thread.id);
   const reach = document.documentElement.scrollHeight - innerHeight;
-  const places = JSON.stringify({ points, missing, gone, reach });
+  const places = JSON.stringify({ points, missing, gone, reach, isMoving });
   const scroll = { x: scrollX, y: scrollY };
   if (places !== state.sent?.places) {
-    send('points', { points, missing, gone, reach, scroll });
+    send('points', { points, missing, gone, reach, isMoving, scroll });
   } else if (scroll.x !== state.sent.scroll.x || scroll.y !== state.sent.scroll.y) {
     send('scroll', scroll);
   }
   state.sent = { places, scroll };
-  return JSON.stringify([places, state.draftRest]);
+  return JSON.stringify([places, state.rest]);
 }
 
 const following = followPage({
@@ -367,6 +368,7 @@ const handlers = {
   open({ id }) {
     state.openId = isId(id) ? id : null;
     highlight();
+    following.wake();
   },
   async show({ id }) {
     const spot = foundSpots().find(({ thread }) => thread.id === id);

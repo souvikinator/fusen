@@ -1,4 +1,4 @@
-import { pinsOf } from '../lib/pins.js';
+import { middleOf, pinsOf } from '../lib/pins.js';
 import { expect, test } from '../lib/web-fixtures.js';
 
 const report = (notice = '') => `<!doctype html><title>Draft</title>
@@ -58,7 +58,12 @@ async function openReport(site, page) {
     await fold.evaluate((element, on) => element.classList.toggle('open', on), isOpen);
     await expect(fold).toHaveCSS('height', isOpen ? '160px' : '0px');
   };
-  return { review, draft, box, startOn, moveTo, gapTo, expectGap, setFold };
+  return { review, pins, draft, box, startOn, moveTo, gapTo, expectGap, setFold };
+}
+
+function expectSameSpot(box, before) {
+  expect(Math.abs(box.x - before.x), 'how far the box moved across').toBeLessThan(1);
+  expect(Math.abs(box.y - before.y), 'how far the box moved down').toBeLessThan(1);
 }
 
 test('a comment being written stays with its word when the page shifts', async ({ site, page }) => {
@@ -141,17 +146,19 @@ test('a comment being written stays put while its spot is hidden, and finds it a
 });
 
 test('the box of a comment being written holds still while its spot keeps moving', async ({ site, page }) => {
-  const { review, draft, box, startOn } = await openReport(site, page);
+  const { review, box, startOn, gapTo } = await openReport(site, page);
   await startOn('#label', 'totals');
+  const gap = await gapTo('#label', 'totals');
   const label = review.frame.locator('#label');
-  const places = async () => [await draft.boundingBox(), await review.card.boundingBox()];
-  const before = await places();
+  const before = await review.card.boundingBox();
 
   await label.evaluate((element) => element.classList.add('sliding'));
   const slidTo = (ms) => label.evaluate((element, time) => element.getAnimations()[0].currentTime >= time, ms);
   for (const ms of [500, 1000, 1500]) {
     await expect.poll(() => slidTo(ms), { intervals: [50] }).toBe(true);
-    expect(await places()).toEqual(before);
+    expectSameSpot(await review.card.boundingBox(), before);
+    const { across } = await gapTo('#label', 'totals');
+    expect(Math.abs(across - gap.across), 'how far the pin is from its word').toBeLessThan(20);
   }
   await review.send('Which totals?', 'Comment');
 
@@ -184,4 +191,36 @@ test('a comment being written on a sticky part stays on it while the page scroll
   await expect.poll(scrolled).toBe(1600);
   await expectGap('#banner', 'monthly', gap);
   await expect(box).toHaveValue('Which month?');
+});
+
+test('the open box of a posted comment holds still while its spot keeps moving, and goes to it at rest', async ({
+  site,
+  page,
+}) => {
+  const { review, startOn, pins } = await openReport(site, page);
+  await startOn('#label', 'totals');
+  await review.send('Which totals?', 'Comment');
+  await review.pin(1).click();
+  await page.mouse.move(1, 1);
+  const label = review.frame.locator('#label');
+  const fromMiddleOfPin = async () => {
+    const [card, pin] = [await review.card.boundingBox(), await review.pin(1).boundingBox()];
+    return Math.round(card.x - middleOf(pin).x);
+  };
+  await expect.poll(fromMiddleOfPin).toBe(24);
+  const before = await review.card.boundingBox();
+
+  await label.evaluate((element) => element.classList.add('sliding'));
+  const slidTo = (ms) => label.evaluate((element, time) => element.getAnimations()[0].currentTime >= time, ms);
+  await expect.poll(() => slidTo(1500), { intervals: [50] }).toBe(true);
+  expectSameSpot(await review.card.boundingBox(), before);
+  const pin = await pins.pointOf(1);
+  expect(pin.x, 'the pin rides along').toBeGreaterThan(before.x + 60);
+  await review.card.getByRole('textbox').fill('The last ones');
+  await review.card.locator('.ract button').first().click();
+  await page.mouse.move(1, 1);
+  await expect(review.card).toContainText('The last ones');
+
+  await label.evaluate((element) => element.getAnimations()[0].pause());
+  await expect.poll(fromMiddleOfPin).toBe(24);
 });

@@ -154,7 +154,7 @@ function PinLayer({ app, pins, clear, reveal }) {
         ${
           open &&
           !isPhone &&
-          html`<${ThreadPop} key=${open.thread.id} thread=${open.thread} number=${open.number} point=${open.point}
+          html`<${ThreadPop} key=${open.thread.id} thread=${open.thread} number=${open.number} point=${open.point} isMoving=${frame.spots.isMoving}
             scroll=${scroll} clear=${clear} look=${look} guest=${guest} actions=${actions}
             spotNote=${spotNote(open.thread, frame.spots)} onClose=${close} />`
         }
@@ -162,7 +162,7 @@ function PinLayer({ app, pins, clear, reveal }) {
         ${
           ui.composer &&
           !isPhone &&
-          html`<${ComposerPop} composer=${ui.composer} scroll=${scroll} clear=${clear} look=${look} guest=${guest}
+          html`<${ComposerPop} composer=${ui.composer} isMoving=${frame.spots.isMoving} scroll=${scroll} clear=${clear} look=${look} guest=${guest}
             onPost=${(text, mode, name) => actions.post(text, ui.composer.anchor, name, mode)} onCancel=${close} />`
         }
         ${ui.bubble && html`<${SelectionBubble} bubble=${ui.bubble} onComment=${onComment} />`}
