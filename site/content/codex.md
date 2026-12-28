@@ -7,6 +7,8 @@ lead: "fusen starts a new turn in your idle Codex session with your comments."
 description: "Use fusen with OpenAI Codex, in the terminal or the desktop app: your comments start a new turn in the idle Codex session."
 ---
 
+Looking for artifacts like Claude's? See [Artifacts for Codex and OpenCode](../codex-artifacts/).
+
 {{< clip video="agent-codex" alt="Left, the pricing page in the browser: you comment on the $30 price, “Add a line under this price: Includes SSO”, and pick Ask agent. Right, Codex in the terminal, idle: the comment arrives as a new message, Codex edits the file and runs fusen reply. The page reloads with the new line and the answer shows in the thread." caption="You comment in the browser; fusen starts a turn in the idle Codex session, which edits the file and answers. Real recording." >}}
 
 ## Connect

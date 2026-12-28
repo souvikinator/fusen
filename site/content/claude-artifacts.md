@@ -8,7 +8,8 @@ description: "fusen and Claude artifacts compared: the agents and plans they nee
 ---
 
 An [artifact](https://code.claude.com/docs/en/artifacts) is a page that Claude publishes to claude.ai.
-fusen is a program on your computer that puts comments on the HTML files your agent writes.
+fusen is an agent-agnostic, collaborative comment layer on top of artifacts and HTML reports. It runs on
+your computer and works with any HTML file your agent writes.
 
 |                               | Claude artifacts                                                                         | fusen                                                                               |
 | ----------------------------- | ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
