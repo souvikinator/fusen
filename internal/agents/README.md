@@ -30,7 +30,8 @@ use it. Codex also reads `~/.agents/skills`, but so do OpenCode, Pi and oh-my-pi
 
 The file lives in the plugin that Claude's and Codex's plugin lists and skills.sh hand out, which carries no hooks: only
 `fusen install` adds those, so an agent with both never runs them twice. The version in its `plugin.json` is
-raised before each release.
+raised before each release. `make plugin-packages` makes the copies for Hermes' catalog (`plugins/hermes`) and for Pi
+(npm) from it.
 
 The plugins, extension and skill are compiled into the binary, so installing needs nothing else.
 

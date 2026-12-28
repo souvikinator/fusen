@@ -1,9 +1,10 @@
 # fusen
 
 fusen is an agent-agnostic, collaborative comment layer on top of artifacts and HTML reports. Your agent writes a report,
-a plan or a mockup as an HTML page, and fusen opens it in your browser. You click what should change and pick **Ask agent**. Your question goes to the session that wrote the page, and the
-agent fixes the file and answers under your comment. Share a link and your team can comment on the same page, with no
-account. Their comments are never sent to the agent on their own: only you can ask it.
+a plan or a mockup as an HTML page, and fusen opens it in your browser. You click what should change and pick
+**Ask agent**. Your question goes to the session that wrote the page, and the agent fixes the file and answers under your
+comment. Share a link and your team can comment on the same page, with no account. Their comments are never sent to the
+agent on their own: only you can ask it.
 
 This plugin teaches your agent when to open a page with fusen and how to answer your comments. The program itself is
 separate, so set it up once.
@@ -14,6 +15,8 @@ separate, so set it up once.
 | ------------ | -------------------------------------------------------------------------------------- |
 | Claude Code  | `/plugin install fusen --marketplace souvikinator/fusen`                               |
 | Codex        | `codex plugin marketplace add souvikinator/fusen`, then `codex plugin add fusen@fusen` |
+| Hermes       | `hermes plugins install fusen-comments --enable`                                       |
+| Pi           | `pi install npm:pi-fusen`                                                              |
 | Other agents | `npx skills add souvikinator/fusen -g`                                                 |
 
 ## Set up fusen
@@ -54,10 +57,13 @@ The second step adds the hooks that bring your questions back to the agent. This
 
 - The skill has your agent run one program, the `fusen` you installed: `fusen open`, `reply`, `list`, `comments` and
   `doctor`. It downloads nothing and never installs fusen for you.
-- fusen itself runs on your computer and asks GitHub for a new version a few times a day. It only looks: you update with
+- The first `fusen open` starts fusen in the background on your computer. It keeps running, so comments can arrive, until
+  you run `fusen stop`. It shows the page and the files beside it from your disk.
+- fusen asks GitHub for a new version a few times a day. It only looks: you update with
   **Update fusen** on the page or `fusen update`. `FUSEN_NO_UPDATE_CHECK=1` turns the check off.
 - Your pages stay on your computer until you share one: on your wifi, through your own Cloudflare account, or as a secret
   GitHub gist. A phone link uses your Cloudflare copy. fusen has no accounts of its own and never calls a model itself.
+- If you connect Cloudflare or GitHub for sharing, that login stays on your computer, in `~/.fusen/credentials.json`.
 - Your questions don't reach the agent? Run `fusen doctor`, or see
   [troubleshooting](https://getfusen.dev/troubleshooting/).
 - [Docs](https://getfusen.dev/introduction/), [privacy](https://getfusen.dev/privacy/) and

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cleanPicture } from '../web/overlay/changes.js';
+import { cleanPicture, rememberPage, takeChanges } from '../web/overlay/changes.js';
 import { cleanAnchor, cleanBubble, cleanChanges, cleanIds, cleanPoints, distance } from '../web/overlay/clean.js';
+import { newPositions } from '../web/overlay/diff.js';
 
 test('an anchor keeps only the fields fusen uses, at the sizes it allows', () => {
   const anchor = cleanAnchor({ quote: 'q'.repeat(3000), selector: 'p', x: 4, y: -1, text: 7, onclick: 'evil()' });
@@ -101,6 +102,28 @@ test('a picture from the page holds short strings, and never too many', () => {
   assert.equal(cleanPicture({ keys: Array.from({ length: 60_000 }, () => 'k') }).keys.length, 50_000);
   assert.deepEqual(cleanPicture('nope'), { keys: [], fileKeys: [], moving: [] });
   assert.deepEqual(cleanPicture(null), { keys: [], fileKeys: [], moving: [] });
+});
+
+test("fusen's own picture of a page is compared whole, however big the page is", () => {
+  const keys = Array.from({ length: 60_000 }, (_, part) => `k${part % 7}`);
+  const saved = new Map();
+  const storage = {
+    getItem: (key) => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, value),
+    removeItem: (key) => saved.delete(key),
+  };
+  rememberPage('p_1', storage, { keys, fileKeys: [], moving: [] });
+
+  const before = takeChanges('p_1', storage);
+
+  assert.deepEqual(newPositions(before.keys, keys.with(59_999, 'new')), [59_999]);
+  assert.equal(
+    newPositions(
+      before.keys,
+      keys.map((key) => `${key}!`),
+    ).length,
+    60_000,
+  );
 });
 
 test('a pin for a thread called __proto__ is an ordinary pin', () => {

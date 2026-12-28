@@ -10,7 +10,7 @@ PKGS := ./cmd/... ./internal/... ./plugins/... ./web/...
 # deadcode and govulncheck read the standard library GOROOT and PATH point at, which must be the repo's Go.
 REPO_GO = GOROOT="$$(go env GOROOT)" PATH="$$(go env GOROOT)/bin:$$PATH"
 
-.PHONY: build test lint vuln fmt tools check check-js release install-dev e2e e2e-agents e2e-worker e2e-cloud doc-shots docs docs-build docs-deploy brand clean
+.PHONY: build test lint vuln fmt tools check check-js release install-dev e2e e2e-agents e2e-worker e2e-cloud doc-shots docs docs-build docs-deploy brand plugin-packages clean
 
 build:
 	go build -trimpath -ldflags "$$(scripts/ldflags.sh)" -o dist/fusen ./cmd/fusen
@@ -84,6 +84,10 @@ docs-deploy: docs-build
 
 brand:
 	./scripts/render-brand.sh
+
+# The plugin for Hermes' catalog (plugins/hermes) and Pi's npm package (dist/pi-fusen), made from plugins/fusen.
+plugin-packages:
+	node scripts/plugin-packages.mjs
 
 tools:
 	./scripts/install-tools.sh

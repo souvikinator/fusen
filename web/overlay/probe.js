@@ -259,8 +259,9 @@ function reportChanges() {
 }
 
 function setMarks(elements) {
+  const marked = new Set(elements);
   for (const element of state.changes) {
-    if (!elements.includes(element)) {
+    if (!marked.has(element)) {
       delete element.dataset.fusenChanged;
     }
   }

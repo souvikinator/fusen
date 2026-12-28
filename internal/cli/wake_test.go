@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"slices"
@@ -217,6 +218,34 @@ func TestTheBackgroundListenerEndsWithAnErrorWhenItCannotReportATurn(t *testing.
 
 	if !strings.Contains(got.errOut, "follow the session") || !strings.Contains(got.errOut, "report turn-started") {
 		t.Errorf("a failing report must end the listener with its error: %+v", got)
+	}
+}
+
+type runningWaker struct{ agents.Waker }
+
+func (runningWaker) Watch(_ context.Context, _ string, seen func(agents.SessionState) bool) error {
+	seen(agents.SessionRunning)
+	return nil
+}
+
+func TestATurnThatCouldNotBeReportedDoesNotCountAsReported(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	a := &app{cfg: w.cfg, client: w.client}
+	query := handoff.Query{Session: codexThread, Agent: "codex"}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	reported := make(chan struct{})
+
+	err := followSession(ctx, a, runningWaker{}, query, reported)
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got %v, want the report's own error", err)
+	}
+	select {
+	case <-reported:
+		t.Error("the listener would ask for comments, and that error could hide this one")
+	default:
 	}
 }
 

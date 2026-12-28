@@ -95,7 +95,7 @@ func relayAfter(ctx context.Context, reported <-chan struct{}, a *app, waker age
 }
 
 // followSession reports the session's turns to fusen until the session closes, and closes reported
-// once it has handled the first state. It returns agents.ErrSessionClosed when the session closed.
+// once fusen knows the first state. It returns agents.ErrSessionClosed when the session closed.
 func followSession(ctx context.Context, a *app, waker agents.Waker, query handoff.Query, reported chan<- struct{}) error {
 	var reportErr error
 	wasRunning, isFirst := false, true
@@ -104,12 +104,15 @@ func followSession(ctx context.Context, a *app, waker agents.Waker, query handof
 		if running != wasRunning {
 			reportErr = a.report(ctx, turnEvent(running), query)
 		}
+		if reportErr != nil {
+			return false
+		}
 		wasRunning = running
 		if isFirst {
 			isFirst = false
 			close(reported)
 		}
-		return reportErr == nil
+		return true
 	})
 	switch {
 	case reportErr != nil:
