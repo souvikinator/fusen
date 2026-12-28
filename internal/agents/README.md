@@ -29,8 +29,8 @@ agent's own folder, never in AGENTS.md. Codex shows its model only the names of 
 use it. Codex also reads `~/.agents/skills`, but so do OpenCode, Pi and oh-my-pi, which would then have the skill twice.
 
 The file lives in the plugin that Claude's and Codex's plugin lists and skills.sh hand out, which carries no hooks: only
-`fusen install` adds those, so an agent with both never runs them twice. The plugin has no version on purpose, so a
-change to its folder is its update.
+`fusen install` adds those, so an agent with both never runs them twice. The version in its `plugin.json` is
+raised before each release.
 
 The plugins, extension and skill are compiled into the binary, so installing needs nothing else.
 
