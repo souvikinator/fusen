@@ -146,7 +146,7 @@ test('a comment being written stays put while its spot is hidden, and finds it a
 });
 
 test('the box of a comment being written holds still while its spot keeps moving', async ({ site, page }) => {
-  const { review, box, startOn, gapTo } = await openReport(site, page);
+  const { review, pins, draft, box, startOn, gapTo } = await openReport(site, page);
   await startOn('#label', 'totals');
   const gap = await gapTo('#label', 'totals');
   const label = review.frame.locator('#label');
@@ -157,8 +157,12 @@ test('the box of a comment being written holds still while its spot keeps moving
   for (const ms of [500, 1000, 1500]) {
     await expect.poll(() => slidTo(ms), { intervals: [50] }).toBe(true);
     expectSameSpot(await review.card.boundingBox(), before);
-    const { across } = await gapTo('#label', 'totals');
-    expect(Math.abs(across - gap.across), 'how far the pin is from its word').toBeLessThan(20);
+    const earlier = await pins.wordBox('#label', 'totals');
+    const pin = await draft.boundingBox();
+    const later = await pins.wordBox('#label', 'totals');
+    const spot = pin.x - gap.across;
+    expect(spot, 'the pin is not behind its word').toBeGreaterThan(earlier.x - 20);
+    expect(spot, 'the pin is not ahead of its word').toBeLessThan(later.x + 20);
   }
   await review.send('Which totals?', 'Comment');
 
