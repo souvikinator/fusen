@@ -136,3 +136,28 @@ test('a comment whose saved place only holds other parts loses its pin with its 
   await expect(review.list.getByRole('button', { name: GONE })).toHaveCount(1);
   await expect(review.pins).toHaveCount(0);
 });
+
+test('a comment on one common word is gone with its paragraph, though the word is elsewhere', async ({
+  site,
+  page,
+}) => {
+  const slow = section('Risks', 'Second, the rollback is slow.');
+  const cache = section('Results', 'First place went to the queue.', 'Second place went to the cache.');
+  const review = await openPage(site, COST, slow, cache);
+  await review.on('Second, the rollback is slow.').dblclick({ position: { x: 12, y: 12 } });
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await review.send('Which second?', 'Comment');
+  const saved = await review.thread('Which second?');
+  expect(saved.anchor.quote).toBe('Second');
+  await review.expectPinOn(1, 'Second, the rollback is slow.');
+
+  review.edit(COST, cache);
+
+  await expect(review.on('Second, the rollback is slow.')).toHaveCount(0);
+  await expect(review.pins).toHaveCount(0);
+  await review.openList();
+  await expect(review.list.getByRole('button', { name: GONE })).toHaveCount(1);
+
+  review.edit(COST, cache, slow);
+  await review.expectPinOn(1, 'Second, the rollback is slow.');
+});

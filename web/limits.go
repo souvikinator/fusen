@@ -15,6 +15,7 @@ type AnchorLimits struct {
 	Selector int `json:"selector"`
 	Text     int `json:"text"`
 	Frame    int `json:"frame"`
+	Tag      int `json:"tag"`
 }
 
 // OpensLimits bound the controls an anchor remembers clicking to show its part of the page.
@@ -36,11 +37,12 @@ type PageLimits struct {
 
 // SharedLimits are the limits shared with the Worker and overlay through overlay/limits.js.
 type SharedLimits struct {
-	GuestNameRunes int          `json:"guestNameRunes"`
-	CommentRunes   int          `json:"commentRunes"`
-	Anchor         AnchorLimits `json:"anchor"`
-	AnchorOpens    OpensLimits  `json:"anchorOpens"`
-	Page           PageLimits   `json:"page"`
+	GuestNameRunes     int          `json:"guestNameRunes"`
+	CommentRunes       int          `json:"commentRunes"`
+	Anchor             AnchorLimits `json:"anchor"`
+	AnchorOpens        OpensLimits  `json:"anchorOpens"`
+	AnchorMeasuredFrom []string     `json:"anchorMeasuredFrom"`
+	Page               PageLimits   `json:"page"`
 }
 
 // Limits is SharedLimits, read once from the embedded limits.js.

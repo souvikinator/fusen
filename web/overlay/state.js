@@ -3,6 +3,7 @@ export const initialUi = {
   mode: 'browse',
   openId: null,
   composer: null,
+  drafts: 0,
   bubble: null,
   panel: null,
   listTab: 'open',
@@ -29,6 +30,10 @@ function withMode(state, mode) {
 }
 
 const docked = { isSheetFolded: false };
+
+export const draftIdOf = ({ composer, drafts }) => (composer ? `draft_${drafts}` : null);
+
+const withDraft = (state, composer) => ({ ...state, ...docked, composer, drafts: state.drafts + 1, panel: null });
 
 const togglePanel = (state, panel) => ({ ...cleared(state), panel: state.panel === panel ? null : panel });
 
@@ -61,9 +66,13 @@ const transitions = {
   key: (state, action) => onKey(state, action.key),
   // The page's own scripts can post "pin" too, so it only counts while the Comment tool is on. With a comment box
   // open it moves that box: a comment that is not posted yet goes where the last click on the page was.
-  pin: (state, action) =>
-    state.mode === 'comment' ? { ...state, ...docked, composer: action.composer, openId: null, panel: null } : state,
-  comment: (state, action) => ({ ...state, ...docked, composer: action.composer, bubble: null, panel: null }),
+  pin: (state, action) => (state.mode === 'comment' ? { ...withDraft(state, action.composer), openId: null } : state),
+  comment: (state, action) => ({ ...withDraft(state, action.composer), bubble: null }),
+  draftPlaced: (state, { points }) => {
+    const id = draftIdOf(state);
+    const place = id && points[id];
+    return place ? { ...state, composer: { ...state.composer, ...place } } : state;
+  },
   selection: (state, action) => ({ ...state, bubble: action.bubble }),
   togglePopover: (state, action) => ({ ...cleared(state), openId: state.openId === action.id ? null : action.id }),
   goto: (state, action) => ({ ...cleared(state), mode: 'browse', openId: action.id, flashId: action.id }),

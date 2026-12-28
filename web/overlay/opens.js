@@ -1,6 +1,6 @@
 // Remembers which controls the person clicked to see a part of the page, such as a tab that doesn't say which panel it
 // opens, so a comment on that part can open it again. reveal.js handles what the page declares.
-import { cssPath, elementOfHit, isShown, queryOrNull } from './anchors.js';
+import { cssPath, queryOrNull } from './anchors.js';
 
 const CONTROL = 'button:not([type=submit]), [role=tab], [aria-controls], [aria-expanded], a[href^="#"]';
 const KEEP = 4;
@@ -54,18 +54,9 @@ export function opensFor(node) {
   return opens.length > 0 ? { opens } : {};
 }
 
-// Clicks the remembered controls, in the order the person did, until the hit shows.
-export async function openAgain(hit, opens) {
-  const doc = elementOfHit(hit).ownerDocument;
-  for (const selector of opens) {
-    if (isShown(hit)) {
-      return;
-    }
-    const control = queryOrNull(doc, selector);
-    if (!control?.matches(CONTROL) || !control.checkVisibility()) {
-      continue;
-    }
+export function clickAgain(doc, selector) {
+  const control = queryOrNull(doc, selector);
+  if (control?.matches(CONTROL) && control.checkVisibility()) {
     control.click();
-    await nextFrame(doc.defaultView);
   }
 }

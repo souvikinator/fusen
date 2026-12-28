@@ -13,6 +13,37 @@ test('an anchor keeps only the fields fusen uses, at the sizes it allows', () =>
   }
 });
 
+test('an anchor keeps the kind of its element and the piece its spot is beside', () => {
+  const near = {
+    piece: { quote: 'seven', selector: 'main > p', near: { piece: { quote: 'q' } }, onclick: 'evil()' },
+    across: { of: 'piece', at: 1.4, by: 12.5, unit: 'em' },
+    down: { of: 'box', at: 0, by: -8 },
+  };
+  const anchor = cleanAnchor({ selector: 'main', tag: 'main', near });
+  assert.deepEqual(anchor, {
+    selector: 'main',
+    tag: 'main',
+    near: {
+      piece: { quote: 'seven', selector: 'main > p' },
+      across: { of: 'piece', at: 1, by: 12.5 },
+      down: { of: 'box', at: 0, by: -8 },
+    },
+  });
+  const broken = [
+    { ...near, piece: {} },
+    { ...near, piece: 'seven' },
+    { ...near, across: { of: 'page', at: 0, by: 0 } },
+    { ...near, down: { of: 'box', at: '0', by: 0 } },
+    { ...near, down: { of: 'box', at: 0, by: Infinity } },
+    { piece: near.piece, across: near.across },
+    'seven',
+    null,
+  ];
+  for (const notNear of broken) {
+    assert.deepEqual(cleanAnchor({ selector: 'main', near: notNear }), { selector: 'main' });
+  }
+});
+
 test('points are kept only with an id and two real numbers', () => {
   const points = cleanPoints([
     { id: 'c_1', x: 10, y: 20, extra: true },

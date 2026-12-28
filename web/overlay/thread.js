@@ -1,7 +1,7 @@
 import { html, useEffect, useLayoutEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
 import { Markdown, onMenuKeys, QuoteLine, stopClick, useFocusFirstRow, useOneAtATime } from './components.js';
 import { CARD_WIDTH, cardBox, cardRoom, centredCard, fitCard, resizedCard } from './geometry.js';
-import { useMeasuredHeight } from './hooks.js';
+import { useMeasuredHeight, useStill } from './hooks.js';
 import { Icon } from './icons.js';
 import { firstLine } from './markdown.js';
 import { RowConfirm, RowDelete, useRemoval } from './removal.js';
@@ -366,9 +366,10 @@ function ThreadContent({ thread, number, look, guest, actions, byTap, spotNote, 
 }
 
 // ThreadPop is an open thread's card, beside its pin; point is null when the page can't place the thread.
-export function ThreadPop({ thread, number, point, scroll, clear, look, guest, actions, spotNote, onClose }) {
+export function ThreadPop({ thread, number, point, isMoving, scroll, clear, look, guest, actions, spotNote, onClose }) {
   const [height, popRef] = useMeasuredHeight();
-  const card = useCardBox({ point, scroll, clear, measured: height });
+  const beside = useStill(point, isMoving, thread.id);
+  const card = useCardBox({ point: beside, scroll, clear, measured: height });
   return html`
     <div class="card pop ${card.isSized ? 'sized' : ''} ${card.isDragging ? 'resizing' : ''}" ref=${popRef}
       style=${boxStyle(card.box, card.isSized)} onClick=${stopClick}>
@@ -390,7 +391,7 @@ function ComposerContent({ composer, look, guest, onPost, onCancel }) {
   useEffect(() => {
     const isNameNext = isNameNeeded && nameInput.current.value === '';
     (isNameNext ? nameInput : textInput).current.focus();
-  }, [composer]);
+  }, [composer.anchor]);
   return html`
     <div class="thead"><b>New comment</b><span class="sp" />
       <button class="hb" data-tip="Cancel (Esc)" aria-label="Cancel" onClick=${onCancel}><${Icon.close} /></button>
@@ -403,11 +404,12 @@ function ComposerContent({ composer, look, guest, onPost, onCancel }) {
   `;
 }
 
-export function ComposerPop({ composer, scroll, clear, look, guest, onPost, onCancel }) {
+export function ComposerPop({ composer, isMoving, scroll, clear, look, guest, onPost, onCancel }) {
   const [height, popRef] = useMeasuredHeight();
+  const beside = useStill(composer, isMoving, composer.anchor);
   return html`
     <div class="pin draft" style=${placeAt(composer.x, composer.y)}>+</div>
-    <div class="card pop" ref=${popRef} style=${boxStyle(cardBox(composer, { width: CARD_WIDTH, height }, roomFor(scroll, clear)), false)}
+    <div class="card pop" ref=${popRef} style=${boxStyle(cardBox(beside, { width: CARD_WIDTH, height }, roomFor(scroll, clear)), false)}
       onClick=${stopClick}>
       <${ComposerContent} composer=${composer} look=${look} guest=${guest} onPost=${onPost} onCancel=${onCancel} />
     </div>

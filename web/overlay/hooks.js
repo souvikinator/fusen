@@ -146,6 +146,15 @@ export function useDismissOnPressOutside(ref, isActive, onDismiss) {
   }, [ref, isActive, onDismiss]);
 }
 
+export function useStill(point, isMoving, subject) {
+  const still = useRef({ point: null, subject: null });
+  const { current } = still;
+  if (!isMoving || !point || !current.point || current.subject !== subject) {
+    still.current = { point, subject };
+  }
+  return still.current.point;
+}
+
 export function useMeasuredHeight() {
   const [element, setElement] = useState(null);
   const [height, setHeight] = useState(0);
