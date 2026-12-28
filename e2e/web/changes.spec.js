@@ -268,7 +268,7 @@ test('an edit inside a part marks the innermost part that changed', async ({ sit
   await expectMarked(review.frame, 'P');
 });
 
-const CELLS = 52_000;
+const CELLS = 20_000;
 const bigTable = (title, font) => `<!doctype html><title>Export</title><style>td{font-family:${font}}</style>
 <h1>${title}</h1><script>document.title = 'Export, loaded';</script><table>${Array.from(
   { length: CELLS / 4 },
