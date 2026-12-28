@@ -390,7 +390,7 @@ function ComposerContent({ composer, look, guest, onPost, onCancel }) {
   useEffect(() => {
     const isNameNext = isNameNeeded && nameInput.current.value === '';
     (isNameNext ? nameInput : textInput).current.focus();
-  }, [composer]);
+  }, [composer.anchor]);
   return html`
     <div class="thead"><b>New comment</b><span class="sp" />
       <button class="hb" data-tip="Cancel (Esc)" aria-label="Cancel" onClick=${onCancel}><${Icon.close} /></button>

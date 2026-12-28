@@ -35,7 +35,9 @@ const heard = (shell) => ({
   },
   leave: () => shell.become('loading'),
   points: (message) => {
-    shell.setSpots({ points: cleanPoints(message.points, message.missing), gone: cleanIds(message.gone) });
+    const points = cleanPoints(message.points, message.missing);
+    shell.setSpots({ points, gone: cleanIds(message.gone) });
+    shell.dispatch({ type: 'draftPlaced', points });
     shell.setReach(distance(message.reach));
     shell.moveTo(point(message.scroll));
   },

@@ -16,7 +16,7 @@ import { useFrame } from './frame.js';
 import { fanOut, keepClear, roomForBar, roomUnder } from './geometry.js';
 import { attachShell, mountPoint } from './host.js';
 import { useIsPhone, usePageActions, usePageData, useShortcuts, useTheme, useVisibleLayer } from './hooks.js';
-import { initialUi, numberThreads, spotNote, uiReducer } from './state.js';
+import { draftIdOf, initialUi, numberThreads, spotNote, uiReducer } from './state.js';
 import { useBarSpot, useGuestName, useRememberFold, useSeen, withRememberedFold } from './storage.js';
 import { ComposerPop, Pin, ThreadPop } from './thread.js';
 import { useNews, usePeopleNews, useStartHint, useToast } from './toasts.js';
@@ -35,16 +35,21 @@ const FLASH_MS = 2300;
 const PIN_MARGIN = 48;
 const OFFLINE_ASK = 'Saved. It goes to the agent once one is listening.';
 
-const forProbe = (threads) => threads.map(({ id, anchor, status }) => ({ id, anchor, status }));
+const forProbe = ({ id, anchor, status }) => ({ id, anchor, status });
 
 function usePins(numbered, ui, frame) {
   const { post, isReady } = frame;
   const { points } = frame.spots;
+  const draftId = draftIdOf(ui);
+  const draftAnchor = ui.composer?.anchor;
   const shown = useMemo(
     () => numbered.filter(({ thread }) => thread.status !== 'resolved' || thread.id === ui.openId),
     [numbered, ui.openId],
   );
-  useEffect(() => post('threads', { threads: forProbe(shown.map(({ thread }) => thread)) }), [shown, post]);
+  useEffect(() => {
+    const draft = draftId ? [{ id: draftId, anchor: draftAnchor, status: 'draft' }] : [];
+    post('threads', { threads: [...shown.map(({ thread }) => forProbe(thread)), ...draft] });
+  }, [shown, draftId, draftAnchor, post]);
   if (!isReady) {
     return [];
   }

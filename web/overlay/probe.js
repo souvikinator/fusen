@@ -26,6 +26,8 @@ const FILE = script.dataset.fusenFile;
 const WRITTEN = JSON.parse(script.dataset.fusenWritten || '[]');
 const SCROLL_KEY = `fusen:scroll:${PAGE_ID}`;
 const FLASH_MS = 1200;
+const UNMARKED = new Set(['resolved', 'draft']);
+const REST_FRAMES = 3;
 const UPDATE_GLOW_MS = 4500;
 // The most room the shell may ask for under the page: more than any bar needs.
 const MAX_ROOM = 400;
@@ -51,6 +53,7 @@ const state = {
   isContentChanged: false,
   showing: new Set(),
   sent: null,
+  draftRest: null,
   // The page's parts as they were when it loaded. Versions are compared by these: what a script or a click changed
   // since then is no edit.
   loaded: { parts: [], places: [] },
@@ -86,7 +89,7 @@ function highlight() {
   }
   for (const { thread, hit } of state.found) {
     const mark = hit.range ? marks.get(hit.range.startContainer.ownerDocument) : null;
-    if (mark && thread.status !== 'resolved') {
+    if (mark && !UNMARKED.has(thread.status)) {
       (thread.id === state.openId ? mark.focused : mark.others).add(hit.range);
     }
   }
@@ -123,10 +126,27 @@ const seenPoints = () =>
     .filter(({ sight }) => sight.isSeen)
     .map(({ id, view, sight }) => ({ id, ...onPage(sight, view) }));
 
+const isSamePlace = (a, b) => a.x === b.x && a.y === b.y;
+
+function restOf(page, last) {
+  const screen = { x: page.x - scrollX, y: page.y - scrollY };
+  const isStill = last?.page.id === page.id && (isSamePlace(last.page, page) || isSamePlace(last.screen, screen));
+  return { page, screen, frames: isStill ? Math.min(last.frames + 1, REST_FRAMES) : 0 };
+}
+
+function pointsAtRest(seen) {
+  const id = state.threads.find(({ status }) => status === 'draft')?.id;
+  const draft = seen.find((point) => point.id === id);
+  state.draftRest = draft ? restOf(draft, state.draftRest) : null;
+  const isMoving = state.draftRest !== null && state.draftRest.frames < REST_FRAMES;
+  return isMoving ? seen.filter((point) => point !== draft) : seen;
+}
+
 function sendPoints() {
-  const points = seenPoints();
+  const seen = seenPoints();
+  const points = pointsAtRest(seen);
   const settled = state.threads.filter((thread) => !state.showing.has(thread.id));
-  const placed = new Set(points.map(({ id }) => id));
+  const placed = new Set(seen.map(({ id }) => id));
   const missing = settled.filter((thread) => !placed.has(thread.id)).map((thread) => thread.id);
   const gone = state.gone.map((thread) => thread.id);
   const reach = document.documentElement.scrollHeight - innerHeight;
@@ -138,7 +158,7 @@ function sendPoints() {
     send('scroll', scroll);
   }
   state.sent = { places, scroll };
-  return places;
+  return JSON.stringify([places, state.draftRest]);
 }
 
 const following = followPage({
