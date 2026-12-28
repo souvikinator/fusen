@@ -240,7 +240,16 @@ function useFocusBack(openTool, isFolded) {
   };
 }
 
-function PageName({ page, buttonRef }) {
+const SiteLink = ({ address }) => html`
+  <a class="pagename site" href=${address} target="_blank" rel="noopener" aria-label="fusen, website (opens in a new tab)">
+    <${Logo} /><span class="word">fusen</span><${Icon.external} />
+  </a>
+`;
+
+function PageName({ page, site, buttonRef }) {
+  if (site) {
+    return html`<${SiteLink} address=${site} />`;
+  }
   if (page === undefined) {
     return html`<span class="pagename"><${Logo} /></span>`;
   }
@@ -296,7 +305,7 @@ export function Toolbar({ tools, controls, status, isFolded, drag, onUnfold }) {
         onKeyDown=${drag.onGripKey}><${Icon.grip} /></button>
       ${
         !isFolded &&
-        html`<${PageName} page=${controls.pages} buttonRef=${keep('pages')} /><span class="sep" />
+        html`<${PageName} page=${controls.pages} site=${controls.site} buttonRef=${keep('pages')} /><span class="sep" />
           <${CommentTools} comment=${controls.comment} list=${controls.list} listRef=${keep('list')} />`
       }
       ${tools.map((id) => html`<${Tool} key=${id} id=${id} tool=${controls[id]} buttonRef=${keep(id)} />`)}

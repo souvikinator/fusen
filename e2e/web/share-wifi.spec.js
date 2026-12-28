@@ -441,13 +441,79 @@ test('a guest gets a boxed-in copy of the page, with fewer tools than the owner'
   }
   await expect(guest.page.getByRole('button', { name: /^(Pages|Share)/ })).toHaveCount(0);
   await expect(guest.page.getByRole('status', { name: /^(Agent|fusen)/ })).toHaveCount(0);
-  // The fusen mark stands alone where the owner has the page's name.
-  await expect(guest.page.locator('.toolbar span.pagename')).toHaveText('');
   await guest.page.keyboard.press('p');
   await guest.page.keyboard.press('c');
   // C answered, so P had its turn and did nothing.
   await expect(guest.page.getByRole('button', { name: 'Comment (C)' })).toHaveAttribute('aria-pressed', 'true');
   await expect(guest.page.locator('.pal')).toHaveCount(0);
+});
+
+const toWebsite = (page) => page.locator('.toolbar').getByRole('link');
+
+test("a collaborator's bar links to the website, and the website isn't told which report they came from", async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  await openReport(site, sandbox);
+  const address = await page.locator('script[data-fusen-page]').getAttribute('data-fusen-site');
+  test.skip(!address, 'this build of fusen has no website address (build it with FUSEN_SITE_URL)');
+  const link = await shareOnWifi(page);
+  const guest = collaborator(await join());
+  await visit(guest.page, link);
+
+  await expect(toWebsite(guest.page)).toHaveText('fusen');
+  await expect(toWebsite(guest.page)).toHaveAccessibleName('fusen, website (opens in a new tab)');
+  await expect(toWebsite(page)).toHaveCount(0);
+  await guest.page.getByRole('button', { name: 'More' }).click();
+  await expect(guest.page.getByRole('menuitem')).toHaveText(['Set your name', 'Dark page', 'Hide toolbar']);
+  await guest.page.keyboard.press('Escape');
+
+  const context = guest.page.context();
+  await context.route(`${address}**`, (route) => route.fulfill({ contentType: 'text/html', body: 'The website' }));
+  const [website, request] = await Promise.all([
+    context.waitForEvent('page'),
+    context.waitForEvent('request', (sent) => sent.url() === address),
+    toWebsite(guest.page).click(),
+  ]);
+  await expect(website.locator('body')).toHaveText('The website');
+  const headers = await request.allHeaders();
+  expect(headers.referer).toBeUndefined();
+  await expect(guest.page.locator('.toolbar')).toBeVisible();
+});
+
+async function rightEdge(part) {
+  const box = await part.boundingBox();
+  return box.x + box.width;
+}
+
+test("on a small phone, a full bar stays on the screen and keeps its buttons' size", async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  await openReport(site, sandbox);
+  const link = await shareOnWifi(page);
+  const phone = await join(PHONE);
+  await visit(phone, link);
+  const more = phone.getByRole('button', { name: 'More' });
+  const roomy = await more.boundingBox();
+  for (const name of ['Ana', 'Ben', 'Cy']) {
+    const other = collaborator(await join());
+    await visit(other.page, link);
+    await other.comment(`From ${name}`, { name });
+  }
+  const { faces } = presence(phone);
+  await expect(faces).toHaveText('OA+2');
+
+  await phone.setViewportSize({ width: 320, height: 640 });
+
+  await expect.poll(() => rightEdge(phone.locator('.toolbar'))).toBeLessThan(320);
+  expect(await rightEdge(faces)).toBeLessThan(await rightEdge(phone.locator('.toolbar')));
+  const crowded = await more.boundingBox();
+  expect(crowded.width).toBe(roomy.width);
 });
 
 test('a guest comments under their name, and both sides see who is here', async ({ site, sandbox, page, join }) => {

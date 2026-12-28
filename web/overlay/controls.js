@@ -16,16 +16,17 @@ import { useDismissOnPressOutside, useOverview, usePublishedPrint, useSharingSta
 import { PagesPalette } from './palette.js';
 import { publishedNow } from './published.js';
 import { SharePanel, useSharing } from './share.js';
-import { agentStatus, barTools, commentHint, menuRows, spotNote } from './state.js';
+import { agentStatus, barTools, commentHint, isSiteOnBar, menuRows, spotNote } from './state.js';
 import { Sheet } from './thread.js';
 import { UpdateCard, UpdateDetails, updateToastOf, useUpdate } from './update.js';
 import { ERROR_TOAST_MS, NOBODY } from './util.js';
 
 function toolControls({ app, owner, setMenuByKey }) {
-  const { ui, dispatch, numbered, isUnread, data } = app;
+  const { ui, dispatch, numbered, isUnread, data, viewer } = app;
   const togglePanel = (panel) => dispatch({ type: 'togglePanel', panel });
   return {
     pages: owner?.pages,
+    site: isSiteOnBar(viewer) ? SITE : '',
     comment: {
       isOn: ui.mode === 'comment',
       onClick: () => dispatch({ type: 'mode', mode: ui.mode === 'comment' ? 'browse' : 'comment' }),

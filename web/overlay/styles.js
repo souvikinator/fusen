@@ -83,7 +83,11 @@ const BASE = `
   .gdot { display: inline-block; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--green); }
   .sep { width: 1px; height: 18px; margin: 0 5px; background: var(--line); flex: none; }
   .pagename { position: relative; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 7px 0 8px; border-radius: 8px; color: var(--ink); font-size: 12.5px; font-weight: 600; }
-  button.pagename:hover, .pagename.open { background: var(--wash); }
+  button.pagename:hover, .pagename.site:hover, .pagename.open { background: var(--wash); }
+  .pagename.site { gap: 6px; min-width: 0; text-decoration: none; }
+  .pagename.site .word { overflow: hidden; text-overflow: ellipsis; }
+  .pagename.site ~ .tool { flex: none; }
+  .pagename.site .ic:last-child { width: 12px; height: 12px; margin-left: -2px; color: var(--muted); }
   .pagename .t { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
   .pagename .caret { margin-left: -4px; color: var(--faint); }
   .pagename .caret .ic { width: 11px; height: 11px; }
@@ -543,7 +547,9 @@ const PHONE = `
     .pal .item.asking .ask { grid-column: 2 / -1; grid-row: 2; margin-top: 8px; }
     .pal .item.asking.flat .text, .pal .item.asking.flat .ask { grid-column: 1 / -1; }
     .pal .ask button { height: 36px; padding: 0 16px; }
-    .grip { height: 40px; width: 20px; }
+    .grip { height: 40px; width: 16px; flex: none; }
+    .toolbar .sep { margin: 0 1px; }
+    .faces { padding: 0 2px; }
     .status .state { display: none; }
     .toolbar { padding: 6px; border-radius: 16px; }
     .menu { width: min(300px, calc(100vw - 24px)); padding: 6px; border-radius: 16px; }
