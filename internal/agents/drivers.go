@@ -102,7 +102,7 @@ var hooksTurnedOff = regexp.MustCompile(`(?m)^\s*(?:codex_)?hooks\s*=\s*false`)
 const promptEvent = "UserPromptSubmit"
 
 // Codex shows its model only the names of skills, so the name has to say when to use it.
-const codexSkillName = "html-reports-and-mockups-with-fusen"
+const codexSkillName = "html-pages-reports-and-mockups-with-fusen"
 
 func codexDir(in *InstallContext) string { return in.dir("CODEX_HOME", ".codex") }
 
