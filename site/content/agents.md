@@ -7,18 +7,22 @@ lead: "The agents fusen works with, and how your comments reach them."
 description: "fusen works with Claude Code, Codex, OpenCode, Pi, oh-my-pi and Hermes. How your comments reach the agent session, and which session gets them."
 ---
 
-| Agent                          | Version                                 | What `fusen install` adds           | How your comments arrive                                                     |
-| ------------------------------ | --------------------------------------- | ----------------------------------- | ---------------------------------------------------------------------------- |
-| [Claude Code](../claude-code/) | {{< min-version "claude" >}} or newer   | Hooks and a skill                   | A hook wakes Claude, even when it's idle                                     |
-| [Codex](../codex/)             | {{< min-version "codex" >}} or newer    | Hooks, a note in `AGENTS.md`        | A new turn, through Codex's background service or, in its app, its own queue |
-| [OpenCode](../opencode/)       | {{< min-version "opencode" >}} or newer | A plugin, a note in `AGENTS.md`     | A new prompt, when the session is idle                                       |
-| [Pi](../pi/)                   | {{< min-version "pi" >}} or newer       | An extension, a note in `AGENTS.md` | A new turn                                                                   |
-| [oh-my-pi](../pi/)             | {{< min-version "omp" >}} or newer      | An extension, a note in `AGENTS.md` | A new turn                                                                   |
-| [Hermes](../hermes/)           | {{< min-version "hermes" >}} or newer   | A plugin and a skill                | A new turn                                                                   |
+| Agent                          | Version                                 | What `fusen install` adds | How your comments arrive                                                     |
+| ------------------------------ | --------------------------------------- | ------------------------- | ---------------------------------------------------------------------------- |
+| [Claude Code](../claude-code/) | {{< min-version "claude" >}} or newer   | Hooks and a skill         | A hook wakes Claude, even when it's idle                                     |
+| [Codex](../codex/)             | {{< min-version "codex" >}} or newer    | Hooks and a skill         | A new turn, through Codex's background service or, in its app, its own queue |
+| [OpenCode](../opencode/)       | {{< min-version "opencode" >}} or newer | A plugin and a skill      | A new prompt, when the session is idle                                       |
+| [Pi](../pi/)                   | {{< min-version "pi" >}} or newer       | An extension and a skill  | A new turn                                                                   |
+| [oh-my-pi](../pi/)             | {{< min-version "omp" >}} or newer      | An extension and a skill  | A new turn                                                                   |
+| [Hermes](../hermes/)           | {{< min-version "hermes" >}} or newer   | A plugin and a skill      | A new turn                                                                   |
 
 It works the same way in all of them. You comment on the page. The comment arrives as a new
 message in the agent session that opened the page, even if the agent was idle. The agent edits the
 file, the page reloads, and the agent answers under your comment.
+
+The skill tells the agent when to open a page in fusen. Older versions of fusen put a note in `AGENTS.md`
+for that. fusen no longer uses that note and leaves it where it is, so you can delete it: it's the part from
+`<!-- fusen:begin -->` to `<!-- fusen:end -->`.
 
 fusen starts, if it isn't running yet, and listens from the first message you send in a session. If
 you quit an agent, the page says it isn't connected. Open the session again and send it a message:

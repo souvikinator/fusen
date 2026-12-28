@@ -14,8 +14,8 @@ install it yourself? See [Get started](../getting-started/).
 ## For the agent: install fusen
 
 You are installing fusen for the person you are working with. fusen is a small binary: the HTML
-pages you write open in their browser with a comment layer, and their comments come back to your
-session. Do the steps in order. Before a step that changes their machine, say what it will do and
+pages you write open in their browser with a collaborative comment layer on top, and what they ask
+comes back to your session. Do the steps in order. Before a step that changes their machine, say what it will do and
 wait for a yes.
 
 ### 1. Install fusen

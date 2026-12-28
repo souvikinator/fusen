@@ -7,10 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strings"
 
 	"github.com/souvikinator/fusen/internal/safefile"
+	"github.com/souvikinator/fusen/plugins"
 )
 
 // ChangeSet collects the file changes an install makes, with dry runs, backups and a log.
@@ -36,14 +35,15 @@ func (c *ChangeSet) Write(file string, content []byte) error {
 	return c.replace(file, old, exists, content)
 }
 
-// Skill puts fusen's skill in file. Finding one there doesn't mean fusen is installed in the agent: skills.sh and the
-// plugin lists bring the skill alone.
-func (c *ChangeSet) Skill(file string, skill []byte) error {
+// Skill puts fusen's skill in an agent's folder. Finding one there doesn't mean fusen is installed in the agent:
+// skills.sh and the plugin lists bring the skill alone.
+func (c *ChangeSet) Skill(dir, name string) error {
+	file := filepath.Join(dir, "skills", name, "SKILL.md")
 	old, exists, err := safefile.Read(file)
 	if err != nil {
 		return err
 	}
-	return c.replace(file, old, exists, skill)
+	return c.replace(file, old, exists, plugins.Skill(name))
 }
 
 func (c *ChangeSet) replace(file string, old []byte, exists bool, content []byte) error {
@@ -134,37 +134,4 @@ func (c *ChangeSet) Hooks(file string, rows []hookRow) error {
 	}
 	content.WriteByte('\n')
 	return c.replace(file, old, exists, content.Bytes())
-}
-
-var instructionsBlock = regexp.MustCompile(`(?s)<!-- fusen:begin -->.*?<!-- fusen:end -->\n?`)
-
-// Instructions adds or refreshes fusen's instructions in a markdown file such as AGENTS.md.
-func (c *ChangeSet) Instructions(file string, skill []byte) error {
-	old, exists, err := safefile.Read(file)
-	if err != nil {
-		return err
-	}
-	block := []byte("<!-- fusen:begin -->\n" + strings.TrimSpace(stripFrontMatter(string(skill))) + "\n<!-- fusen:end -->\n")
-	var content []byte
-	switch {
-	case instructionsBlock.Match(old):
-		c.Found = true
-		content = instructionsBlock.ReplaceAllLiteral(old, block)
-	case len(bytes.TrimSpace(old)) == 0:
-		content = block
-	default:
-		content = append(append(bytes.TrimRight(old, " \t\r\n"), "\n\n"...), block...)
-	}
-	return c.replace(file, old, exists, content)
-}
-
-func stripFrontMatter(text string) string {
-	if !strings.HasPrefix(text, "---\n") {
-		return text
-	}
-	end := strings.Index(text[4:], "\n---\n")
-	if end >= 0 {
-		return text[4+end+5:]
-	}
-	return text
 }

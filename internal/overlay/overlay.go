@@ -105,7 +105,7 @@ func insertLast(page, tag []byte) []byte {
 
 var moduleName = regexp.MustCompile(`^[a-z-]+\.js$`)
 
-var probeModules = []string{"probe.js", "anchors.js", "blocks.js", "changes.js", "diff.js", "theme.js", "styles.js", "tokens.js", "colors.js", "views.js", "keys.js", "reveal.js", "opens.js"}
+var probeModules = []string{"probe.js", "anchors.js", "blocks.js", "changes.js", "diff.js", "theme.js", "styles.js", "tokens.js", "colors.js", "views.js", "keys.js", "reveal.js", "opens.js", "boxes.js", "spots.js", "sight.js", "follow.js", "motion.js"}
 
 const moduleType = "text/javascript; charset=utf-8"
 

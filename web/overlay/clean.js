@@ -17,15 +17,37 @@ const cleanOpens = (opens) => {
   return kept.length > 0 ? kept : undefined;
 };
 
+const withoutMissing = (fields) =>
+  Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+
+const cleanTexts = (anchor) =>
+  withoutMissing(
+    Object.fromEntries(Object.entries(limits.anchor).map(([field, limit]) => [field, text(anchor?.[field], limit)])),
+  );
+
+function cleanMeasure(measure) {
+  const isKnown = limits.anchorMeasuredFrom.includes(measure?.of) && isNumber(measure.at) && isNumber(measure.by);
+  return isKnown ? { of: measure.of, at: clamp(measure.at, 0, 1), by: measure.by } : null;
+}
+
+function cleanNear(near) {
+  const piece = cleanTexts(near?.piece);
+  const across = cleanMeasure(near?.across);
+  const down = cleanMeasure(near?.down);
+  return across && down && Object.keys(piece).length > 0 ? { piece, across, down } : undefined;
+}
+
 export function cleanAnchor(anchor) {
   if (!anchor || typeof anchor !== 'object') {
     return null;
   }
-  const clean = { x: fraction(anchor.x), y: fraction(anchor.y), opens: cleanOpens(anchor.opens) };
-  for (const [field, limit] of Object.entries(limits.anchor)) {
-    clean[field] = text(anchor[field], limit);
-  }
-  return Object.fromEntries(Object.entries(clean).filter(([, value]) => value !== undefined));
+  return withoutMissing({
+    ...cleanTexts(anchor),
+    x: fraction(anchor.x),
+    y: fraction(anchor.y),
+    opens: cleanOpens(anchor.opens),
+    near: cleanNear(anchor.near),
+  });
 }
 
 export const cleanIds = (ids) => new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []);

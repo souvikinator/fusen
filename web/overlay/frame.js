@@ -16,7 +16,7 @@ const REMEMBER_PATIENCE_MS = 400;
 const STATE_MESSAGES = new Set(['threads', 'open', 'mode', 'theme', 'compare', 'room']);
 
 // Where the page placed each thread, and the threads whose spot was removed from it.
-const NO_SPOTS = { points: {}, gone: new Set() };
+const NO_SPOTS = { points: {}, gone: new Set(), isMoving: false };
 const NO_CHANGES = { count: 0, position: -1, isUpdate: false, unpublished: null };
 
 const tell = (type, data = {}) => frameElement.contentWindow?.postMessage({ fusen: type, ...data }, target);
@@ -35,7 +35,9 @@ const heard = (shell) => ({
   },
   leave: () => shell.become('loading'),
   points: (message) => {
-    shell.setSpots({ points: cleanPoints(message.points, message.missing), gone: cleanIds(message.gone) });
+    const points = cleanPoints(message.points, message.missing);
+    shell.setSpots({ points, gone: cleanIds(message.gone), isMoving: message.isMoving === true });
+    shell.dispatch({ type: 'draftPlaced', points });
     shell.setReach(distance(message.reach));
     shell.moveTo(point(message.scroll));
   },

@@ -24,11 +24,14 @@ internal/agents/
   hermes/plugin.py    runs inside Hermes (copied in the same way, next to its plugin.yaml)
 ```
 
-What an agent should know is one file, `plugins/fusen/skills/fusen/SKILL.md`. Install writes it as the skill, or as the
-AGENTS.md block. It lives in the plugin that Claude's and Codex's plugin lists and skills.sh hand out, which carries no
-hooks: only `fusen install` adds those, so an agent with both never runs them twice. Its Claude manifest has no version
-on purpose, so a change to its folder is its update. `make plugin-packages` makes the copies for Hermes' catalog
-(`plugins/hermes`) and for Pi (npm) from it.
+What an agent should know is one file, `plugins/fusen/skills/fusen/SKILL.md`. Install writes it as a skill in each
+agent's own folder, never in AGENTS.md. Codex shows its model only the names of skills, so there the name says when to
+use it. Codex also reads `~/.agents/skills`, but so do OpenCode, Pi and oh-my-pi, which would then have the skill twice.
+
+The file lives in the plugin that Claude's and Codex's plugin lists and skills.sh hand out, which carries no hooks: only
+`fusen install` adds those, so an agent with both never runs them twice. The version in its `plugin.json` is
+raised before each release. `make plugin-packages` makes the copies for Hermes' catalog (`plugins/hermes`) and for Pi
+(npm) from it.
 
 The plugins, extension and skill are compiled into the binary, so installing needs nothing else.
 

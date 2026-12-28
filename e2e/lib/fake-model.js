@@ -94,6 +94,8 @@ const conversation = (model) =>
 export const handOvers = (model, body) =>
   conversation(model).filter((message) => message.role === 'user' && textOf(message).includes(`| ${body}`)).length;
 
+export const wasTold = (model, text) => model.getRequests().some(({ body }) => JSON.stringify(body).includes(text));
+
 // What the agent asked the model and got from its own commands, for reading after a failure.
 export const transcript = (model) =>
   conversation(model)

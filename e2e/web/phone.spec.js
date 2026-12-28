@@ -108,7 +108,11 @@ test('tapping another spot moves a comment that is not posted yet, and keeps wha
   const before = await draft.boundingBox();
 
   await review.frame.locator('#title').tap({ position: { x: 200, y: 8 } });
-  await expect.poll(() => draft.boundingBox()).not.toEqual(before);
+  const heightOfPin = async () => {
+    const { y } = await draft.boundingBox();
+    return y;
+  };
+  await expect.poll(heightOfPin).toBeLessThan(before.y - 40);
   await expect(box).toHaveValue('Mine');
   await box.press('Enter');
   await expect(review.pins).toHaveCount(3);

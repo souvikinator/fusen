@@ -165,6 +165,18 @@ test('a second "pin" moves the comment box that is open to the new spot, and the
   assert.deepEqual([moved.composer, moved.mode], [elsewhere, 'comment']);
 });
 
+test('a comment being written goes where the page says its spot is, and stays when the page says nothing of it', () => {
+  const writing = { ...initialUi, composer: { anchor: { quote: 'cost' }, x: 10, y: 20 }, drafts: 2 };
+  const placed = (points) => uiReducer(writing, { type: 'draftPlaced', points }).composer;
+  assert.deepEqual(placed({ draft_2: { x: 10, y: 170 } }), { ...writing.composer, y: 170 });
+  assert.equal(placed({ draft_2: { x: 10, y: 170 } }).anchor, writing.composer.anchor);
+  assert.equal(placed({ draft_2: null }), writing.composer);
+  assert.equal(placed({ draft_1: { x: 1, y: 2 }, c_1: { x: 3, y: 4 } }), writing.composer);
+  for (const id of ['draft_0', 'draft_2', 'null']) {
+    assert.equal(uiReducer(initialUi, { type: 'draftPlaced', points: { [id]: { x: 1, y: 2 } } }), initialUi, id);
+  }
+});
+
 test('folding the toolbar closes what it opened, and unfolding brings it back', () => {
   const folded = uiReducer({ ...initialUi, panel: 'menu', openId: 'c_1' }, { type: 'toggleToolbar' });
   assert.deepEqual([folded.isFolded, folded.panel, folded.openId], [true, null, null]);

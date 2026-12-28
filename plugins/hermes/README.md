@@ -1,9 +1,10 @@
 # fusen
 
-Your agent writes a report, a plan or a mockup as an HTML page. fusen opens it in your browser with a comment layer on
-top. You click what should change and pick **Ask agent**. Your question goes to the session that wrote the page, and the
-agent fixes the file and answers under your comment. Share a link and your team can comment on the same page, with no
-account. Their comments are never sent to the agent on their own: only you can ask it.
+fusen is an agent-agnostic, collaborative comment layer on top of artifacts and HTML reports. Your agent writes a report,
+a plan or a mockup as an HTML page, and fusen opens it in your browser. You click what should change and pick
+**Ask agent**. Your question goes to the session that wrote the page, and the agent fixes the file and answers under your
+comment. Share a link and your team can comment on the same page, with no account. Their comments are never sent to the
+agent on their own: only you can ask it.
 
 This plugin teaches your agent when to open a page with fusen and how to answer your comments. The program itself is
 separate, so set it up once.

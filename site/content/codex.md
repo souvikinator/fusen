@@ -7,6 +7,8 @@ lead: "fusen starts a new turn in your idle Codex session with your comments."
 description: "Use fusen with OpenAI Codex, in the terminal or the desktop app: your comments start a new turn in the idle Codex session."
 ---
 
+Looking for artifacts like Claude's? See [Artifacts for Codex and OpenCode](../codex-artifacts/).
+
 {{< clip video="agent-codex" alt="Left, the pricing page in the browser: you comment on the $30 price, “Add a line under this price: Includes SSO”, and pick Ask agent. Right, Codex in the terminal, idle: the comment arrives as a new message, Codex edits the file and runs fusen reply. The page reloads with the new line and the answer shows in the thread." caption="You comment in the browser; fusen starts a turn in the idle Codex session, which edits the file and answers. Real recording." >}}
 
 ## Connect
@@ -15,8 +17,9 @@ description: "Use fusen with OpenAI Codex, in the terminal or the desktop app: y
 fusen install codex
 ```
 
-This adds fusen's hooks to `~/.codex/hooks.json` (or `$CODEX_HOME`) and a short note to
-`~/.codex/AGENTS.md`. Then:
+This adds fusen's hooks to `~/.codex/hooks.json` (or `$CODEX_HOME`) and a skill to
+`~/.codex/skills/`, named `html-pages-reports-and-mockups-with-fusen`. Codex picks skills by their
+name, so it says what fusen is for. Then:
 
 1. Restart any Codex sessions that are open.
 2. Codex asks you to review new hooks. Open `/hooks` and trust fusen's, on Stop and

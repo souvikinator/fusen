@@ -1,17 +1,11 @@
 import { cssPath, queryOrNull } from './anchors.js';
+import { frameOffset } from './boxes.js';
 
-const PAGE = { doc: document, frame: '', element: null, offset: () => ({ x: 0, y: 0 }) };
+const PAGE = { doc: document, frame: '', offset: () => ({ x: 0, y: 0 }) };
 
 function frameView(frame) {
   const doc = frame.contentDocument;
-  if (!doc?.body) {
-    return null;
-  }
-  const offset = () => {
-    const rect = frame.getBoundingClientRect();
-    return { x: rect.left + frame.clientLeft, y: rect.top + frame.clientTop };
-  };
-  return { doc, frame: cssPath(frame), element: frame, offset };
+  return doc?.body ? { doc, frame: cssPath(frame), offset: () => frameOffset(frame) } : null;
 }
 
 const pageFrames = () => [...document.querySelectorAll('iframe')];

@@ -8,8 +8,8 @@
 <h1 align="center">Your team and your agent,<br>on the same page.</h1>
 
 <p align="center">
-  fusen puts a comment layer on the reports, plans and mockups your coding agent writes.<br>
-  You point at what should change. The agent fixes the file.<br>
+  An agent-agnostic, collaborative comment layer on top of artifacts and HTML reports.<br>
+  You point at what should change. Your agent fixes the file.<br>
   Share a link, and your team comments on the same page.
 </p>
 

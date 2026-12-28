@@ -58,7 +58,8 @@ fusen itself is a separate program. So the first time, the agent gives you the p
 you how to install fusen and connect it. It doesn't install anything by itself.
 
 Once fusen is connected, pages open in your browser and your comments go back to the agent. You can
-keep the plugin: every comment still arrives once.
+keep the plugin: every comment still arrives once. If you added the skill in Pi or oh-my-pi, they may warn
+about two skills named `fusen` when they start, this one and fusen's own. That's harmless.
 
 ## Update or remove it
 
