@@ -4,7 +4,7 @@ searchTitle: "Artifacts for Codex and OpenCode, like Claude's"
 group: Guides
 weight: 10
 lead: "Claude has pages you can comment on and share. Here is how to get the same with Codex, OpenCode and other agents."
-description: "Want artifacts like Claude's in Codex or OpenCode? See what each one can show, comment on and share today, and how fusen adds the missing parts."
+description: "Is there a Claude artifacts equivalent for Codex or OpenCode? What each one can show, comment on and share today, and how fusen adds the rest."
 ---
 
 In Claude Code, an [artifact](https://code.claude.com/docs/en/artifacts) is a web page that Claude
