@@ -3,8 +3,8 @@ title: What is fusen?
 linkTitle: Introduction
 group: Start
 weight: 5
-lead: "Comment on the HTML pages your agent writes. The agent reads your comments, fixes the file and replies."
-description: "fusen puts a comment layer on the HTML pages your coding agent writes. Comment in the browser, and Claude Code, Codex or another agent fixes the file."
+lead: "An agent-agnostic, collaborative comment layer on top of artifacts and HTML reports. You and your team comment, and your agent fixes the file."
+description: "fusen is a collaborative comment layer for the HTML pages your agent writes. Comment in the browser, and Claude Code, Codex or another agent fixes it."
 aliases: ["/docs/"]
 ---
 
@@ -37,6 +37,7 @@ When you're happy with an answer, you close the thread. Only you can.
 - **It runs on your laptop.** One program, no account. Pages are kept away from your comments and
   your agent: see [Security](../security/).
 
-Do you know Claude's artifacts? See [how fusen compares](../claude-artifacts/).
+Do you know Claude's artifacts or Plannotator? See how fusen compares to
+[artifacts](../claude-artifacts/) and to [Plannotator](../plannotator/).
 
 Ready? [Get started](../getting-started/) in about five minutes.
