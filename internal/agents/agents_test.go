@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/souvikinator/fusen/plugins"
 )
 
 func installAll(t *testing.T, home string) []string {
@@ -122,7 +124,6 @@ func TestInstallKeepsUserConfigAndIsIdempotent(t *testing.T) {
 	}
 
 	for _, file := range []string{
-		".claude/skills/fusen/SKILL.md",
 		".config/opencode/plugins/fusen.js",
 		".pi/agent/extensions/fusen.ts",
 		".omp/agent/extensions/fusen.ts",
@@ -132,9 +133,55 @@ func TestInstallKeepsUserConfigAndIsIdempotent(t *testing.T) {
 			t.Errorf("missing %s", file)
 		}
 	}
-	agentsMD, err := os.ReadFile(filepath.Join(home, ".codex", "AGENTS.md"))
-	if err != nil || !strings.Contains(string(agentsMD), "<!-- fusen:begin -->") || strings.HasPrefix(string(agentsMD), "---") {
-		t.Errorf("AGENTS.md = %q", agentsMD)
+}
+
+func TestEveryAgentGetsTheSkillUnderTheNameOfItsFolder(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	installAll(t, home)
+	_, instructions, _ := strings.Cut(string(plugins.Skill), "\nname: fusen\n")
+	for _, folder := range []string{
+		".claude/skills/fusen",
+		".codex/skills/" + codexSkillName,
+		".config/opencode/skills/fusen",
+		".pi/agent/skills/fusen",
+		".omp/agent/skills/fusen",
+		".hermes/skills/fusen",
+	} {
+		got, err := os.ReadFile(filepath.Join(home, folder, "SKILL.md"))
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		want := "---\nname: " + filepath.Base(folder) + "\n" + instructions
+		if string(got) != want {
+			t.Errorf("%s holds %q, want %q", folder, got, want)
+		}
+	}
+}
+
+func TestInstallNeverTouchesAgentsMD(t *testing.T) {
+	t.Parallel()
+	const mine = "# Mine\n\nNo tabs.  \n\n"
+	const olderNote = "<!-- fusen:begin -->\nopen pages\n<!-- fusen:end -->\n"
+	for name, text := range map[string]string{"mine": mine, "with an older fusen's note": mine + olderNote} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			file := filepath.Join(home, ".codex", "AGENTS.md")
+			writeFile(t, file, text)
+			installAll(t, home)
+			got, err := os.ReadFile(file)
+			if err != nil || string(got) != text {
+				t.Errorf("AGENTS.md holds %q (%v), want it as it was", got, err)
+			}
+			for _, dir := range []string{".config/opencode", ".pi/agent", ".omp/agent"} {
+				_, err := os.Stat(filepath.Join(home, dir, "AGENTS.md"))
+				if !os.IsNotExist(err) {
+					t.Errorf("%s has an AGENTS.md now (%v)", dir, err)
+				}
+			}
+		})
 	}
 }
 
@@ -207,28 +254,6 @@ func TestInstallKeepsPermissionsAndSymlinks(t *testing.T) {
 	readJSON(t, dotfiles, &updated)
 	if len(updated.Hooks["Stop"]) != 1 {
 		t.Errorf("hooks not written through the link: %+v", updated)
-	}
-}
-
-func TestInstructionsReplaceTheirOwnBlockOnly(t *testing.T) {
-	t.Parallel()
-	file := filepath.Join(t.TempDir(), "AGENTS.md")
-	err := os.WriteFile(file, []byte("# Mine\n\n<!-- fusen:begin -->\nold\n<!-- fusen:end -->\n\n## After\n"), 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
-	changes := &ChangeSet{}
-	err = changes.Instructions(file, []byte("---\nname: x\n---\nnew text\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := "# Mine\n\n<!-- fusen:begin -->\nnew text\n<!-- fusen:end -->\n\n## After\n"
-	if string(got) != want {
-		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

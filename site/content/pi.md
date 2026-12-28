@@ -16,7 +16,7 @@ fusen install pi    # or: fusen install omp
 ```
 
 This adds the fusen extension to `~/.pi/agent/extensions/` (or `$PI_CODING_AGENT_DIR`) for Pi, or
-`~/.omp/agent/extensions/` for oh-my-pi, and a short note to `AGENTS.md` there. Restart Pi, or run
+`~/.omp/agent/extensions/` for oh-my-pi, and a skill to `skills/` next to it. Restart Pi, or run
 `/reload`.
 
 ## What you see
