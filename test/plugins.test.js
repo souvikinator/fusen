@@ -41,7 +41,7 @@ function installPlugins() {
   installed.opencode = path.join(tmp, 'config', 'opencode', 'plugins', 'fusen.js');
   installed.pi = path.join(tmp, 'pi', 'extensions', 'fusen.ts');
   installed.omp = path.join(agentHome, '.omp', 'agent', 'extensions', 'fusen.ts');
-  installed.hermes = path.join(tmp, 'hermes', 'plugins', 'fusen', '__init__.py');
+  installed.hermes = path.join(tmp, 'hermes', 'plugins', 'fusen-bridge', '__init__.py');
 }
 
 const WAIT_MS = 5000;

@@ -112,13 +112,46 @@ func TestServeLeavesAnAgentAloneThatOnlyHasTheSkill(t *testing.T) {
 		}
 	}
 	c.refresh(filepath.Dir(c.binary))
-	for _, file := range []string{c.settings, filepath.Join(c.home, ".hermes", "plugins", "fusen", "__init__.py")} {
+	for _, file := range []string{c.settings, filepath.Join(c.home, ".hermes", "plugins", "fusen-bridge", "__init__.py")} {
 		_, err := os.Stat(file)
 		if !os.IsNotExist(err) {
 			t.Errorf("fusen was wired into an agent that only had its skill: %s (%v)", file, err)
 		}
 	}
 	if strings.Contains(c.log.String(), "updated agent") {
+		t.Errorf("log: %s", c.log.String())
+	}
+}
+
+func TestServeLeavesAnotherHermesPluginCalledFusenAlone(t *testing.T) {
+	t.Parallel()
+	c := newRefreshCase(t)
+	hermes := filepath.Join(c.home, ".hermes")
+	files := map[string]string{
+		filepath.Join(hermes, "plugins", "fusen", "plugin.yaml"): "name: fusen\nversion: '1.1.0'\ndescription: Notes pinned to conversations.\n",
+		filepath.Join(hermes, "plugins", "fusen", "__init__.py"): "NOTES = True\n",
+		filepath.Join(hermes, "config.yaml"):                     "plugins:\n  enabled:\n    - fusen\n",
+	}
+	for file, content := range files {
+		err := os.MkdirAll(filepath.Dir(file), 0o750)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = os.WriteFile(file, []byte(content), 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	c.refresh(filepath.Dir(c.binary))
+
+	for file, want := range files {
+		got, err := os.ReadFile(file)
+		if err != nil || string(got) != want {
+			t.Errorf("%s holds %q (%v), want %q", file, got, err, want)
+		}
+	}
+	if strings.Contains(c.log.String(), "Hermes") {
 		t.Errorf("log: %s", c.log.String())
 	}
 }

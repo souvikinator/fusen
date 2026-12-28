@@ -15,7 +15,7 @@ fusen install hermes
 
 This adds to `~/.hermes` (or `$HERMES_HOME`):
 
-- the fusen plugin, in `plugins/fusen/`
+- the fusen plugin, in `plugins/fusen-bridge/`
 - the fusen skill, in `skills/fusen/`
 - a few lines in `config.yaml` that switch the plugin on and let it start turns
   (`allow_gateway_injection`). fusen uses that for your comments and nothing else. The rest of the
@@ -39,8 +39,8 @@ Newer Hermes runs its chats in a background service. We tried 1.0.8, and it chan
 ## Good to know
 
 - You need Hermes {{< min-version "hermes" >}} or newer.
-- If you switch the plugin off with `hermes plugins disable fusen`, fusen leaves it off. Switch it on
-  again with `hermes plugins enable fusen`.
+- If you switch the plugin off with `hermes plugins disable fusen-bridge`, fusen leaves it off. Switch it on
+  again with `hermes plugins enable fusen-bridge`.
 - Before Hermes 1.0.5, the page can keep saying the agent is working after a model call failed. Send
   Hermes any message and it goes on.
 - Hermes has to run its commands on your computer, as it does unless you changed
