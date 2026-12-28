@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { AGENTS } from '../agents/index.js';
 import { base } from './base.js';
 import { terminalChats } from './chat.js';
-import { handOvers, startModel, transcript } from './fake-model.js';
+import { handOvers, startModel, transcript, wasTold } from './fake-model.js';
 import { reviewPage } from './review-page.js';
 
 const run = promisify(execFile);
@@ -107,6 +107,7 @@ function createWorld({ sandbox, agent, version, env, model, page, chats }) {
     outage,
     headless,
     handOvers: (body) => handOvers(model, body),
+    modelWasTold: (text) => wasTold(model, text),
     // Without a hook on a failed model call, fusen never learns that the turn ended.
     reportsFailedTurns: !isOlder(version, agent.failedTurnsSince ?? version),
   };

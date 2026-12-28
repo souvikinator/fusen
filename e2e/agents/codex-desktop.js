@@ -12,6 +12,7 @@ export const codexDesktop = {
   shell: codex.shell,
   shellCall: codex.shellCall,
   sessionVariable: codex.sessionVariable,
+  skillCue: codex.skillCue,
   chatsIn: codexAppChats,
 
   async setUp(sandbox, modelURL) {

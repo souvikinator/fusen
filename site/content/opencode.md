@@ -16,7 +16,7 @@ fusen install opencode
 ```
 
 This adds the fusen plugin to `~/.config/opencode/plugins/` (or `$XDG_CONFIG_HOME/opencode`) and a
-short note to `AGENTS.md` there. Restart OpenCode to load the plugin.
+skill to `skills/` there. Restart OpenCode to load them.
 
 ## What you see
 
