@@ -152,10 +152,11 @@ const SOURCES = {
 };
 
 // Hermes' plugin is Python, so its host is a process: hermes-host.py loads the plugin and says what it does.
-async function hermesHost(file, key = 'chat-key') {
+async function hermesHost(t, file, key = 'chat-key') {
   const child = spawn('python3', [path.join(ROOT, 'test', 'hermes-host.py'), file, key], {
     stdio: ['pipe', 'pipe', 'inherit'],
   });
+  t.after(() => child.kill());
   const said = createInterface({ input: child.stdout });
   const fake = { delivered: [], keys: [], notices: [], currentIds: [] };
   const { promise: ready, resolve } = Promise.withResolvers();
@@ -188,10 +189,23 @@ async function hermesHost(file, key = 'chat-key') {
 }
 
 // A fake agent host around an installed plugin: the same calls whichever agent it is.
-async function host(agent, file) {
+async function host(t, agent, file) {
   if (agent === 'hermes') {
-    return hermesHost(file);
+    return hermesHost(t, file);
   }
+  const fake = await inProcessHost(agent, file);
+  const sessions = new Set();
+  t.after(() => Promise.all([...sessions].map((session) => fake.remove(session))));
+  return {
+    ...fake,
+    startTurn: (session) => {
+      sessions.add(session);
+      return fake.startTurn(session);
+    },
+  };
+}
+
+async function inProcessHost(agent, file) {
   const delivered = [];
   const notices = [];
   let isFailing = false;
@@ -319,8 +333,8 @@ after(async () => {
 });
 
 for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
-  test(`the ${agent} plugin signals a turn, listens through it and hands comments over after it ends`, async () => {
-    const fake = await host(agent, installedFiles()[agent]);
+  test(`the ${agent} plugin signals a turn, listens through it and hands comments over after it ends`, async (t) => {
+    const fake = await host(t, agent, installedFiles()[agent]);
     const session = `${agent}-turn`;
     const pageId = await openPage(`${agent}-turn.html`, session);
     fake.startTurn(session);
@@ -341,8 +355,8 @@ for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
     await removePage(pageId);
   });
 
-  test(`the ${agent} plugin reconnects after fusen restarts`, { timeout: 30_000 }, async () => {
-    const fake = await host(agent, installedFiles()[agent]);
+  test(`the ${agent} plugin reconnects after fusen restarts`, { timeout: 30_000 }, async (t) => {
+    const fake = await host(t, agent, installedFiles()[agent]);
     const session = `${agent}-restart`;
     const pageId = await openPage(`${agent}-restart.html`, session);
     fake.startTurn(session);
@@ -358,8 +372,8 @@ for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
     await removePage(pageId);
   });
 
-  test(`the ${agent} plugin releases the comments when it cannot post them`, async () => {
-    const fake = await host(agent, installedFiles()[agent]);
+  test(`the ${agent} plugin releases the comments when it cannot post them`, async (t) => {
+    const fake = await host(t, agent, installedFiles()[agent]);
     const session = `${agent}-failed`;
     const pageId = await openPage(`${agent}-failed.html`, session);
     fake.failDelivery(true);
@@ -383,8 +397,8 @@ for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
 }
 
 for (const agent of ['pi', 'omp']) {
-  test(`the ${agent} plugin has a listener from the turn start, and hands over only once it hears the turn end`, async () => {
-    const fake = await host(agent, installedFiles()[agent]);
+  test(`the ${agent} plugin has a listener from the turn start, and hands over only once it hears the turn end`, async (t) => {
+    const fake = await host(t, agent, installedFiles()[agent]);
     const session = `${agent}-cut`;
     const pageId = await openPage(`${agent}-cut.html`, session);
     fake.startTurn(session);
@@ -402,9 +416,9 @@ for (const agent of ['pi', 'omp']) {
 }
 
 for (const agent of ['pi', 'omp']) {
-  test(`the ${agent} plugin reads nothing from Pi's context once the turn's events returned`, async () => {
+  test(`the ${agent} plugin reads nothing from Pi's context once the turn's events returned`, async (t) => {
     const { file, lines, pids } = stubbed(agent);
-    const fake = await host(agent, file);
+    const fake = await host(t, agent, file);
     const rejections = [];
     const onRejection = (reason) => {
       rejections.push(reason);
@@ -438,9 +452,9 @@ test('the OpenCode plugin gives shell commands the session id, and leaves plain 
   assert.deepEqual(plainTerminal.env, { PATH: '/bin' });
 });
 
-test('the Hermes plugin starts a turn in the chat the comments are for', async () => {
+test('the Hermes plugin starts a turn in the chat the comments are for', async (t) => {
   const { file, lines, pids } = stubbed('hermes');
-  const fake = await hermesHost(file, 'agent:main:desk');
+  const fake = await hermesHost(t, file, 'agent:main:desk');
   fake.startTurn('s1');
   assert.ok(await waitUntil(() => pids('listen').length === 1));
   fake.endTurn('s1');
@@ -449,12 +463,11 @@ test('the Hermes plugin starts a turn in the chat the comments are for', async (
   assert.ok(await waitUntil(() => lines().includes('answered ok')));
   assert.deepEqual(fake.keys, ['agent:main:desk']);
   assert.deepEqual(fake.currentIds, [], 'Hermes keeps the session id of a chat with a key right');
-  fake.remove('s1');
 });
 
-test("the Hermes plugin gives a terminal chat's commands its own session id at every turn", async () => {
+test("the Hermes plugin gives a terminal chat's commands its own session id at every turn", async (t) => {
   const { file, lines, pids } = stubbed('hermes');
-  const fake = await hermesHost(file, '');
+  const fake = await hermesHost(t, file, '');
   fake.startTurn('s1');
   assert.ok(await waitUntil(() => pids('listen').length === 1));
   fake.endTurn('s1');
@@ -465,11 +478,10 @@ test("the Hermes plugin gives a terminal chat's commands its own session id at e
   fake.startTurn('s1');
   assert.ok(await waitUntil(() => fake.currentIds.length === 2));
   assert.deepEqual(fake.currentIds, ['s1', 's1']);
-  fake.remove('s1');
 });
 
-test('the Pi extension tells the user when fusen refuses it', async () => {
-  const fake = await host('pi', installed.pi);
+test('the Pi extension tells the user when fusen refuses it', async (t) => {
+  const fake = await host(t, 'pi', installed.pi);
   const keyFile = path.join(home, 'key');
   const key = fs.readFileSync(keyFile, 'utf8');
   fs.writeFileSync(keyFile, 'not the key');
@@ -480,7 +492,6 @@ test('the Pi extension tells the user when fusen refuses it', async () => {
   } finally {
     fs.writeFileSync(keyFile, key);
   }
-  fake.remove('pi-refused');
 });
 
 // A stand-in for fusen that logs what the plugin runs, and says it is listening, or hands over comments,
@@ -489,7 +500,6 @@ const STUB = String.raw`#!${process.execPath}
 const fs = require('node:fs');
 const [, , , event, , , , session] = process.argv;
 const log = (line) => fs.appendFileSync(process.env.STUB_LOG, line + '\n');
-log(event + ' ' + session + ' ' + process.pid);
 if (event === 'listen' && process.env.STUB_LISTENER !== 'closes') {
   process.on('SIGUSR1', () => {
     log('listening ' + session);
@@ -503,8 +513,9 @@ if (event === 'listen' && process.env.STUB_LISTENER !== 'closes') {
     log('answered ' + chunk.toString().trim());
     process.exit(0);
   });
-  setInterval(() => {}, 1_000_000);
+  process.stdin.on('end', () => process.exit(0));
 }
+log(event + ' ' + session + ' ' + process.pid);
 `;
 
 function stubbed(agent) {
@@ -538,9 +549,9 @@ const isAlive = (pid) => {
 };
 
 for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
-  test(`the ${agent} plugin runs turn-ended only after its listener said it is listening`, async () => {
+  test(`the ${agent} plugin runs turn-ended only after its listener said it is listening`, async (t) => {
     const { file, lines, pids } = stubbed(agent);
-    const fake = await host(agent, file);
+    const fake = await host(t, agent, file);
     fake.startTurn('s1');
     assert.ok(await waitUntil(() => pids('listen').length === 1), 'a turn start spawns hook listen');
     fake.endTurn('s1');
@@ -548,12 +559,11 @@ for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
     assert.ok(await waitUntil(() => lines().some((line) => line.startsWith('turn-ended s1'))));
     const events = lines().map((line) => line.split(' ', 1)[0]);
     assert.deepEqual(events, ['listen', 'listening', 'turn-ended']);
-    fake.remove('s1');
   });
 
-  test(`the ${agent} plugin tells fusen about back-to-back turns in the order they happened`, async () => {
+  test(`the ${agent} plugin tells fusen about back-to-back turns in the order they happened`, async (t) => {
     const { file, lines, pids } = stubbed(agent);
-    const fake = await host(agent, file);
+    const fake = await host(t, agent, file);
     fake.startTurn('s1');
     assert.ok(await waitUntil(() => pids('listen').length === 1));
     fake.endTurn('s1');
@@ -562,26 +572,24 @@ for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
     assert.ok(await waitUntil(() => pids('listen').length === 2), 'the next turn gets its listener');
     const events = lines().map((line) => line.split(' ', 1)[0]);
     assert.deepEqual(events, ['listen', 'listening', 'turn-ended', 'listen'], 'the end reaches fusen first');
-    fake.remove('s1');
   });
 
-  test(`the ${agent} plugin runs turn-ended when its listener closed without saying it is listening`, async () => {
+  test(`the ${agent} plugin runs turn-ended when its listener closed without saying it is listening`, async (t) => {
     process.env.STUB_LISTENER = 'closes';
     try {
       const { file, lines } = stubbed(agent);
-      const fake = await host(agent, file);
+      const fake = await host(t, agent, file);
       fake.startTurn('s1');
       fake.endTurn('s1');
       assert.ok(await waitUntil(() => lines().some((line) => line.startsWith('turn-ended s1'))));
-      fake.remove('s1');
     } finally {
       delete process.env.STUB_LISTENER;
     }
   });
 
-  test(`the ${agent} plugin delivers the listener's comments and answers ok, or failed`, async () => {
+  test(`the ${agent} plugin delivers the listener's comments and answers ok, or failed`, async (t) => {
     const { file, lines, pids } = stubbed(agent);
-    const fake = await host(agent, file);
+    const fake = await host(t, agent, file);
     fake.startTurn('s1');
     assert.ok(await waitUntil(() => pids('listen').length === 1));
     fake.endTurn('s1');
@@ -598,12 +606,11 @@ for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
     process.kill(pids('listen')[1], 'SIGUSR2');
     assert.ok(await waitUntil(() => lines().includes('answered failed')));
     assert.ok(await waitUntil(() => fake.notices.length === 1), 'the user is told');
-    fake.remove('s1');
   });
 
-  test(`the ${agent} plugin holds a hand-over made mid turn until the turn ends`, async () => {
+  test(`the ${agent} plugin holds a hand-over made mid turn until the turn ends`, async (t) => {
     const { file, lines, pids } = stubbed(agent);
-    const fake = await host(agent, file);
+    const fake = await host(t, agent, file);
     fake.startTurn('s1');
     assert.ok(await waitUntil(() => pids('listen').length === 1));
     process.kill(pids('listen')[0], 'SIGUSR1');
@@ -614,12 +621,11 @@ for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
     fake.endTurn('s1');
     assert.ok(await waitUntil(() => lines().includes('answered ok')));
     assert.deepEqual(fake.delivered, ['comments']);
-    fake.remove('s1');
   });
 
-  test(`the ${agent} plugin does not kill a listener when a newer turn starts, only on shutdown`, async () => {
+  test(`the ${agent} plugin does not kill a listener when a newer turn starts, only on shutdown`, async (t) => {
     const { file, pids } = stubbed(agent);
-    const fake = await host(agent, file);
+    const fake = await host(t, agent, file);
     fake.startTurn('s1');
     assert.ok(await waitUntil(() => pids('listen').length === 1));
     process.kill(pids('listen')[0], 'SIGUSR1');
@@ -635,9 +641,9 @@ for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
   });
 }
 
-test('the oh-my-pi extension stops listening for a chat once a new one takes its window', async () => {
+test('the oh-my-pi extension stops listening for a chat once a new one takes its window', async (t) => {
   const { file, pids } = stubbed('omp');
-  const fake = await host('omp', file);
+  const fake = await host(t, 'omp', file);
   fake.startTurn('s1');
   assert.ok(await waitUntil(() => pids('listen').length === 1));
   const [listener] = pids('listen');
@@ -651,5 +657,4 @@ test('the oh-my-pi extension stops listening for a chat once a new one takes its
   assert.ok(await waitUntil(() => !isAlive(listener)), 'the old chat has nobody to answer it');
   fake.startTurn('next');
   assert.ok(await waitUntil(() => pids('listen').length === 2), 'the new chat gets a listener of its own');
-  fake.remove('next');
 });
