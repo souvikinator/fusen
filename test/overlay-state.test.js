@@ -37,6 +37,7 @@ import {
   personName,
   placeOf,
   initialUi,
+  isSiteOnBar,
   isSpotGone,
   isUnanswered,
   isUnread,
@@ -540,10 +541,14 @@ test('the bar and the menu per viewer', () => {
   assert.deepEqual(menuRows('phone', {}), ['theme', 'fold']);
 });
 
-test('a build that names its website links to it last in the menu, under Hide toolbar', () => {
+test('the website is last in the owner’s menu, and on the bar itself for a collaborator', () => {
   const site = { hasSite: true };
   assert.deepEqual(menuRows('owner', site), ['theme', 'fold', 'website']);
-  assert.deepEqual(menuRows('guest', site), ['name', 'theme', 'fold', 'website']);
+  assert.deepEqual(menuRows('phone', site), ['theme', 'fold', 'website']);
+  assert.deepEqual(menuRows('guest', site), ['name', 'theme', 'fold']);
+  assert.equal(isSiteOnBar('owner'), false);
+  assert.equal(isSiteOnBar('phone'), false);
+  assert.equal(isSiteOnBar('guest'), true);
 });
 
 test('an update on offer puts its row on top of the owner menu only', () => {

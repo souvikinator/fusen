@@ -17,6 +17,7 @@ const KNOWN = {
   'web/overlay/components.js': ['href=${'], // a markdown link: http, https or mailto only
   'web/overlay/share.js': ['href=${', '.href = '], // a fixed docs section on fusen's website; the downloaded copy's blob
   'web/overlay/palette.js': ['href=${'], // fusen's website, from the build
+  'web/overlay/bar.js': ['href=${'], // the same
   'web/overlay/home.js': ['href=${'], // the same
 };
 

@@ -25,6 +25,8 @@ People just open the link. They don't need an account or fusen.
 | Comment and reply         | Share the page       |
 | Delete their own messages | See your other pages |
 
+Their toolbar has a small **fusen** link to this website. Yours doesn't.
+
 ## Talk it through
 
 The first time someone comments, they type their name. You see them on your toolbar, and their

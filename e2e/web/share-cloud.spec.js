@@ -239,6 +239,7 @@ test('the owner’s phone has owner rights: private messages, and deleting what 
   const phone = await openOnPhone({ page, sandbox, review, join });
 
   await expect(presence(phone.page).faces).toHaveAccessibleName('2 here: you, Ana');
+  await expect(phone.page.locator('.toolbar').getByRole('link')).toHaveCount(0);
   await expect(presence(guest.page).faces).toHaveAccessibleName('2 here: you, Owner');
   await expect(phone.pins).toHaveCount(2);
   await phone.openThread(1);

@@ -428,6 +428,8 @@ const BAR_TOOLS = {
 
 export const barTools = (viewer, isFolded) => (isFolded ? [] : BAR_TOOLS[viewer]);
 
+export const isSiteOnBar = (viewer) => viewer === 'guest';
+
 export function menuRows(viewer, { canUpdate = false, hasSite = false }) {
   const rows = [];
   if (viewer === 'owner' && canUpdate) {
@@ -437,7 +439,7 @@ export function menuRows(viewer, { canUpdate = false, hasSite = false }) {
     rows.push('name');
   }
   rows.push('theme', 'fold');
-  if (hasSite) {
+  if (hasSite && !isSiteOnBar(viewer)) {
     rows.push('website');
   }
   return rows;
