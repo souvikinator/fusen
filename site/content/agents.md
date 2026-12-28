@@ -20,6 +20,10 @@ It works the same way in all of them. You comment on the page. The comment arriv
 message in the agent session that opened the page, even if the agent was idle. The agent edits the
 file, the page reloads, and the agent answers under your comment.
 
+The skill tells the agent when to open a page in fusen. Older versions of fusen put a note in `AGENTS.md`
+for that. fusen no longer uses that note and leaves it where it is, so you can delete it: it's the part from
+`<!-- fusen:begin -->` to `<!-- fusen:end -->`.
+
 fusen starts, if it isn't running yet, and listens from the first message you send in a session. If
 you quit an agent, the page says it isn't connected. Open the session again and send it a message:
 comments you sent in between arrive then. Two agents don't need that message:

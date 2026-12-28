@@ -139,7 +139,7 @@ func TestEveryAgentGetsTheSkillUnderTheNameOfItsFolder(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	installAll(t, home)
-	_, instructions, _ := strings.Cut(string(plugins.Skill), "\nname: fusen\n")
+	_, instructions, _ := strings.Cut(string(plugins.Skill(plugins.SkillName)), "\nname: fusen\n")
 	for _, folder := range []string{
 		".claude/skills/fusen",
 		".codex/skills/" + codexSkillName,

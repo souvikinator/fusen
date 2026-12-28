@@ -10,6 +10,7 @@ import (
 	"regexp"
 
 	"github.com/souvikinator/fusen/internal/safefile"
+	"github.com/souvikinator/fusen/plugins"
 )
 
 var (
@@ -88,7 +89,7 @@ var claude = Driver{
 		if err != nil {
 			return "", err
 		}
-		err = in.Changes.Skill(filepath.Join(dir, "skills"), skillName)
+		err = in.Changes.Skill(dir, plugins.SkillName)
 		if err != nil {
 			return "", err
 		}
@@ -101,7 +102,6 @@ var hooksTurnedOff = regexp.MustCompile(`(?m)^\s*(?:codex_)?hooks\s*=\s*false`)
 // promptEvent is the hook that runs when a turn starts from a typed prompt.
 const promptEvent = "UserPromptSubmit"
 
-// Codex shows its model only the names of skills, so the name has to say when to use it.
 const codexSkillName = "html-pages-reports-and-mockups-with-fusen"
 
 func codexDir(in *InstallContext) string { return in.dir("CODEX_HOME", ".codex") }
@@ -128,7 +128,7 @@ var codex = Driver{
 		if err != nil {
 			return "", err
 		}
-		err = in.Changes.Skill(filepath.Join(dir, "skills"), codexSkillName)
+		err = in.Changes.Skill(dir, codexSkillName)
 		if err != nil {
 			return "", err
 		}
@@ -185,7 +185,7 @@ func installPlugin(in *InstallContext, dir, kind, file string, template []byte, 
 	if err != nil {
 		return err
 	}
-	return in.Changes.Skill(filepath.Join(dir, "skills"), skillName)
+	return in.Changes.Skill(dir, plugins.SkillName)
 }
 
 var pi = Driver{
@@ -235,7 +235,7 @@ var hermes = Driver{
 		if err != nil {
 			return "", err
 		}
-		err = in.Changes.Skill(filepath.Join(dir, "skills"), skillName)
+		err = in.Changes.Skill(dir, plugins.SkillName)
 		if err != nil {
 			return "", err
 		}

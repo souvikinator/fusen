@@ -35,18 +35,15 @@ func (c *ChangeSet) Write(file string, content []byte) error {
 	return c.replace(file, old, exists, content)
 }
 
-const skillName = "fusen"
-
-// Skill puts fusen's skill in a folder of skills. Finding one there doesn't mean fusen is installed in the agent:
+// Skill puts fusen's skill in an agent's folder. Finding one there doesn't mean fusen is installed in the agent:
 // skills.sh and the plugin lists bring the skill alone.
-func (c *ChangeSet) Skill(folder, name string) error {
-	file := filepath.Join(folder, name, "SKILL.md")
+func (c *ChangeSet) Skill(dir, name string) error {
+	file := filepath.Join(dir, "skills", name, "SKILL.md")
 	old, exists, err := safefile.Read(file)
 	if err != nil {
 		return err
 	}
-	skill := bytes.Replace(plugins.Skill, []byte("\nname: "+skillName+"\n"), []byte("\nname: "+name+"\n"), 1)
-	return c.replace(file, old, exists, skill)
+	return c.replace(file, old, exists, plugins.Skill(name))
 }
 
 func (c *ChangeSet) replace(file string, old []byte, exists bool, content []byte) error {

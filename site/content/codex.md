@@ -16,7 +16,8 @@ fusen install codex
 ```
 
 This adds fusen's hooks to `~/.codex/hooks.json` (or `$CODEX_HOME`) and a skill to
-`~/.codex/skills/`. Then:
+`~/.codex/skills/`, named `html-pages-reports-and-mockups-with-fusen`. Codex picks skills by their
+name, so it says what fusen is for. Then:
 
 1. Restart any Codex sessions that are open.
 2. Codex asks you to review new hooks. Open `/hooks` and trust fusen's, on Stop and
