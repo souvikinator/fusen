@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const OWNED = [
   '.claude/skills/fusen/SKILL.md',
-  '.codex/skills/open-html-with-fusen/SKILL.md',
+  '.codex/skills/html-reports-and-mockups-with-fusen/SKILL.md',
   '.config/opencode/plugins/fusen.js',
   '.config/opencode/skills/fusen/SKILL.md',
   '.hermes/plugins/fusen/__init__.py',

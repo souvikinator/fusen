@@ -86,7 +86,7 @@ export const codex = {
   shell: 'exec_command',
   shellCall: (command) => ({ name: 'exec_command', arguments: JSON.stringify({ cmd: command }) }),
   sessionVariable: 'CODEX_SESSION_ID',
-  skillCue: '- open-html-with-fusen: ',
+  skillCue: '- html-reports-and-mockups-with-fusen: ',
 
   async setUp(sandbox, modelURL) {
     const env = await setUpCodex(sandbox, modelURL, { program: 'codex', model: 'gpt-5.6' });
