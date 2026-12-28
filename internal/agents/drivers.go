@@ -227,11 +227,11 @@ var hermes = Driver{
 		if err != nil {
 			return "", fmt.Errorf("write the hermes plugin: %w", err)
 		}
-		err = in.Changes.Write(filepath.Join(dir, "plugins", "fusen", "__init__.py"), plugin)
+		err = in.Changes.Write(filepath.Join(dir, "plugins", hermesPluginName, "__init__.py"), plugin)
 		if err != nil {
 			return "", err
 		}
-		err = in.Changes.Write(filepath.Join(dir, "plugins", "fusen", "plugin.yaml"), hermesManifest)
+		err = in.Changes.Write(filepath.Join(dir, "plugins", hermesPluginName, "plugin.yaml"), hermesManifest)
 		if err != nil {
 			return "", err
 		}

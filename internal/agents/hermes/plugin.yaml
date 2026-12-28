@@ -1,3 +1,3 @@
-name: fusen
+name: fusen-bridge
 version: '1.0.0'
 description: Brings the comments you leave on a page in fusen back into the chat that opened it.

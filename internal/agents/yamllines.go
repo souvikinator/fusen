@@ -29,14 +29,14 @@ func addYAML(text []byte, path []string, line string) ([]byte, error) {
 		return append(slices.Clone(text), nestedYAML(path, line, 0)...), nil
 	}
 	key, value, missing := findYAML(document.Content[0], path)
+	if value.Style&yaml.FlowStyle != 0 {
+		return addInlineYAML(text, value, inlineYAML(missing, line))
+	}
 	if key == nil {
-		if value.Kind != yaml.MappingNode || value.Style&yaml.FlowStyle != 0 {
+		if value.Kind != yaml.MappingNode {
 			return nil, errYAMLLayout
 		}
 		return append(slices.Clone(text), nestedYAML(missing, line, 0)...), nil
-	}
-	if value.Kind == yaml.SequenceNode && value.Style&yaml.FlowStyle != 0 {
-		return addToInlineList(text, value, strings.TrimPrefix(line, "- "))
 	}
 	indent, err := yamlIndentUnder(key, value)
 	if err != nil {
@@ -73,7 +73,7 @@ func yamlIndentUnder(key, value *yaml.Node) (int, error) {
 	switch {
 	case value.Kind == yaml.ScalarNode && value.Tag == "!!null" && value.Value == "":
 		return key.Column - 1 + yamlIndent, nil
-	case value.Style&yaml.FlowStyle != 0 || value.Kind != yaml.MappingNode && value.Kind != yaml.SequenceNode:
+	case value.Kind != yaml.MappingNode && value.Kind != yaml.SequenceNode:
 		return 0, errYAMLLayout
 	default:
 		return value.Column - 1, nil
@@ -90,13 +90,27 @@ func nestedYAML(keys []string, line string, indent int) []byte {
 	return out.Bytes()
 }
 
-// addToInlineList puts item first in a list written as [a, b].
-func addToInlineList(text []byte, list *yaml.Node, item string) ([]byte, error) {
-	at := lineEnd(text, list.Line-1) + list.Column
-	if at > len(text) || text[at-1] != '[' {
+// inlineYAML writes what nestedYAML does on one line, as a: {b: 1} or a: [b].
+func inlineYAML(keys []string, line string) string {
+	item, inList := strings.CutPrefix(line, "- ")
+	for _, key := range slices.Backward(keys) {
+		if inList {
+			item = key + ": [" + item + "]"
+		} else {
+			item = key + ": {" + item + "}"
+		}
+		inList = false
+	}
+	return item
+}
+
+// addInlineYAML puts item first in a list or a map written as [a, b] or {a: 1}.
+func addInlineYAML(text []byte, value *yaml.Node, item string) ([]byte, error) {
+	at := lineEnd(text, value.Line-1) + value.Column
+	if at > len(text) || text[at-1] != '[' && text[at-1] != '{' {
 		return nil, errYAMLLayout
 	}
-	if len(list.Content) > 0 {
+	if len(value.Content) > 0 {
 		item += ", "
 	}
 	return slices.Insert(slices.Clone(text), at, []byte(item)...), nil

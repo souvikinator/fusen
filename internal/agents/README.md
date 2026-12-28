@@ -227,8 +227,8 @@ woken turn runs `listen` again, which starts the next listener.
 ### Hermes
 
 A Hermes plugin runs only if `config.yaml` names it under `plugins.enabled`, and may only start turns
-with `plugins.entries.fusen.allow_gateway_injection`. `install` adds both, unless somebody switched
-the plugin off (`hermes plugins disable fusen`, or the permission set to `false`): then it says so
+with `plugins.entries.fusen-bridge.allow_gateway_injection`. `install` adds both, unless somebody switched
+the plugin off (`hermes plugins disable fusen-bridge`, or the permission set to `false`): then it says so
 and changes nothing.
 
 Where a chat runs decides what the plugin has to do:

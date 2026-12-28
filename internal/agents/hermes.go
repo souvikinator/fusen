@@ -10,8 +10,10 @@ import (
 	"github.com/souvikinator/fusen/internal/safefile"
 )
 
-var errHermesConfig = errors.New("fusen can't add its plugin to it: run `hermes plugins enable fusen` and " +
-	"`hermes config set plugins.entries.fusen.allow_gateway_injection true` instead")
+const hermesPluginName = "fusen-bridge"
+
+var errHermesConfig = errors.New("fusen can't add its plugin to it: run `hermes plugins enable " + hermesPluginName + "` and " +
+	"`hermes config set plugins.entries." + hermesPluginName + ".allow_gateway_injection true` instead")
 
 // hermesSettings is the part of Hermes' config.yaml that says which plugins run and what they may do.
 type hermesSettings struct {
@@ -42,7 +44,7 @@ func readHermesSwitch(config []byte) (hermesSwitch, error) {
 	var entry struct {
 		MayStartTurns *bool `yaml:"allow_gateway_injection"`
 	}
-	node, ok := settings.Plugins.Entries["fusen"]
+	node, ok := settings.Plugins.Entries[hermesPluginName]
 	if ok {
 		err = node.Decode(&entry)
 		if err != nil {
@@ -50,8 +52,8 @@ func readHermesSwitch(config []byte) (hermesSwitch, error) {
 		}
 	}
 	return hermesSwitch{
-		enabled:       slices.Contains(settings.Plugins.Enabled, "fusen"),
-		disabled:      slices.Contains(settings.Plugins.Disabled, "fusen"),
+		enabled:       slices.Contains(settings.Plugins.Enabled, hermesPluginName),
+		disabled:      slices.Contains(settings.Plugins.Disabled, hermesPluginName),
 		mayStartTurns: entry.MayStartTurns,
 	}, nil
 }
@@ -81,13 +83,13 @@ func (c *ChangeSet) HermesPlugin(file string) (off bool, err error) {
 func switchedOn(config []byte, before hermesSwitch) ([]byte, error) {
 	var err error
 	if before.mayStartTurns == nil {
-		config, err = addYAML(config, []string{"plugins", "entries", "fusen"}, "allow_gateway_injection: true")
+		config, err = addYAML(config, []string{"plugins", "entries", hermesPluginName}, "allow_gateway_injection: true")
 		if err != nil {
 			return nil, err
 		}
 	}
 	if !before.enabled {
-		config, err = addYAML(config, []string{"plugins", "enabled"}, "- fusen")
+		config, err = addYAML(config, []string{"plugins", "enabled"}, "- "+hermesPluginName)
 		if err != nil {
 			return nil, err
 		}

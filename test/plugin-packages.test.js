@@ -34,7 +34,7 @@ test('the Hermes plugin in the repo is the one its script makes', () => {
   assert.deepEqual(filesIn(path.join(ROOT, HERMES)), filesIn(path.join(built, HERMES)), 'run `make plugin-packages`');
 });
 
-test('the Hermes plugin is not called fusen: Hermes names its folder after it, and `fusen install` owns that one', () => {
+test('the Hermes plugin has a name that neither the catalog nor `fusen install` uses already', () => {
   assert.equal(readJSON(built, HERMES, 'plugin.json').name, 'fusen-comments');
 });
 
