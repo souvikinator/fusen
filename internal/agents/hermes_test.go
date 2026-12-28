@@ -49,6 +49,22 @@ func TestHermesConfigGainsOnlyFusensLines(t *testing.T) {
 			"plugins:\n  enabled:\n    - fusen-bridge\n  entries:\n    fusen-bridge:\n      note: hi\n",
 			"plugins:\n  enabled:\n    - fusen-bridge\n  entries:\n    fusen-bridge:\n      allow_gateway_injection: true\n      note: hi\n",
 		},
+		"what `hermes plugins remove` leaves behind": {
+			"plugins:\n  enabled: []\n  entries: {}\n_config_version: 60\n",
+			"plugins:\n  enabled: [fusen-bridge]\n  entries: {fusen-bridge: {allow_gateway_injection: true}}\n_config_version: 60\n",
+		},
+		"inline entries": {
+			"plugins:\n  enabled: [fusen-bridge]\n  entries: {google: {x: 1}}\n",
+			"plugins:\n  enabled: [fusen-bridge]\n  entries: {fusen-bridge: {allow_gateway_injection: true}, google: {x: 1}}\n",
+		},
+		"inline plugins": {
+			"plugins: {clone_timeout_seconds: 300}\n",
+			"plugins: {enabled: [fusen-bridge], entries: {fusen-bridge: {allow_gateway_injection: true}}, clone_timeout_seconds: 300}\n",
+		},
+		"inline settings": {
+			"{model: x}\n",
+			"{plugins: {enabled: [fusen-bridge], entries: {fusen-bridge: {allow_gateway_injection: true}}}, model: x}\n",
+		},
 		"already on": {hermesOn, hermesOn},
 	}
 	for name, c := range cases {
@@ -94,15 +110,13 @@ func TestAHermesPluginSomebodySwitchedOffStaysOff(t *testing.T) {
 func TestAHermesConfigFusenCantAddToIsLeftAlone(t *testing.T) {
 	t.Parallel()
 	for name, config := range map[string]string{
-		"not YAML":            "plugins: [\n",
-		"not settings":        "- a\n- b\n",
-		"plugins inline":      "plugins: {enabled: [google]}\n",
-		"plugins not a map":   "plugins: yes please\n",
-		"enabled not a list":  "plugins:\n  enabled: google\n",
-		"entries all inline":  "plugins:\n  enabled: [fusen-bridge]\n  entries: {google: {x: 1}}\n",
-		"an odd fusen entry":  "plugins:\n  entries:\n    fusen-bridge: hello\n",
-		"an odd permission":   "plugins:\n  entries:\n    fusen-bridge:\n      allow_gateway_injection: maybe\n",
-		"settings all inline": "{model: x}\n",
+		"not YAML":           "plugins: [\n",
+		"not settings":       "- a\n- b\n",
+		"plugins not a map":  "plugins: yes please\n",
+		"enabled not a list": "plugins:\n  enabled: google\n",
+		"entries elsewhere":  "mine: &mine {google: {x: 1}}\nplugins:\n  entries: *mine\n",
+		"an odd fusen entry": "plugins:\n  entries:\n    fusen-bridge: hello\n",
+		"an odd permission":  "plugins:\n  entries:\n    fusen-bridge:\n      allow_gateway_injection: maybe\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
