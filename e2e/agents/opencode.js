@@ -1,13 +1,8 @@
 // OpenCode in a terminal, in both of its major versions.
 import fs from 'node:fs';
 import path from 'node:path';
-import { parse } from 'smol-toml';
 import { freePort } from '../lib/sandbox.js';
 import { runHeadless } from './shared.js';
-
-// The site names the oldest versions fusen supports.
-const listed = parse(fs.readFileSync(new URL('../../site/data/agents.toml', import.meta.url), 'utf8'));
-const oldest = listed.agents.find(({ install }) => install === 'opencode');
 
 // `esc interrupt`, and after the first press `esc again to interrupt`.
 const WORKING = /esc (?:again to )?interrupt/;
@@ -63,7 +58,7 @@ export const opencode = {
   ...terminal,
   column: 'OpenCode 1',
   program: 'opencode',
-  oldest: oldest.min_version,
+  oldest: '1.3.4',
   shell: 'bash',
   shellCall: shellCallTo('bash'),
   // Set by fusen's plugin, not by OpenCode.
@@ -97,7 +92,7 @@ export const opencode2 = {
   column: 'OpenCode 2',
   // npm installs version 2 under this name too.
   program: 'opencode2',
-  oldest: oldest.min_version_2,
+  oldest: '2.0.19',
   shell: 'shell',
   shellCall: shellCallTo('shell'),
   sessionVariable: 'OPENCODE_SESSION_ID',

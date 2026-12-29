@@ -321,8 +321,7 @@ func TestTheOpenCodePluginKnowsEveryOtherSessionVariable(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	in := &InstallContext{Home: home, Getenv: func(string) string { return "" }, Executable: "fusen", Changes: &ChangeSet{}}
-	driver, _ := Named("opencode")
-	_, err := driver.Install(in)
+	_, err := opencode.Install(in)
 	if err != nil {
 		t.Fatal(err)
 	}

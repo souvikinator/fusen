@@ -79,8 +79,7 @@ test('a headless run of a chat with a page answers and exits', async ({ world })
   const said = await world.headless('[[say resumed-done]]', review.session);
 
   expect(said).toContain('resumed-done');
-  // A service that keeps the chat keeps its listener too.
-  if (!turnsSurviveClose || world.agent.quitEndsTheChat) {
+  if (!world.isListeningOnceQuit) {
     await expect.poll(() => world.sandbox.hooksRunning()).toBe('');
   }
   await expect(review.status).toHaveAccessibleName(world.statusOnceQuit);

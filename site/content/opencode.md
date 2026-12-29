@@ -42,5 +42,5 @@ connected and your comments are answered.
 
 - OpenCode may ask you before it edits a file, as it does for any edit. Choose **Allow always**
   and it stops asking.
-- You need OpenCode {{< min-version "opencode" >}} or newer, or with OpenCode 2, {{< min-version "opencode" "min_version_2" >}}
-  or newer. On an older version your comments don't reach the agent.
+- You need OpenCode {{< min-version "opencode" >}} or newer. With OpenCode 2, that's
+  {{< min-version "opencode" "min_version_2" >}} or newer. On an older version your comments don't reach the agent.
