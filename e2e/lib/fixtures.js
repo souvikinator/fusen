@@ -90,12 +90,14 @@ function createWorld({ sandbox, agent, version, env, model, page, chats }) {
   };
 
   const headless = (prompt, session) => agent.headless(prompt, { session, env, cwd: sandbox.project });
+  const isListeningOnceQuit = Boolean(agent.turnsSurviveClose) && !agent.quitEndsTheChat;
 
   return {
     sandbox,
     agent,
     statusOnceClosed: agent.turnsSurviveClose ? LISTENING : NOT_CONNECTED,
-    statusOnceQuit: agent.turnsSurviveClose && !agent.quitEndsTheChat ? LISTENING : NOT_CONNECTED,
+    isListeningOnceQuit,
+    statusOnceQuit: isListeningOnceQuit ? LISTENING : NOT_CONNECTED,
     startChat,
     openPage,
     reviewOf,

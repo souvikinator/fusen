@@ -94,7 +94,9 @@ const conversation = (model) =>
 export const handOvers = (model, body) =>
   conversation(model).filter((message) => message.role === 'user' && textOf(message).includes(`| ${body}`)).length;
 
-export const wasTold = (model, text) => model.getRequests().some(({ body }) => JSON.stringify(body).includes(text));
+// Goes by what the agent sent: `body` is a translation, without what the other form has no place for.
+export const wasTold = (model, text) =>
+  model.getRequests().some(({ requestBody }) => JSON.stringify({ requestBody }).includes(text));
 
 // What the agent asked the model and got from its own commands, for reading after a failure.
 export const transcript = (model) =>
@@ -104,7 +106,7 @@ export const transcript = (model) =>
     .join('\n');
 
 export async function startModel({ shell, shellCall }) {
-  const model = new LLMock({ port: 0, logLevel: 'silent' });
+  const model = new LLMock({ port: 0, logLevel: 'silent', journalBodyCapBytes: 0 });
   const restored = new Set();
   model.on({ predicate: () => true }, (request) => {
     // Agents also ask the model side questions, such as a title for the chat, and give it no shell for those.

@@ -88,6 +88,8 @@ export async function createSandbox() {
     giveInput(running.child, input);
     return running;
   };
+  // Another program of the sandbox, such as an agent's own settings command.
+  const runProgram = (name, args, extra = {}) => run(name, args, { cwd: project, env: { ...env, ...extra } });
   // For a command that keeps running, such as a listener. `remove` ends it.
   const start = (args, input = '') => {
     const child = spawn(program, args, { cwd: project, env, stdio: ['pipe', 'ignore', 'pipe'] });
@@ -140,6 +142,7 @@ export async function createSandbox() {
     env,
     folder,
     fusen,
+    run: runProgram,
     start,
     api,
     serve,

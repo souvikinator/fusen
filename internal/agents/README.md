@@ -19,7 +19,7 @@ internal/agents/
   jsonobject.go     a JSON object that keeps its key order, so settings files keep their layout
   shellwords.go     splits a hook's command into words, to recognise fusen's own hooks
   yamllines.go      adds lines to a YAML file and leaves the rest of it byte for byte alone
-  opencode/plugin.js  runs inside OpenCode (copied in by install, with the binary and agent filled in)
+  opencode/plugin.js  runs inside OpenCode 1 and 2 (copied in by install, with the binary and agent filled in)
   pi/extension.ts     runs inside Pi and oh-my-pi (copied in the same way)
   hermes/plugin.py    runs inside Hermes (copied in the same way, next to its plugin.yaml)
 ```
@@ -137,17 +137,18 @@ with no session is handed to nobody, and `fusen open` says so.
 
 `fusen open` reads the session from its environment (`FromEnvironment`):
 
-| Agent             | Where the session id comes from                                                          |
-| ----------------- | ---------------------------------------------------------------------------------------- |
-| Claude Code       | `CLAUDE_CODE_SESSION_ID`, set on every shell command                                     |
-| Codex             | `CODEX_SESSION_ID`, set on every shell command                                           |
-| Pi, oh-my-pi      | `PI_SESSION_ID`, set by the agent itself (Pi 0.82, oh-my-pi 18.19 or newer)              |
-| OpenCode (1.2.7+) | The plugin's `shell.env` hook sets `FUSEN_SESSION` for every shell command in a session  |
-| Hermes            | `HERMES_SESSION_ID`, set on every shell command (0.21.6 or newer; see [Hermes](#hermes)) |
+| Agent        | Where the session id comes from                                                          |
+| ------------ | ---------------------------------------------------------------------------------------- |
+| Claude Code  | `CLAUDE_CODE_SESSION_ID`, set on every shell command                                     |
+| Codex        | `CODEX_SESSION_ID`, set on every shell command                                           |
+| Pi, oh-my-pi | `PI_SESSION_ID`, set by the agent itself (Pi 0.82, oh-my-pi 18.19 or newer)              |
+| OpenCode 1   | The plugin's `shell.env` hook sets `FUSEN_SESSION` for every shell command in a session  |
+| OpenCode 2   | `OPENCODE_SESSION_ID`, set on every shell command (2.0.19 or newer)                      |
+| Hermes       | `HERMES_SESSION_ID`, set on every shell command (0.21.6 or newer; see [Hermes](#hermes)) |
 
 `FUSEN_SESSION` also works by hand and wins over the others. `PI_SESSION_ID` and `FUSEN_SESSION` name
 a session but not the agent, so they are not in a driver's `SessionVariables`; the listener reports
-the agent name.
+the agent name. The oldest versions of OpenCode are in [`agents.toml`](../../site/data/agents.toml).
 
 ## How the page knows a turn runs
 
@@ -166,9 +167,10 @@ Claude Code's UserPromptSubmit runs `pending-comments`, which answers at once, a
 keeps waiting in the background; a background hook survives Esc. Its Interrupt hook can't run
 background work, which is fine: it only signals `turn-ended`.
 
-The plugins start `listen` when a turn starts (OpenCode: the first `busy` status since the last
-idle; Pi and oh-my-pi: `agent_start`; Hermes: `pre_llm_call`). They run `turn-ended` when it ends
-(OpenCode `session.idle`; Pi and oh-my-pi `agent_end` and `agent_settled`; Hermes `on_session_end`,
+The plugins start `listen` when a turn starts (OpenCode 1: the first `busy` status since the last
+idle; OpenCode 2: `session.execution.started`; Pi and oh-my-pi: `agent_start`; Hermes: `pre_llm_call`).
+They run `turn-ended` when it ends (OpenCode 1 `session.idle`; OpenCode 2 `session.execution.succeeded`,
+`failed` or `interrupted`; Pi and oh-my-pi `agent_end` and `agent_settled`; Hermes `on_session_end`,
 which despite its name follows every turn). A plugin tells fusen about a session's turns
 strictly in the order they happened: `turn-ended` runs only after that turn's listener printed
 `{"listening":true}` or closed, and the next turn's listener starts only after that `turn-ended`
@@ -180,6 +182,20 @@ session is deleted, the agent goes on with another chat, or it shuts down.
 Claude Code doesn't wait for its background hook, so there an end can reach fusen before its start,
 above all when `listen` has fusen to start first. Both hooks name the turn (`prompt_id`), and the server
 takes a turn that has already ended for over when its start comes in.
+
+### OpenCode's two versions
+
+[`opencode/plugin.js`](./opencode/plugin.js) is one file for both. Its `Sessions` class does the work and knows nothing
+of versions; OpenCode 1 calls `server()` and OpenCode 2 calls `setup()`, which only turn that version's events and way of
+prompting into it. Later OpenCode 1 calls `setup()` too, with a context that has no sessions, so it does nothing there.
+
+OpenCode 2 runs the plugin in a background service, once for every folder it has open, and each instance hears the events
+of all sessions. So the instance of a session's folder takes its turn. The service keeps the plugin's code until it is
+restarted, and its turns and listeners go on after the window is closed.
+
+A command OpenCode 2 runs gets `OPENCODE_SESSION_ID`. The service's own environment comes from wherever it was first
+started, which may be inside another agent, so the plugin takes the variables that name another agent's session out of
+every command. Install fills their names in from the drivers.
 
 ### The desktop apps
 

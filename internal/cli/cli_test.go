@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -45,17 +47,32 @@ type world struct {
 	starter func() error
 }
 
+const (
+	firstPort = 20_000
+	portRange = 10_000
+)
+
+var portsTried atomic.Int32
+
+// listenOnOwnPort takes a port below those the system hands out by itself, so nothing else gets it while the world's
+// fusen is off.
+func listenOnOwnPort(t *testing.T) (listener net.Listener, port int) {
+	t.Helper()
+	for {
+		port = firstPort + (os.Getpid()+int(portsTried.Add(1)))%portRange
+		listener, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port))
+		if err == nil {
+			return listener, port
+		}
+		if !errors.Is(err, syscall.EADDRINUSE) {
+			t.Fatal(err)
+		}
+	}
+}
+
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr, ok := listener.Addr().(*net.TCPAddr)
-	if !ok {
-		t.Fatalf("listening on %v, not TCP", listener.Addr())
-	}
-	port := addr.Port
+	listener, port := listenOnOwnPort(t)
 	project, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

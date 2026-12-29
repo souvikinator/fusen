@@ -79,8 +79,10 @@ test('a headless run of a chat with a page answers and exits', async ({ world })
   const said = await world.headless('[[say resumed-done]]', review.session);
 
   expect(said).toContain('resumed-done');
-  await expect.poll(() => world.sandbox.hooksRunning()).toBe('');
-  await expect(review.status).toHaveAccessibleName(/^Agent isn’t connected/);
+  if (!world.isListeningOnceQuit) {
+    await expect.poll(() => world.sandbox.hooksRunning()).toBe('');
+  }
+  await expect(review.status).toHaveAccessibleName(world.statusOnceQuit);
 });
 
 test('two pages of one chat are each answered on their own page', async ({ world }) => {
