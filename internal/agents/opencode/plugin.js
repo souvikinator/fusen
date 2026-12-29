@@ -281,7 +281,8 @@ async function follow(instance, events, report) {
   }
 }
 
-function logToService(error) {
+// OpenCode 2 gives a plugin no logger: this shows where OpenCode prints, which its background service doesn't.
+function printError(error) {
   console.error('fusen:', String(error));
 }
 
@@ -289,11 +290,11 @@ async function followSessions(ctx) {
   const sessions = new Sessions({
     // Throws when OpenCode refuses.
     prompt: (sessionID, text) => ctx.session.prompt({ sessionID, text }),
-    report: logToService,
+    report: printError,
   });
   const stop = new AbortController();
   const events = ctx.event.subscribe({ signal: stop.signal });
-  void follow({ ctx, sessions, elsewhere: new Set() }, events, logToService).catch(logToService);
+  void follow({ ctx, sessions, elsewhere: new Set() }, events, printError).catch(printError);
   // A shell that OpenCode runs belongs to its session, whatever the service was started from. OpenCode sets
   // OPENCODE_SESSION_ID in it itself.
   await ctx.shell.hook('create.before', ({ env }) => {
