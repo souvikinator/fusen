@@ -135,7 +135,7 @@
           <li>
             <span class="tile">{{ partial (printf "agent-logo/%s.html" .install) . }}</span>
             <b>{{ .name }}</b>
-            <span class="version">{{ .min_version }} or newer</span>
+            <span class="version">{{ .min_version }} or newer{{ with .min_version_2 }}, 2: {{ . }}{{ end }}</span>
             <button type="button" data-copy="fusen install {{ .install }}" data-counts="copy_agent_command" aria-label="Copy fusen install {{ .install }}">fusen install {{ .install }}<svg class="ic" aria-hidden="true"><use href="#copy" /></svg></button>
           </li>
           {{ end }}

@@ -143,12 +143,12 @@ with no session is handed to nobody, and `fusen open` says so.
 | Codex        | `CODEX_SESSION_ID`, set on every shell command                                           |
 | Pi, oh-my-pi | `PI_SESSION_ID`, set by the agent itself (Pi 0.82, oh-my-pi 18.19 or newer)              |
 | OpenCode 1   | The plugin's `shell.env` hook sets `FUSEN_SESSION` for every shell command in a session  |
-| OpenCode 2   | `OPENCODE_SESSION_ID`, set on every shell command                                        |
+| OpenCode 2   | `OPENCODE_SESSION_ID`, set on every shell command (2.0.19 or newer)                      |
 | Hermes       | `HERMES_SESSION_ID`, set on every shell command (0.21.6 or newer; see [Hermes](#hermes)) |
 
 `FUSEN_SESSION` also works by hand and wins over the others. `PI_SESSION_ID` and `FUSEN_SESSION` name
 a session but not the agent, so they are not in a driver's `SessionVariables`; the listener reports
-the agent name.
+the agent name. The oldest versions of OpenCode are in [`agents.toml`](../../site/data/agents.toml).
 
 ## How the page knows a turn runs
 

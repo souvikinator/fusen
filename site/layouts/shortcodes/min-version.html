@@ -1,5 +1,6 @@
-{{- /* The oldest version of an agent fusen works with: {{< min-version "claude" >}}. */ -}}
+{{- /* The oldest version of an agent fusen works with: {{< min-version "claude" >}}. A second argument names another
+     field, for an agent with a second oldest version. */ -}}
 {{- $name := .Get 0 -}}
 {{- $found := where hugo.Data.agents.agents "install" $name -}}
 {{- if not $found }}{{ errorf "min-version: no agent %q in data/agents.toml (%s)" $name .Position }}{{ end -}}
-{{- (index $found 0).min_version -}}
+{{- index (index $found 0) (.Get 1 | default "min_version") -}}

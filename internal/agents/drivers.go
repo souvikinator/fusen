@@ -160,7 +160,7 @@ var opencode = Driver{
 		if err != nil {
 			return "", err
 		}
-		return "Restart OpenCode to load the plugin.", nil
+		return "Restart OpenCode to load the plugin. OpenCode 2 keeps it in its background service: run `opencode service restart`, which also stops any turn in progress.", nil
 	},
 }
 
