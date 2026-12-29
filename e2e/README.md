@@ -66,7 +66,6 @@ The fake model does what the newest message says, so a test writes the agent's p
 | `shellCall`             | The tool call that runs a command: `{ name, arguments }`                                              |
 | `sessionVariable`       | The variable that holds the session id in its shell                                                   |
 | `skillCue`              | What its model sees of fusen's skill from the start, if not the skill's description                   |
-| `skillsUnseen`          | Set if the fake model drops the message that lists its skills                                         |
 | `setUp`                 | Writes the settings of an agent set up before, runs `fusen install`, returns the environment          |
 | `command`               | How to start it, or with a session, how to open that chat again                                       |
 | `chatsIn`               | How its chats are opened, only if not in a terminal; then the fields about screens and keys go        |

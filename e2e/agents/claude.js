@@ -9,7 +9,6 @@ export const claude = {
   shell: 'Bash',
   shellCall: (command) => ({ name: 'Bash', arguments: JSON.stringify({ command }) }),
   sessionVariable: 'CLAUDE_CODE_SESSION_ID',
-  skillsUnseen: true,
 
   // Settings of a Claude that has been set up before, so it starts at its prompt, plus what `fusen install` adds.
   async setUp(sandbox, modelURL) {
