@@ -26,6 +26,8 @@ opencode service restart
 ```
 
 It stops any turn in progress, so wait until OpenCode is done. fusen never restarts it for you.
+After a restart, the page of an open chat says the agent isn't connected until you send that chat a
+message. Comments you leave meanwhile are kept and arrive then.
 
 ## What you see
 
