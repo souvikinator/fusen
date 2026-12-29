@@ -31,6 +31,8 @@ type InstallContext struct {
 	Executable string
 	Version    string
 	Changes    *ChangeSet
+	// foreignSessionVariables are sessionVariablesNotOf the driver being installed, set by Driver.Install.
+	foreignSessionVariables []string
 }
 
 func (in *InstallContext) dir(variable string, fallback ...string) string {
@@ -145,9 +147,11 @@ var codex = Driver{
 }
 
 var opencode = Driver{
-	Name:     "opencode",
-	Label:    "OpenCode",
-	Delivery: DeliverByPlugin,
+	Name:  "opencode",
+	Label: "OpenCode",
+	// Set by OpenCode 2. In OpenCode 1, fusen's plugin sets FUSEN_SESSION.
+	SessionVariables: []string{"OPENCODE_SESSION_ID"},
+	Delivery:         DeliverByPlugin,
 	configDir: func(in *InstallContext) string {
 		return filepath.Join(in.dir("XDG_CONFIG_HOME", ".config"), "opencode")
 	},
@@ -163,10 +167,17 @@ var opencode = Driver{
 const (
 	executablePlaceholder = `'__FUSEN_EXECUTABLE__'`
 	agentPlaceholder      = `'__FUSEN_AGENT__'`
+	// Only OpenCode's plugin has this one.
+	foreignVariablesPlaceholder = `'__FUSEN_FOREIGN_SESSION_VARIABLES__'`
 )
 
-func fillPlaceholders(template []byte, executable, agent string) ([]byte, error) {
-	for placeholder, value := range map[string]string{executablePlaceholder: executable, agentPlaceholder: agent} {
+func fillPlaceholders(template []byte, executable, agent string, foreignVariables []string) ([]byte, error) {
+	values := map[string]any{
+		executablePlaceholder:       executable,
+		agentPlaceholder:            agent,
+		foreignVariablesPlaceholder: foreignVariables,
+	}
+	for placeholder, value := range values {
 		quoted, err := json.Marshal(value)
 		if err != nil {
 			return nil, fmt.Errorf("quote %q: %w", value, err)
@@ -177,7 +188,7 @@ func fillPlaceholders(template []byte, executable, agent string) ([]byte, error)
 }
 
 func installPlugin(in *InstallContext, dir, kind, file string, template []byte, agent string) error {
-	plugin, err := fillPlaceholders(template, in.Executable, agent)
+	plugin, err := fillPlaceholders(template, in.Executable, agent, in.foreignSessionVariables)
 	if err != nil {
 		return fmt.Errorf("write the %s plugin: %w", agent, err)
 	}
@@ -223,7 +234,7 @@ var hermes = Driver{
 	Delivery:         DeliverByPlugin,
 	configDir:        func(in *InstallContext) string { return in.dir("HERMES_HOME", ".hermes") },
 	install: func(in *InstallContext, dir string) (string, error) {
-		plugin, err := fillPlaceholders(hermesPlugin, in.Executable, "hermes")
+		plugin, err := fillPlaceholders(hermesPlugin, in.Executable, "hermes", in.foreignSessionVariables)
 		if err != nil {
 			return "", fmt.Errorf("write the hermes plugin: %w", err)
 		}
@@ -253,6 +264,7 @@ var hermes = Driver{
 
 // Install wires fusen into the driver's agent.
 func (d Driver) Install(in *InstallContext) (note string, err error) {
+	in.foreignSessionVariables = sessionVariablesNotOf(d)
 	return d.install(in, d.configDir(in))
 }
 

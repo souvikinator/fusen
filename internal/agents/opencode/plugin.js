@@ -5,6 +5,8 @@ import { createInterface } from 'node:readline';
 
 const FUSEN = '__FUSEN_EXECUTABLE__';
 const AGENT = '__FUSEN_AGENT__';
+// The variables fusen reads to tell which session of another agent ran a command.
+const FOREIGN_SESSION_VARIABLES = '__FUSEN_FOREIGN_SESSION_VARIABLES__';
 
 async function answer(stdin, text, deliver) {
   let reply = 'failed\n';
@@ -133,6 +135,10 @@ class Sessions {
     }
   }
 
+  inTurn(sessionID) {
+    return this.#turns.has(sessionID);
+  }
+
   turnStarted(sessionID) {
     if (this.#turns.has(sessionID)) {
       return;
@@ -154,7 +160,16 @@ class Sessions {
     this.#turns.get(sessionID)?.resolve();
     this.#turns.delete(sessionID);
   }
+
+  // Ends every listener, also those of sessions that are between turns.
+  close() {
+    for (const sessionID of this.#aborts.keys()) {
+      this.sessionDeleted(sessionID);
+    }
+  }
 }
+
+// OpenCode 1.
 
 const sessionIdOf = (event) => event.properties?.sessionID ?? event.properties?.info?.id;
 const isBusyEvent = (event) => event.type === 'session.status' && event.properties?.status?.type === 'busy';
@@ -192,7 +207,7 @@ function onEvent(sessions, event) {
   }
 }
 
-export const FusenPlugin = ({ client }) => {
+function server({ client }) {
   const sessions = new Sessions({
     prompt: (sessionID, text) => promptAsync(client, sessionID, text),
     report: (error) => logError(client, error),
@@ -210,4 +225,91 @@ export const FusenPlugin = ({ client }) => {
       return Promise.resolve();
     },
   });
-};
+}
+
+// OpenCode 2. It runs the plugin once for every folder it has open, and each instance hears the events of every
+// session.
+
+const TURN_ENDS = new Set(['session.execution.succeeded', 'session.execution.failed', 'session.execution.interrupted']);
+
+async function isHere(ctx, sessionID) {
+  try {
+    const { location } = await ctx.session.get({ sessionID });
+    return location.directory === ctx.location.directory && location.workspaceID === ctx.location.workspaceID;
+  } catch (error) {
+    // deleted since: its `session.deleted` follows
+    if (error._tag === 'SessionNotFoundError') {
+      return false;
+    }
+    throw error;
+  }
+}
+
+// The instance of a session's folder takes its turn when it starts, and tells of its end wherever the session is by
+// then. `elsewhere` holds the turns that are another instance's.
+async function onExecution({ ctx, sessions, elsewhere }, type, sessionID) {
+  if (type === 'session.execution.started') {
+    if (sessions.inTurn(sessionID)) {
+      return;
+    }
+    if (await isHere(ctx, sessionID)) {
+      sessions.turnStarted(sessionID);
+    } else {
+      elsewhere.add(sessionID);
+    }
+  } else if (sessions.inTurn(sessionID)) {
+    sessions.turnEnded(sessionID);
+  } else if (!elsewhere.delete(sessionID) && (await isHere(ctx, sessionID))) {
+    // This instance was loaded during the turn, by a reload, so the session has no listener any more.
+    sessions.turnStarted(sessionID);
+    sessions.turnEnded(sessionID);
+  }
+}
+
+async function follow(instance, events, report) {
+  for await (const { type, data } of events) {
+    try {
+      if (type === 'session.deleted') {
+        instance.elsewhere.delete(data.sessionID);
+        instance.sessions.sessionDeleted(data.sessionID);
+      } else if (type === 'session.execution.started' || TURN_ENDS.has(type)) {
+        await onExecution(instance, type, data.sessionID);
+      }
+    } catch (error) {
+      report(error);
+    }
+  }
+}
+
+function logToService(error) {
+  console.error('fusen:', String(error));
+}
+
+async function followSessions(ctx) {
+  const sessions = new Sessions({
+    // Throws when OpenCode refuses.
+    prompt: (sessionID, text) => ctx.session.prompt({ sessionID, text }),
+    report: logToService,
+  });
+  const stop = new AbortController();
+  const events = ctx.event.subscribe({ signal: stop.signal });
+  void follow({ ctx, sessions, elsewhere: new Set() }, events, logToService).catch(logToService);
+  // A shell that OpenCode runs belongs to its session, whatever the service was started from. OpenCode sets
+  // OPENCODE_SESSION_ID in it itself.
+  await ctx.shell.hook('create.before', ({ env }) => {
+    for (const name of FOREIGN_SESSION_VARIABLES) {
+      delete env[name];
+    }
+  });
+  return () => {
+    stop.abort();
+    sessions.close();
+  };
+}
+
+function setup(ctx) {
+  // OpenCode 1.17.20 and later call this besides server(), with a context that has no sessions.
+  return ctx.session ? followSessions(ctx) : undefined;
+}
+
+export default { id: 'fusen', server, setup };

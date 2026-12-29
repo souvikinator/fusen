@@ -296,6 +296,11 @@ func TestSessionFromEnvironment(t *testing.T) {
 	if session != "20261222_1" || agent != "hermes" {
 		t.Fatalf("hermes: got %q %q", session, agent)
 	}
+	opencode := map[string]string{"OPENCODE_SESSION_ID": "ses_1"}
+	session, agent = FromEnvironment(func(name string) string { return opencode[name] })
+	if session != "ses_1" || agent != "opencode" {
+		t.Fatalf("opencode: got %q %q", session, agent)
+	}
 }
 
 func TestPiSessionVariableNamesTheSessionButNoAgent(t *testing.T) {
@@ -309,6 +314,25 @@ func TestPiSessionVariableNamesTheSessionButNoAgent(t *testing.T) {
 	session, _ = FromEnvironment(func(name string) string { return env[name] })
 	if session != "manual" {
 		t.Fatalf("FUSEN_SESSION should win over PI_SESSION_ID, got %q", session)
+	}
+}
+
+func TestTheOpenCodePluginKnowsEveryOtherSessionVariable(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	in := &InstallContext{Home: home, Getenv: func(string) string { return "" }, Executable: "fusen", Changes: &ChangeSet{}}
+	driver, _ := Named("opencode")
+	_, err := driver.Install(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugin, err := os.ReadFile(filepath.Join(home, ".config", "opencode", "plugins", "fusen.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `["FUSEN_SESSION","PI_SESSION_ID","CLAUDE_CODE_SESSION_ID","CODEX_SESSION_ID","HERMES_SESSION_ID"]`
+	if !strings.Contains(string(plugin), want) {
+		t.Fatalf("the plugin lacks %s", want)
 	}
 }
 

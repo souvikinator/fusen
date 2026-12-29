@@ -72,11 +72,27 @@ func Label(name string) string {
 	return driver.Label
 }
 
+// sharedSessionVariables name a session but not its agent, the first that is set winning: FUSEN_SESSION is set by
+// a person or by fusen's plugin in OpenCode 1, PI_SESSION_ID by Pi and oh-my-pi alike.
+var sharedSessionVariables = []string{"FUSEN_SESSION", "PI_SESSION_ID"}
+
+// sessionVariablesNotOf returns every variable FromEnvironment reads that is not d's own. In a command that d's agent
+// runs, they are left over from wherever the agent was started.
+func sessionVariablesNotOf(d Driver) []string {
+	variables := slices.Clone(sharedSessionVariables)
+	for _, other := range Drivers {
+		if other.Name != d.Name {
+			variables = append(variables, other.SessionVariables...)
+		}
+	}
+	return variables
+}
+
 // FromEnvironment returns the session id and agent name of the agent that ran this command.
 func FromEnvironment(getenv func(string) string) (session, agent string) {
-	// FUSEN_SESSION is set by a person or by fusen's OpenCode plugin, PI_SESSION_ID by Pi and
-	// oh-my-pi alike: neither says which agent runs the session.
-	session = cmp.Or(getenv("FUSEN_SESSION"), getenv("PI_SESSION_ID"))
+	for _, name := range sharedSessionVariables {
+		session = cmp.Or(session, getenv(name))
+	}
 	for _, driver := range Drivers {
 		for _, name := range driver.SessionVariables {
 			value := getenv(name)

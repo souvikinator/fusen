@@ -6,7 +6,7 @@ import { codexDesktop } from './codex-desktop.js';
 import { hermesChat, hermesTui } from './hermes.js';
 import { hermesDesktop } from './hermes-desktop.js';
 import { omp } from './omp.js';
-import { opencode } from './opencode.js';
+import { opencode, opencode2 } from './opencode.js';
 import { pi } from './pi.js';
 
 export const AGENTS = {
@@ -15,6 +15,7 @@ export const AGENTS = {
   'codex-terminal': codex,
   'codex-desktop': codexDesktop,
   'opencode-terminal': opencode,
+  'opencode2-terminal': opencode2,
   'pi-terminal': pi,
   'omp-terminal': omp,
   'hermes-chat': hermesChat,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { on, once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,6 +39,7 @@ function installPlugins() {
     execFileSync(BIN, ['install', agent], { env, stdio: 'ignore' });
   }
   installed.opencode = path.join(tmp, 'config', 'opencode', 'plugins', 'fusen.js');
+  installed.opencode2 = installed.opencode;
   installed.pi = path.join(tmp, 'pi', 'extensions', 'fusen.ts');
   installed.omp = path.join(agentHome, '.omp', 'agent', 'extensions', 'fusen.ts');
   installed.hermes = path.join(tmp, 'hermes', 'plugins', 'fusen-bridge', '__init__.py');
@@ -146,6 +147,7 @@ async function allDelivered(pageId) {
 
 const SOURCES = {
   opencode: path.join(ROOT, 'internal', 'agents', 'opencode', 'plugin.js'),
+  opencode2: path.join(ROOT, 'internal', 'agents', 'opencode', 'plugin.js'),
   pi: path.join(ROOT, 'internal', 'agents', 'pi', 'extension.ts'),
   omp: path.join(ROOT, 'internal', 'agents', 'pi', 'extension.ts'),
   hermes: path.join(ROOT, 'internal', 'agents', 'hermes', 'plugin.py'),
@@ -188,6 +190,101 @@ async function hermesHost(t, file, key = 'chat-key') {
   });
 }
 
+// The hosts every shared case runs on. OpenCode 2 loads the same file as OpenCode 1, under the same name.
+const HOSTS = ['opencode', 'opencode2', 'pi', 'omp', 'hermes'];
+const nameOf = (agent) => (agent === 'opencode2' ? 'opencode' : agent);
+
+const sessionNotFound = (sessionID) =>
+  Object.assign(new Error(`Session not found: ${sessionID}`), { _tag: 'SessionNotFoundError' });
+
+async function* untilAborted(events) {
+  try {
+    for await (const [{ published }] of events) {
+      yield published;
+    }
+  } catch (error) {
+    if (error.name !== 'AbortError') {
+      throw error;
+    }
+  }
+}
+
+class ServiceEvent extends Event {
+  constructor(published) {
+    super('event');
+    this.published = published;
+  }
+}
+
+// OpenCode 2 as a plugin sees it: one service that holds the sessions, and one instance of the plugin per
+// folder. Every instance hears the events of every session.
+function openCodeService(definition, prompt) {
+  const sessions = new Map();
+  const bus = new EventTarget();
+  const publish = (type, sessionID) => {
+    bus.dispatchEvent(new ServiceEvent({ type, data: { sessionID } }));
+  };
+  return {
+    async load(directory) {
+      const hooks = {};
+      const cleanup = await definition.setup({
+        location: { directory },
+        session: {
+          get: ({ sessionID }) =>
+            sessions.has(sessionID)
+              ? Promise.resolve(sessions.get(sessionID))
+              : Promise.reject(sessionNotFound(sessionID)),
+          prompt,
+        },
+        event: { subscribe: ({ signal }) => untilAborted(on(bus, 'event', { signal })) },
+        shell: {
+          hook: (name, callback) => {
+            hooks[name] = callback;
+            return Promise.resolve();
+          },
+        },
+      });
+      return { cleanup, hooks };
+    },
+    create: (sessionID, directory, parentID) => {
+      sessions.set(sessionID, { id: sessionID, parentID, location: { directory } });
+    },
+    start: (sessionID) => publish('session.execution.started', sessionID),
+    end: (sessionID, how = 'succeeded') => publish(`session.execution.${how}`, sessionID),
+    // Deleting a session stops its turn, and both are told once it is gone.
+    delete: (sessionID, { midTurn = false } = {}) => {
+      sessions.delete(sessionID);
+      if (midTurn) {
+        publish('session.execution.interrupted', sessionID);
+      }
+      publish('session.deleted', sessionID);
+    },
+  };
+}
+
+// A service with the installed or a stubbed plugin, what it was prompted with and what it logged.
+async function openCodeTwo(t, file) {
+  const { default: definition } = await import(file);
+  const prompts = [];
+  const notices = [];
+  t.mock.method(console, 'error', (...said) => {
+    notices.push(said.join(' '));
+  });
+  const service = openCodeService(definition, ({ sessionID, text }) => {
+    prompts.push({ sessionID, text });
+    return Promise.resolve();
+  });
+  const instances = [];
+  t.after(() => Promise.all(instances.map((instance) => instance.cleanup())));
+  const loadInstance = service.load;
+  const load = async (directory) => {
+    const instance = await loadInstance(directory);
+    instances.push(instance);
+    return instance;
+  };
+  return Object.assign(service, { load, prompts, notices });
+}
+
 // A fake agent host around an installed plugin: the same calls whichever agent it is.
 async function host(t, agent, file) {
   if (agent === 'hermes') {
@@ -195,7 +292,15 @@ async function host(t, agent, file) {
   }
   const fake = await inProcessHost(agent, file);
   const sessions = new Set();
-  t.after(() => Promise.all([...sessions].map((session) => fake.remove(session))));
+  t.after(async () => {
+    await Promise.all([...sessions].map((session) => fake.remove(session)));
+    await fake.unload?.();
+  });
+  if (agent === 'opencode2') {
+    t.mock.method(console, 'error', (...said) => {
+      fake.notices.push(said.join(' '));
+    });
+  }
   return {
     ...fake,
     startTurn: (session) => {
@@ -232,8 +337,23 @@ async function inProcessHost(agent, file) {
       isFailing = value;
     },
   };
+  if (agent === 'opencode2') {
+    const { default: definition } = await import(file);
+    const service = openCodeService(definition, ({ text }) => deliver(text));
+    const instance = await service.load(project);
+    return {
+      ...common,
+      startTurn: (session) => {
+        service.create(session, project);
+        service.start(session);
+      },
+      endTurn: (session) => service.end(session),
+      remove: (session) => service.delete(session),
+      unload: () => instance.cleanup(),
+    };
+  }
   if (agent === 'opencode') {
-    const { FusenPlugin } = await import(file);
+    const { default: definition } = await import(file);
     const client = {
       app: {
         log: ({ body }) => {
@@ -243,7 +363,7 @@ async function inProcessHost(agent, file) {
       },
       session: { promptAsync },
     };
-    const plugin = await FusenPlugin({ client });
+    const plugin = await definition.server({ client });
     const event = (type, properties) => plugin.event({ event: { type, properties } });
     return {
       ...common,
@@ -332,7 +452,7 @@ after(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
+for (const agent of HOSTS) {
   test(`the ${agent} plugin signals a turn, listens through it and hands comments over after it ends`, async (t) => {
     const fake = await host(t, agent, installedFiles()[agent]);
     const session = `${agent}-turn`;
@@ -340,7 +460,7 @@ for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
     fake.startTurn(session);
     assert.ok(await waitUntil(() => isWorking(pageId)), 'the turn shows as working before any comment');
     const { name } = await agentOf(pageId);
-    assert.equal(name, agent);
+    assert.equal(name, nameOf(agent));
     await comment(pageId, 'nice, thanks');
     await ask(pageId, 'sent mid turn');
     assert.equal(fake.delivered.length, 0, 'nothing is handed over mid turn');
@@ -442,8 +562,8 @@ for (const agent of ['pi', 'omp']) {
 }
 
 test('the OpenCode plugin gives shell commands the session id, and leaves plain terminals alone', async () => {
-  const { FusenPlugin } = await import(installedFiles().opencode);
-  const plugin = await FusenPlugin({ client: {} });
+  const { default: definition } = await import(installedFiles().opencode);
+  const plugin = await definition.server({ client: {} });
   const inSession = { env: { PATH: '/bin' } };
   await plugin['shell.env']({ cwd: project, sessionID: 'oc-shell' }, inSession);
   assert.deepEqual(inSession.env, { PATH: '/bin', FUSEN_SESSION: 'oc-shell' });
@@ -524,7 +644,7 @@ function stubbed(agent) {
   const source = fs
     .readFileSync(SOURCES[agent], 'utf8')
     .replace("'__FUSEN_EXECUTABLE__'", () => JSON.stringify(stub))
-    .replace("'__FUSEN_AGENT__'", () => JSON.stringify(agent));
+    .replace("'__FUSEN_AGENT__'", () => JSON.stringify(nameOf(agent)));
   const file = path.join(tmp, `stubbed-${agent}-${Math.random().toString(36).slice(2)}${path.extname(SOURCES[agent])}`);
   fs.writeFileSync(file, source);
   const log = path.join(tmp, `stub-${agent}-${Math.random().toString(36).slice(2)}.log`);
@@ -548,7 +668,199 @@ const isAlive = (pid) => {
   }
 };
 
-for (const agent of ['opencode', 'pi', 'omp', 'hermes']) {
+test('OpenCode 2 gives its shell commands no other agent’s session', async (t) => {
+  const service = await openCodeTwo(t, installed.opencode);
+  const { hooks } = await service.load(project);
+  const env = {
+    PATH: '/bin',
+    OPENCODE_SESSION_ID: 'mine',
+    FUSEN_SESSION: 'a',
+    PI_SESSION_ID: 'b',
+    CLAUDE_CODE_SESSION_ID: 'c',
+    CODEX_SESSION_ID: 'd',
+    HERMES_SESSION_ID: 'e',
+  };
+  await hooks['create.before']({ env });
+  assert.deepEqual(env, { PATH: '/bin', OPENCODE_SESSION_ID: 'mine' });
+});
+
+test('the OpenCode plugin leaves setup alone in an OpenCode 1 that calls it besides server', async () => {
+  const { default: definition } = await import(installed.opencode);
+  // What OpenCode 1.17.20 and later pass: nothing to follow or prompt a session with.
+  const context = Object.fromEntries(
+    ['agent', 'aisdk', 'catalog', 'command', 'integration', 'plugin', 'reference', 'skill'].map((name) => [name, {}]),
+  );
+  assert.equal(await definition.setup({ options: {}, ...context }), undefined);
+});
+
+const OTHER_PROJECT = path.join(tmp, 'other-project');
+
+test('OpenCode 2 gives a session one listener, in the instance of its folder', async (t) => {
+  const { file, lines, pids } = stubbed('opencode2');
+  const service = await openCodeTwo(t, file);
+  await service.load(project);
+  await service.load(OTHER_PROJECT);
+  service.create('here', project);
+  service.create('there', OTHER_PROJECT);
+
+  service.start('here');
+  service.start('there');
+  assert.ok(await waitUntil(() => pids('listen').length === 2));
+  for (const listener of pids('listen')) {
+    process.kill(listener, 'SIGUSR1');
+    process.kill(listener, 'SIGUSR2');
+  }
+  service.end('here');
+  service.end('there');
+
+  assert.ok(await waitUntil(() => lines().filter((line) => line === 'answered ok').length === 2));
+  assert.deepEqual(
+    service.prompts.map(({ sessionID }) => sessionID).toSorted((a, b) => a.localeCompare(b)),
+    ['here', 'there'],
+  );
+  assert.ok(await waitUntil(() => pids('turn-ended').length === 2));
+  assert.equal(pids('listen').length, 2);
+});
+
+test('an OpenCode 2 instance loaded during another folder’s turn leaves that turn alone', async (t) => {
+  const { file, lines, pids } = stubbed('opencode2');
+  const service = await openCodeTwo(t, file);
+  await service.load(project);
+  service.create('here', project);
+  service.start('here');
+  assert.ok(await waitUntil(() => pids('listen').length === 1));
+  await service.load(OTHER_PROJECT);
+  process.kill(pids('listen')[0], 'SIGUSR1');
+
+  service.end('here');
+
+  assert.ok(await waitUntil(() => pids('turn-ended').length === 1));
+  // The next turn's events come after that end at both instances, so by now neither has more to say.
+  service.start('here');
+  assert.ok(await waitUntil(() => pids('listen').length === 2));
+  assert.deepEqual(
+    lines().map((line) => line.split(' ', 1)[0]),
+    ['listen', 'listening', 'turn-ended', 'listen'],
+  );
+});
+
+for (const how of ['succeeded', 'failed', 'interrupted']) {
+  test(`OpenCode 2: a turn that ${how} hands over an ask from before its end, and one from after it`, async (t) => {
+    const service = await openCodeTwo(t, installed.opencode);
+    await service.load(project);
+    const session = `oc2-${how}`;
+    const pageId = await openPage(`${session}.html`, session);
+    service.create(session, project);
+    service.start(session);
+    assert.ok(await waitUntil(() => isWorking(pageId)));
+    await ask(pageId, 'before the end');
+
+    service.end(session, how);
+
+    assert.ok(await waitUntil(() => service.prompts.length === 1), 'ask then end');
+    assert.match(service.prompts[0].text, /before the end/);
+    service.start(session);
+    assert.ok(await waitUntil(() => isWorking(pageId)));
+    service.end(session, how);
+    assert.ok(await waitUntil(() => isListening(pageId)));
+    await ask(pageId, 'after the end');
+    assert.ok(await waitUntil(() => service.prompts.length === 2), 'end then ask');
+    assert.match(service.prompts[1].text, /after the end/);
+    assert.ok(await waitUntil(() => allDelivered(pageId)));
+    service.delete(session);
+    await removePage(pageId);
+  });
+}
+
+test('OpenCode 2: a reload in the middle of a turn ends the turn and delivers the ask once', async (t) => {
+  const service = await openCodeTwo(t, installed.opencode);
+  const unloaded = await service.load(project);
+  const session = 'oc2-reload';
+  const pageId = await openPage('oc2-reload.html', session);
+  service.create(session, project);
+  service.start(session);
+  assert.ok(await waitUntil(() => isWorking(pageId)));
+  await ask(pageId, 'across a reload');
+
+  unloaded.cleanup();
+  const reloaded = await service.load(project);
+  service.end(session);
+
+  assert.ok(await waitUntil(() => service.prompts.length === 1));
+  assert.match(service.prompts[0].text, /across a reload/);
+  assert.ok(await waitUntil(() => allDelivered(pageId)));
+  // The prompt starts a turn, which ends like any other.
+  service.start(session);
+  assert.ok(await waitUntil(() => isWorking(pageId)));
+  service.end(session);
+  assert.ok(await waitUntil(() => isListening(pageId)), 'the page does not stay on working');
+  assert.equal(service.prompts.length, 1);
+  await reloaded.cleanup();
+  await removePage(pageId);
+});
+
+test('OpenCode 2: deleting a session in the middle of its turn stops its listener, and nothing fails', async (t) => {
+  const { file, pids } = stubbed('opencode2');
+  const service = await openCodeTwo(t, file);
+  await service.load(project);
+  await service.load(OTHER_PROJECT);
+  service.create('gone', project);
+  service.create('next', project);
+  service.start('gone');
+  assert.ok(await waitUntil(() => pids('listen').length === 1));
+  const [listener] = pids('listen');
+  process.kill(listener, 'SIGUSR1');
+  // This one saw neither the start nor the session.
+  await service.load(path.join(tmp, 'third-project'));
+
+  service.delete('gone', { midTurn: true });
+
+  assert.ok(await waitUntil(() => !isAlive(listener)));
+  service.start('next');
+  assert.ok(await waitUntil(() => pids('listen').length === 2));
+  assert.deepEqual(service.notices, []);
+});
+
+test('OpenCode 2: a subagent’s turn takes nothing of its parent’s comments', async (t) => {
+  const service = await openCodeTwo(t, installed.opencode);
+  await service.load(project);
+  const pageId = await openPage('oc2-parent.html', 'oc2-parent');
+  service.create('oc2-parent', project);
+  service.create('oc2-child', project, 'oc2-parent');
+  service.start('oc2-parent');
+  assert.ok(await waitUntil(() => isWorking(pageId)));
+  await ask(pageId, 'for the parent');
+
+  service.start('oc2-child');
+  service.end('oc2-parent');
+  service.end('oc2-child');
+
+  assert.ok(await waitUntil(() => allDelivered(pageId)));
+  assert.deepEqual(
+    service.prompts.map(({ sessionID }) => sessionID),
+    ['oc2-parent'],
+  );
+  service.delete('oc2-child');
+  service.delete('oc2-parent');
+  await removePage(pageId);
+});
+
+test('unloading the OpenCode 2 plugin ends its listeners', async (t) => {
+  const { file, pids } = stubbed('opencode2');
+  const service = await openCodeTwo(t, file);
+  const { cleanup } = await service.load(project);
+  service.create('s1', project);
+  service.start('s1');
+  assert.ok(await waitUntil(() => pids('listen').length === 1));
+  const [listener] = pids('listen');
+  process.kill(listener, 'SIGUSR1');
+
+  cleanup();
+
+  assert.ok(await waitUntil(() => !isAlive(listener)));
+});
+
+for (const agent of HOSTS) {
   test(`the ${agent} plugin runs turn-ended only after its listener said it is listening`, async (t) => {
     const { file, lines, pids } = stubbed(agent);
     const fake = await host(t, agent, file);
