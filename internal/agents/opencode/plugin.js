@@ -63,38 +63,20 @@ async function after(earlier, tell) {
   await tell();
 }
 
-const sessionIdOf = (event) => event.properties?.sessionID ?? event.properties?.info?.id;
-const isBusyEvent = (event) => event.type === 'session.status' && event.properties?.status?.type === 'busy';
-
+// The part that is the same in every version of OpenCode. It is told when a turn starts, when it ends
+// and when a session is deleted, and it is given how to prompt a session and how to report an error.
 class Sessions {
-  #client;
+  #prompt;
+  #report;
   // Per session: the abort controller of its listeners, the turn the agent is in, and the last
   // thing told to fusen, so fusen hears each turn's start and end in the order they happened.
   #aborts = new Map();
   #turns = new Map();
   #told = new Map();
 
-  constructor(client) {
-    this.#client = client;
-  }
-
-  async #report(error) {
-    try {
-      await this.#client.app.log({ body: { service: 'fusen', level: 'error', message: String(error) } });
-    } catch {
-      // nowhere left to report to
-    }
-  }
-
-  // OpenCode's client doesn't throw when OpenCode refuses: it returns the error.
-  async #prompt(sessionID, text) {
-    const { error } = await this.#client.session.promptAsync({
-      path: { id: sessionID },
-      body: { parts: [{ type: 'text', text }] },
-    });
-    if (error) {
-      throw new Error(`OpenCode refused the comments: ${JSON.stringify(error)}`);
-    }
+  constructor({ prompt, report }) {
+    this.#prompt = prompt;
+    this.#report = report;
   }
 
   async #untilIdle(sessionID) {
@@ -151,36 +133,75 @@ class Sessions {
     }
   }
 
-  #forget(sessionID) {
+  turnStarted(sessionID) {
+    if (this.#turns.has(sessionID)) {
+      return;
+    }
+    this.#turns.set(sessionID, Promise.withResolvers());
+    this.#inOrder(sessionID, () => this.#startListening(sessionID));
+  }
+
+  turnEnded(sessionID) {
+    this.#turns.get(sessionID)?.resolve();
+    this.#turns.delete(sessionID);
+    this.#inOrder(sessionID, () => this.#endTurn(sessionID));
+  }
+
+  sessionDeleted(sessionID) {
     this.#aborts.get(sessionID)?.abort();
     this.#aborts.delete(sessionID);
     this.#told.delete(sessionID);
     this.#turns.get(sessionID)?.resolve();
     this.#turns.delete(sessionID);
   }
+}
 
-  onEvent(event) {
-    const sessionID = sessionIdOf(event);
-    if (!sessionID) {
-      return;
-    }
-    if (event.type === 'session.idle') {
-      this.#turns.get(sessionID)?.resolve();
-      this.#turns.delete(sessionID);
-      this.#inOrder(sessionID, () => this.#endTurn(sessionID));
-    } else if (isBusyEvent(event) && !this.#turns.has(sessionID)) {
-      this.#turns.set(sessionID, Promise.withResolvers());
-      this.#inOrder(sessionID, () => this.#startListening(sessionID));
-    } else if (event.type === 'session.deleted') {
-      this.#forget(sessionID);
-    }
+const sessionIdOf = (event) => event.properties?.sessionID ?? event.properties?.info?.id;
+const isBusyEvent = (event) => event.type === 'session.status' && event.properties?.status?.type === 'busy';
+
+// OpenCode's client doesn't throw when OpenCode refuses: it returns the error.
+async function promptAsync(client, sessionID, text) {
+  const { error } = await client.session.promptAsync({
+    path: { id: sessionID },
+    body: { parts: [{ type: 'text', text }] },
+  });
+  if (error) {
+    throw new Error(`OpenCode refused the comments: ${JSON.stringify(error)}`);
+  }
+}
+
+async function logError(client, error) {
+  try {
+    await client.app.log({ body: { service: 'fusen', level: 'error', message: String(error) } });
+  } catch {
+    // nowhere left to report to
+  }
+}
+
+function onEvent(sessions, event) {
+  const sessionID = sessionIdOf(event);
+  if (!sessionID) {
+    return;
+  }
+  if (event.type === 'session.idle') {
+    sessions.turnEnded(sessionID);
+  } else if (isBusyEvent(event)) {
+    sessions.turnStarted(sessionID);
+  } else if (event.type === 'session.deleted') {
+    sessions.sessionDeleted(sessionID);
   }
 }
 
 export const FusenPlugin = ({ client }) => {
-  const sessions = new Sessions(client);
+  const sessions = new Sessions({
+    prompt: (sessionID, text) => promptAsync(client, sessionID, text),
+    report: (error) => logError(client, error),
+  });
   return Promise.resolve({
-    event: ({ event }) => sessions.onEvent(event),
+    event: ({ event }) => {
+      onEvent(sessions, event);
+      return Promise.resolve();
+    },
     // Lets `fusen open` tell which session ran it. Plain terminals have no session.
     'shell.env': ({ sessionID }, output) => {
       if (sessionID) {
