@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -679,6 +680,47 @@ func TestStopEndsServeAndTellsOpenTabsWhy(t *testing.T) {
 	}
 }
 
+func listenOnAnyPort(t *testing.T) net.Listener {
+	t.Helper()
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return listener
+}
+
+type closeTeller struct {
+	net.Listener
+
+	isClosed atomic.Bool
+}
+
+func (l *closeTeller) Close() error {
+	err := l.Listener.Close()
+	l.isClosed.Store(true)
+	return err
+}
+
+func TestAServerStoppedAsItStartsHasLetGoOfItsPorts(t *testing.T) {
+	t.Parallel()
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	for range 100 {
+		s, err := New(Options{Config: config.Config{Home: t.TempDir()}, Version: "test", Logger: quietLogger()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		owner := &closeTeller{Listener: listenOnAnyPort(t)}
+		content := &closeTeller{Listener: listenOnAnyPort(t)}
+
+		err = s.Serve(stopped, owner, content)
+
+		if err != nil || !owner.isClosed.Load() || !content.isClosed.Load() {
+			t.Fatalf("closed %v and %v, %v", owner.isClosed.Load(), content.isClosed.Load(), err)
+		}
+	}
+}
+
 func testStop(t *testing.T, body string, code int) {
 	t.Helper()
 	home := t.TempDir()
@@ -691,14 +733,7 @@ func testStop(t *testing.T, body string, code int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	listen := func() net.Listener {
-		listener, listenErr := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-		if listenErr != nil {
-			t.Fatal(listenErr)
-		}
-		return listener
-	}
-	owner, content := listen(), listen()
+	owner, content := listenOnAnyPort(t), listenOnAnyPort(t)
 	served := make(chan error, 1)
 	go func() { served <- s.Serve(t.Context(), owner, content) }()
 	base := "http://" + owner.Addr().String()

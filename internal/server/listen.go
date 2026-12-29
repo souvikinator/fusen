@@ -62,8 +62,9 @@ func (s *Server) Serve(ctx context.Context, ownerListener, contentListener net.L
 	}
 
 	served := make(chan error, 2)
-	go func() { served <- owner.Serve(ownerListener) }()
-	go func() { served <- content.Serve(contentListener) }()
+	var serving sync.WaitGroup
+	serving.Go(func() { served <- owner.Serve(ownerListener) })
+	serving.Go(func() { served <- content.Serve(contentListener) })
 	s.log.Info("fusen listening", "address", "http://"+ownerListener.Addr().String(),
 		"content", "http://"+contentListener.Addr().String(), "version", s.version)
 
@@ -86,6 +87,7 @@ func (s *Server) Serve(ctx context.Context, ownerListener, contentListener net.L
 		wg.Go(func() { shutdown(ctx, s.log, srv) })
 	}
 	wg.Wait()
+	serving.Wait()
 	background.Wait()
 	s.sessions.Close()
 	return err
