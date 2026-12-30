@@ -60,10 +60,14 @@ failed check is logged and otherwise ignored.
 ## What the owner sees
 
 When a newer release exists, the owner's page (never a guest's) offers the update, and
-`fusen doctor` lists it. Updating from the page starts `fusen update --yes` in the background. An
-update that works stops the server on its way, so if that command ends while the server still runs
-and has not said why, the server marks the update failed: the page says so and the owner can try
-again.
+`fusen doctor` lists it. Every other command ends with a line on stderr that says so and tells an agent
+to ask its user first. `Run` in `internal/cli/cli.go` prints it for all of them, from `update.json`, so
+no command waits for the network. The hooks and `fusen serve` stay silent, because an agent or a log
+takes what they print.
+
+Updating from the page starts `fusen update --yes` in the background. An update that works stops the
+server on its way, so if that command ends while the server still runs and has not said why, the
+server marks the update failed: the page says so and the owner can try again.
 
 ## `fusen update`
 
