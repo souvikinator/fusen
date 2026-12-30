@@ -5,8 +5,8 @@ description: Use whenever you produce an HTML file for the user to look at — a
 
 # fusen: review loop for HTML you generate
 
-When you create or update an HTML file meant for the user to read or review (reports, RCAs,
-data write-ups, UI mockups, prototypes), open it with fusen instead of just printing a path:
+When you create or update an HTML file for the user to read or review, open it with fusen instead of just printing a
+path:
 
 ```bash
 fusen open path/to/report.html --title "Checkout latency RCA"
@@ -14,13 +14,13 @@ fusen open path/to/report.html --title "Checkout latency RCA"
 
 This opens the page in the user's browser with a comment layer on top. Then **end your turn
 normally**. When the user asks you something on the page, their question comes back to you as a
-new message, even if you are idle by then. You do not need to poll or wait.
+new message, even if you are idle by then. Don't poll or wait.
 
 ## If fusen isn't set up yet
 
-fusen is a program of its own, and this skill can't work without it. If the `fusen` command isn't found, hand over the
-file's path as you normally would. Then ask the user, once, whether you should install fusen. Say what it does: it puts
-`fusen` in `~/.local/bin` and adds fusen's hooks to this agent's settings.
+If the `fusen` command isn't found, hand over the file's path as you normally would. Then ask the user, once, whether
+you should install fusen. Say what it does: it puts `fusen` in `~/.local/bin` and adds fusen's hooks to this agent's
+settings.
 
 If they say yes, run this with your own name (`claude`, `codex`, `opencode`, `pi`, `omp` or `hermes`):
 
@@ -28,9 +28,8 @@ If they say yes, run this with your own name (`claude`, `codex`, `opencode`, `pi
 curl -fsSL https://getfusen.dev/install.sh | sh -s -- claude
 ```
 
-Then tell them to start a new session: the hooks load when the agent starts, and they are what brings the user's
-questions back to you. If they say no, leave it: https://getfusen.dev/getting-started/ shows them how to do it
-themselves.
+Then tell them to start a new session: the hooks load when the agent starts, and they bring the user's questions back
+to you. If they say no, don't install it, and give them https://getfusen.dev/getting-started/ to set it up themselves.
 
 If pages open but what the user asks never reaches you, the agent isn't connected: `fusen doctor` says which agents
 are.
