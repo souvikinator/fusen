@@ -13,6 +13,8 @@ Looking for artifacts like Claude's? See [Artifacts for Codex and OpenCode](../c
 
 ## Connect
 
+[Installing fusen](../getting-started/) connects Codex when you say yes. To connect by hand:
+
 ```bash
 fusen install codex
 ```

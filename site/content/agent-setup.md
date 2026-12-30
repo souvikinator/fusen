@@ -23,25 +23,20 @@ wait for a yes.
 fusen runs on macOS and Linux. The script downloads the latest release from GitHub, checks it, and puts
 `fusen` in `~/.local/bin`. It needs no `sudo`. Say so, and wait for a yes.
 
+End the command with the name of the agent you are: `claude`, `codex`, `opencode`, `pi`, `omp` or `hermes`.
+
 ```bash
-{{< install-command >}}
+{{< install-command >}} -s -- claude --dry-run
 fusen --version
 ```
+
+With `--dry-run` nothing is connected yet: the script installs fusen and lists the files that connecting
+would add or change. Show them that list, and wait for a yes.
 
 If the shell can't find `fusen`, `~/.local/bin` isn't on their PATH. Show them the line the script
 printed, and let them add it to their shell's startup file.
 
-### 2. Show what connecting changes
-
-Use the name of the agent you are: `claude`, `codex`, `opencode`, `pi`, `omp` or `hermes`.
-
-```bash
-fusen install claude --dry-run
-```
-
-Show them the output: the files it would add or change. Wait for a yes.
-
-### 3. Connect
+### 2. Connect
 
 ```bash
 fusen install claude
@@ -51,7 +46,7 @@ fusen doctor
 `fusen doctor` says what works and what is missing. Tell them to restart this session, so the new
 hooks load.
 
-### 4. Try it
+### 3. Try it
 
 After the restart, write a short HTML page and run `fusen open page.html --title "First page"`.
 Ask them to comment on it with **Ask agent**. Their questions arrive in your session:

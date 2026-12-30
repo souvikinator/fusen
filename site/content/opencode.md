@@ -11,6 +11,8 @@ description: "Use fusen with OpenCode: a plugin sends your page comments as a ne
 
 ## Connect
 
+[Installing fusen](../getting-started/) connects OpenCode when you say yes. To connect by hand:
+
 ```bash
 fusen install opencode
 ```

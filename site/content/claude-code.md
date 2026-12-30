@@ -11,6 +11,8 @@ description: "Review Claude Code's HTML output with comments: a background hook 
 
 ## Connect
 
+[Installing fusen](../getting-started/) connects Claude Code when you say yes. To connect by hand:
+
 ```bash
 fusen install claude
 ```

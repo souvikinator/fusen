@@ -12,31 +12,14 @@ aliases: ["/quickstart/", "/install/"]
 
 ### Install fusen
 
-fusen runs on macOS and Linux. Pick one way.
-
-**In a terminal.** This is the quickest. It needs no sudo and puts fusen in `~/.local/bin`.
+fusen runs on macOS and Linux. Run this in a terminal:
 
 ```bash
 {{< install-command >}}
 ```
 
-Then it lists the agents it finds on your computer and asks before it connects them.
-
-**With your agent.** Paste this into your coding agent:
-
-> {{< agent-prompt >}}
-
-The agent installs fusen and connects itself, and asks you first.
-
-**From source.** You need Go 1.27 or newer.
-
-```bash
-git clone https://github.com/souvikinator/fusen && cd fusen
-make build && mkdir -p ~/.local/bin && cp dist/fusen ~/.local/bin/
-```
-
-> A build from source can do everything except share on Cloudflare or as a gist. For those, make
-> [your own OAuth client](../oauth-client/).
+It puts fusen in `~/.local/bin`, with no sudo. Then it lists the agents it finds on your computer and
+asks before it connects them.
 
 </li>
 <li>
@@ -44,16 +27,6 @@ make build && mkdir -p ~/.local/bin && cp dist/fusen ~/.local/bin/
 ### Restart your agent
 
 It loads fusen when it starts. In Codex, also open `/hooks` and trust fusen's hooks.
-
-Said no, built from source, or added an agent later? Connect with:
-
-```bash
-fusen install          # finds your agents and asks
-fusen install claude   # or codex, opencode, pi, omp, hermes: only that one, without asking
-```
-
-To see what this changes before it runs, add `--dry-run`. [Agents](../agents/) lists what each agent
-gets.
 
 </li>
 <li>
@@ -89,30 +62,45 @@ you're happy, close the thread with ✓.
 </li>
 </ol>
 
-## Or start with the plugin
+## Other ways to install
 
-You can also start from inside your agent. Add fusen as a plugin or skill, and the agent tells you how
-to install and connect fusen when it writes a page. Done the steps above? Then you don't need it.
+**With your agent.** Paste this into your coding agent:
+
+> {{< agent-prompt >}}
+
+The agent installs fusen and connects itself. It shows you what will change and asks first.
+
+**In a script.** End the command with an agent's name and it asks nothing:
 
 ```bash
-# Claude Code: type this in a session
-/plugin install fusen --marketplace souvikinator/fusen
-
-# Codex
-codex plugin marketplace add souvikinator/fusen
-codex plugin add fusen@fusen
-
-# Hermes
-hermes plugins install fusen-comments --enable
-
-# Pi
-pi install npm:pi-fusen
-
-# OpenCode and oh-my-pi
-npx skills add souvikinator/fusen -g
+{{< install-command >}} -s -- claude   # or codex, opencode, pi, omp, hermes, all
 ```
 
-[Plugin and skill](../plugin/) has the details.
+**From source.** You need Go 1.27 or newer.
+
+```bash
+git clone https://github.com/souvikinator/fusen && cd fusen
+make build && mkdir -p ~/.local/bin && cp dist/fusen ~/.local/bin/
+~/.local/bin/fusen install
+```
+
+> A build from source can do everything except share on Cloudflare or as a gist. For those, make
+> [your own OAuth client](../oauth-client/).
+
+**From inside your agent.** Add fusen as a [plugin or skill](../plugin/) first. The agent then tells you
+how to install fusen when it writes a page.
+
+## Connect an agent later
+
+Said no when the installer asked, or added an agent since?
+
+```bash
+fusen install          # finds your agents and asks
+fusen install claude   # only that one, without asking
+```
+
+To see what this changes before it runs, add `--dry-run`. [Agents](../agents/) lists what each agent
+gets.
 
 ## Check it works
 
