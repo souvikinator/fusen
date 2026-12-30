@@ -63,6 +63,15 @@ func Named(name string) (Driver, bool) {
 	return Drivers[i], true
 }
 
+// Names returns what `fusen install` calls each agent.
+func Names() []string {
+	names := make([]string, len(Drivers))
+	for i, driver := range Drivers {
+		names[i] = driver.Name
+	}
+	return names
+}
+
 // Label returns the display name of the agent called name, or "" if fusen doesn't know it.
 func Label(name string) string {
 	driver, ok := Named(name)

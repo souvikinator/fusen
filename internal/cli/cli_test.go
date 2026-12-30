@@ -463,7 +463,7 @@ func mustListen(t *testing.T, port string) net.Listener {
 func TestUsageMistakes(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	for _, args := range [][]string{{"reply"}, {"reply", "not-an-id", "x"}, {"open"}, {"install", "vim"}, {"nope"}} {
+	for _, args := range [][]string{{"reply"}, {"reply", "not-an-id", "x"}, {"open"}, {"install", "vim"}, {"install", "claude", "codex"}, {"nope"}} {
 		got := w.run("", args...)
 		if got.code != 1 {
 			t.Errorf("%v: %+v", args, got)

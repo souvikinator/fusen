@@ -87,9 +87,9 @@ case ":$PATH:" in
 esac
 
 echo
-# This script may be coming in through stdin, so a question is asked on the terminal itself.
-if [ -t 1 ] && (: </dev/tty) 2>/dev/null; then
-  "$dir/fusen" install "$@" </dev/tty
-else
-  "$dir/fusen" install "$@" </dev/null
+# Piped in from curl, this script is what stdin holds. So fusen gets the terminal itself, if there is one, to ask on.
+input=/dev/null
+if (: </dev/tty) 2>/dev/null; then
+  input=/dev/tty
 fi
+"$dir/fusen" install "$@" <"$input"

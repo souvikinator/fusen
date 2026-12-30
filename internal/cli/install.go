@@ -16,6 +16,8 @@ var errGoRun = errors.New("this is a `go run` build; build fusen and run install
 
 const targetAll = "all"
 
+var agentNames = strings.Join(agents.Names(), " | ")
+
 // connection is how an agent stands with this fusen.
 type connection int
 
@@ -73,6 +75,58 @@ func (a *app) installChanges(driver agents.Driver, dryRun bool) (*agents.ChangeS
 	return in.Changes, nil
 }
 
+// foundAgent is an agent on this computer: how it stands with this fusen, or why fusen can't tell.
+type foundAgent struct {
+	driver agents.Driver
+	state  connection
+	err    error
+}
+
+func (f foundAgent) note() string {
+	switch {
+	case f.err != nil:
+		return " (can't be connected)"
+	case f.state == connected:
+		return " (already connected)"
+	case f.state == outOfDate:
+		return " (out of date)"
+	default:
+		return ""
+	}
+}
+
+// agentsHere returns the agents whose settings folder is on this computer.
+func (a *app) agentsHere() ([]foundAgent, error) {
+	in, err := a.installContext(true)
+	if err != nil {
+		return nil, err
+	}
+	var found []foundAgent
+	for _, driver := range agents.Drivers {
+		if !driver.Present(in) {
+			continue
+		}
+		state, err := a.connectionOf(driver)
+		found = append(found, foundAgent{driver: driver, state: state, err: err})
+	}
+	return found, nil
+}
+
+// waitingOf returns the agents that are left to connect, and why any of the others can't be.
+func waitingOf(found []foundAgent) ([]agents.Driver, error) {
+	var waiting []agents.Driver
+	var failed error
+	for _, agent := range found {
+		switch {
+		case agent.err != nil:
+			failed = errors.Join(failed, agent.err)
+		case agent.state != connected:
+			waiting = append(waiting, agent.driver)
+		}
+	}
+	return waiting, failed
+}
+
 type installer struct {
 	a   *app
 	ask asker
@@ -82,38 +136,44 @@ func installCmd(ctx context.Context, a *app) *cobra.Command {
 	var dryRun bool
 	cmd := a.configured(&cobra.Command{
 		Use:   "install [agent|all]",
-		Short: "Connect your agents: claude | codex | opencode | pi | omp | hermes",
+		Short: "Connect your agents: " + agentNames,
 		Long: "Connect fusen to your coding agents.\n\n" +
 			"Without a name it finds the agents on this computer and asks before it connects them.\n" +
 			"With a name, or all for every agent it finds, it asks nothing.",
 		Args: atMost(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			i := &installer{a: a, ask: newAsker(a.env)}
-			return i.run(ctx, strings.Join(args, ""), dryRun)
+			return i.run(ctx, args, dryRun)
 		},
 	})
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would change")
 	return cmd
 }
 
-// run connects the agent called target, every agent found here for targetAll, or for "" those the person says yes to.
-func (i *installer) run(ctx context.Context, target string, dryRun bool) error {
+// run connects the agent that args names. For "all" it connects every agent found on this computer, and with no name
+// those of them the person agrees to.
+func (i *installer) run(ctx context.Context, args []string, dryRun bool) error {
 	if strings.Contains(i.a.env.Executable, "go-build") {
 		return errGoRun
 	}
-	if target != "" && target != targetAll {
-		driver, ok := agents.Named(target)
+	if len(args) == 1 && args[0] != targetAll {
+		driver, ok := agents.Named(args[0])
 		if !ok {
-			return fmt.Errorf("%w: fusen doesn't know an agent called %q", errUsage, target)
+			return fmt.Errorf("%w: fusen doesn't know an agent called %q", errUsage, args[0])
 		}
 		return i.connect(driver, dryRun)
 	}
-	waiting, failed := i.find()
+	found, err := i.a.agentsHere()
+	if err != nil {
+		return err
+	}
+	i.report(found)
+	waiting, failed := waitingOf(found)
 	if len(waiting) == 0 {
 		return failed
 	}
-	if target == "" && !dryRun {
-		agreed, err := i.confirm(ctx, waiting)
+	if len(args) == 0 && !dryRun {
+		agreed, err := i.agrees(ctx, waiting)
 		if err != nil || !agreed {
 			return errors.Join(failed, err)
 		}
@@ -124,52 +184,20 @@ func (i *installer) run(ctx context.Context, target string, dryRun bool) error {
 	return failed
 }
 
-// find says which agents are on this computer and returns those that still need connecting.
-func (i *installer) find() ([]agents.Driver, error) {
-	in, err := i.a.installContext(true)
-	if err != nil {
-		return nil, err
-	}
-	var waiting []agents.Driver
-	var found []string
-	var failed error
-	for _, driver := range agents.Drivers {
-		if !driver.Present(in) {
-			continue
-		}
-		state, err := i.a.connectionOf(driver)
-		switch {
-		case err != nil:
-			failed = errors.Join(failed, err)
-			found = append(found, driver.Label+" (can't be connected)")
-			continue
-		case state == connected:
-			found = append(found, driver.Label+" (already connected)")
-			continue
-		case state == outOfDate:
-			found = append(found, driver.Label+" (out of date)")
-		default:
-			found = append(found, driver.Label)
-		}
-		waiting = append(waiting, driver)
-	}
+func (i *installer) report(found []foundAgent) {
 	if len(found) == 0 {
-		i.a.printf("No agent found. After you install one: fusen install claude   # or %s\n", otherNames())
-		return nil, nil
+		i.a.printf("No agent found. After you install one: fusen install <%s>\n", agentNames)
+		return
 	}
-	i.a.printf("Found: %s.\n", strings.Join(found, ", "))
-	return waiting, failed
+	labels := make([]string, len(found))
+	for n, agent := range found {
+		labels[n] = agent.driver.Label + agent.note()
+	}
+	i.a.printf("Found: %s.\n", strings.Join(labels, ", "))
 }
 
-func otherNames() string {
-	names := make([]string, 0, len(agents.Drivers))
-	for _, driver := range agents.Drivers[1:] {
-		names = append(names, driver.Name)
-	}
-	return strings.Join(names, ", ")
-}
-
-func (i *installer) confirm(ctx context.Context, waiting []agents.Driver) (bool, error) {
+// agrees asks the person whether to connect the agents. With no terminal to ask in, the answer is no.
+func (i *installer) agrees(ctx context.Context, waiting []agents.Driver) (bool, error) {
 	if !i.a.interactive() {
 		i.a.printf("Nothing connected, as there is no terminal to ask in. To connect:\n%s", commandsFor(waiting))
 		return false, nil
