@@ -453,10 +453,12 @@ test('a pin rides along with what moves by itself, and with what the page moves'
 
   const pill = frame.locator('#pill');
   const slidTo = (ms) => pill.evaluate((element, time) => element.getAnimations()[0].currentTime >= time, ms);
+  const slidingWord = () => pins.wordBox('#pill', 'Sliding');
   for (const ms of [1000, 2000, 3000]) {
     await expect.poll(() => slidTo(ms), { intervals: [50] }).toBe(true);
-    const [point, word] = [await pins.pointOf(1), await pins.wordBox('#pill', 'Sliding')];
-    const gap = Math.max(word.x - point.x, point.x - (word.x + word.width), 0);
+    const [first, point, last] = [await slidingWord(), await pins.pointOf(1), await slidingWord()];
+    const [left, right] = [Math.min(first.x, last.x), Math.max(first.x, last.x) + first.width];
+    const gap = Math.max(left - point.x, point.x - right, 0);
     expect(gap, `how far the pin is from its word ${ms} ms into the slide`).toBeLessThan(12);
   }
 
