@@ -50,11 +50,14 @@ func TestHuhAskerUsesTheFallbackForAnEmptyAnswer(t *testing.T) {
 
 func TestHuhAskerConfirms(t *testing.T) {
 	t.Parallel()
-	for answer, want := range map[string]bool{"y\n": true, "n\n": false} {
-		asker, _ := accessibleAsker(answer)
-		got, err := asker.confirm(context.Background(), "Deploy?")
-		if err != nil || got != want {
-			t.Errorf("%q: got %v, %v", answer, got, err)
+	for _, c := range []struct {
+		answer         string
+		fallback, want bool
+	}{{"y\n", false, true}, {"n\n", true, false}, {"\n", true, true}, {"\n", false, false}} {
+		asker, _ := accessibleAsker(c.answer)
+		got, err := asker.confirm(context.Background(), "Deploy?", c.fallback)
+		if err != nil || got != c.want {
+			t.Errorf("%+v: got %v, %v", c, got, err)
 		}
 	}
 }

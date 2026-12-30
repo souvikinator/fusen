@@ -599,7 +599,7 @@ func TestInstallAllSkipsAgentsThatAreNotHere(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := w.run("", "install", "all")
-	if got.code != 0 || !strings.Contains(got.out, "Claude Code:\n") || !strings.Contains(got.out, "Codex: not found, skipped") {
+	if got.code != 0 || !strings.Contains(got.out, "Found: Claude Code.\n") || strings.Contains(got.out, "Codex") {
 		t.Fatalf("install all: %+v", got)
 	}
 	_, err = os.Stat(filepath.Join(w.home, ".codex"))

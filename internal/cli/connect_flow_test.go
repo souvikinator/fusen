@@ -117,7 +117,7 @@ func (s *scriptedAsker) text(_ context.Context, title, fallback string, valid fu
 	return "", errScriptRanOut
 }
 
-func (s *scriptedAsker) confirm(_ context.Context, title string) (bool, error) {
+func (s *scriptedAsker) confirm(_ context.Context, title string, _ bool) (bool, error) {
 	answer, err := s.next(title)
 	return answer == "y", err
 }

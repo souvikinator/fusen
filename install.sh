@@ -1,5 +1,6 @@
 #!/bin/sh
 # curl -fsSL https://getfusen.dev/install.sh | sh
+# curl -fsSL https://getfusen.dev/install.sh | sh -s -- claude   (connects that agent without asking)
 # Env: FUSEN_INSTALL_DIR (default ~/.local/bin), FUSEN_UPDATE_URL (release server).
 set -eu
 
@@ -86,5 +87,9 @@ case ":$PATH:" in
 esac
 
 echo
-echo "Next, connect your agent:"
-echo "  fusen install claude   # or codex, opencode, pi, omp, hermes, all"
+# This script may be coming in through stdin, so a question is asked on the terminal itself.
+if [ -t 1 ] && (: </dev/tty) 2>/dev/null; then
+  "$dir/fusen" install "$@" </dev/tty
+else
+  "$dir/fusen" install "$@" </dev/null
+fi

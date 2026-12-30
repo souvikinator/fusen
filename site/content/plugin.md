@@ -9,7 +9,7 @@ description: "Start with fusen as a plugin in Claude Code, Codex, Hermes or Pi, 
 
 There are two ways to start with fusen, and you need only one:
 
-- **[Get started](../getting-started/).** You install fusen and run `fusen install`. That already gives
+- **[Get started](../getting-started/).** You install fusen and it connects your agent. That already gives
   your agent everything in the plugin, so you can skip this page.
 - **The plugin or skill, on this page.** You add it to your agent first. The agent then tells you how to
   set up fusen when it writes a page for you.

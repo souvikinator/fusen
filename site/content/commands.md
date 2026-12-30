@@ -45,13 +45,14 @@ More in [Share with Cloudflare](../share-cloudflare/), [GitHub gist](../sharing/
 
 ## Setup and upkeep
 
-| Command                                          | What it does                                       |
-| ------------------------------------------------ | -------------------------------------------------- |
-| `fusen install <agent\|all> [--dry-run]`         | Connect claude, codex, opencode, pi, omp or hermes |
-| `fusen doctor`                                   | Check everything and say what is missing           |
-| `fusen update [--yes]`                           | Update fusen, its agents and your Worker           |
-| `fusen serve` / `fusen stop`                     | Run fusen in this terminal / stop it               |
-| `fusen version`                                  | Print the version                                  |
-| `fusen completion <bash\|zsh\|fish\|powershell>` | Print a shell completion script                    |
+| Command                                          | What it does                                                                        |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| `fusen install [--dry-run]`                      | Find your agents and ask before connecting them                                     |
+| `fusen install <agent\|all> [--dry-run]`         | Connect claude, codex, opencode, pi, omp or hermes, or all it finds, without asking |
+| `fusen doctor`                                   | Check everything and say what is missing                                            |
+| `fusen update [--yes]`                           | Update fusen, its agents and your Worker                                            |
+| `fusen serve` / `fusen stop`                     | Run fusen in this terminal / stop it                                                |
+| `fusen version`                                  | Print the version                                                                   |
+| `fusen completion <bash\|zsh\|fish\|powershell>` | Print a shell completion script                                                     |
 
 Environment variables and files are on [Settings](../configuration/).

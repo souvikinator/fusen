@@ -32,10 +32,9 @@ and open source, and it runs on your computer.
 
 ```bash
 {{< install-command >}}
-fusen install codex      # or: fusen install opencode
 ```
 
-Restart your agent. In Codex, also open `/hooks` and trust fusen's hooks. Then ask for a page:
+It finds Codex and OpenCode on your computer and asks before it connects them. Restart your agent. In Codex, also open `/hooks` and trust fusen's hooks. Then ask for a page:
 
 > Compare our three plans in a short HTML report and open it with fusen.
 

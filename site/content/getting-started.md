@@ -20,11 +20,13 @@ fusen runs on macOS and Linux. Pick one way.
 {{< install-command >}}
 ```
 
+Then it lists the agents it finds on your computer and asks before it connects them.
+
 **With your agent.** Paste this into your coding agent:
 
 > {{< agent-prompt >}}
 
-The agent installs fusen and connects itself, so you can skip step 2. It asks you before each change.
+The agent installs fusen and connects itself, and asks you first.
 
 **From source.** You need Go 1.27 or newer.
 
@@ -39,14 +41,19 @@ make build && mkdir -p ~/.local/bin && cp dist/fusen ~/.local/bin/
 </li>
 <li>
 
-### Connect your agent
+### Restart your agent
+
+It loads fusen when it starts. In Codex, also open `/hooks` and trust fusen's hooks.
+
+Said no, built from source, or added an agent later? Connect with:
 
 ```bash
-fusen install claude   # or codex, opencode, pi, omp, hermes, all
+fusen install          # finds your agents and asks
+fusen install claude   # or codex, opencode, pi, omp, hermes: only that one, without asking
 ```
 
-Then restart your agent. To see what this changes before it runs, add `--dry-run`.
-[Agents](../agents/) lists what each agent gets.
+To see what this changes before it runs, add `--dry-run`. [Agents](../agents/) lists what each agent
+gets.
 
 </li>
 <li>
