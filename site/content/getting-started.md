@@ -87,8 +87,8 @@ make build && mkdir -p ~/.local/bin && cp dist/fusen ~/.local/bin/
 > A build from source can do everything except share on Cloudflare or as a gist. For those, make
 > [your own OAuth client](../oauth-client/).
 
-**From inside your agent.** Add fusen as a [plugin or skill](../plugin/) first. The agent then tells you
-how to install fusen when it writes a page.
+**From inside your agent.** Add fusen as a [plugin or skill](../plugin/) first. The agent then offers
+to install fusen when it writes a page.
 
 ## Connect an agent later
 

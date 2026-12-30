@@ -19,13 +19,21 @@ new message, even if you are idle by then. You do not need to poll or wait.
 ## If fusen isn't set up yet
 
 fusen is a program of its own, and this skill can't work without it. If the `fusen` command isn't found, hand over the
-file's path as you normally would and tell the user, once, how to set fusen up. Leave the installing to them:
+file's path as you normally would. Then ask the user, once, whether you should install fusen. Say what it does: it puts
+`fusen` in `~/.local/bin` and adds fusen's hooks to this agent's settings.
 
-1. Install fusen: https://github.com/souvikinator/fusen#install
-2. Connect their agent: `fusen install claude` (or `codex`, `opencode`, `pi`, `omp`, `hermes`), then start a new session.
+If they say yes, run this with your own name (`claude`, `codex`, `opencode`, `pi`, `omp` or `hermes`):
 
-The second step is what brings the user's questions back to you. If pages open but what the user asks never reaches
-you, it is missing: `fusen doctor` says which agents are connected.
+```bash
+curl -fsSL https://getfusen.dev/install.sh | sh -s -- claude
+```
+
+Then tell them to start a new session: the hooks load when the agent starts, and they are what brings the user's
+questions back to you. If they say no, leave it: https://getfusen.dev/getting-started/ shows them how to do it
+themselves.
+
+If pages open but what the user asks never reaches you, the agent isn't connected: `fusen doctor` says which agents
+are.
 
 ## When the user asks you on the page
 

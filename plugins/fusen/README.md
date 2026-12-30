@@ -51,8 +51,10 @@ Connecting adds the hooks that bring your questions back to the agent. This plug
 
 ## Good to know
 
-- The skill has your agent run one program, the `fusen` you installed: `fusen open`, `reply`, `list`, `comments` and
-  `doctor`. It downloads nothing and never installs fusen for you.
+- The skill has your agent run one program, fusen: `fusen open`, `reply`, `list`, `comments` and `doctor`. If fusen is
+  missing, the agent asks you first. On a yes it runs fusen's install script,
+  `curl -fsSL https://getfusen.dev/install.sh | sh`, which downloads fusen and connects that agent. It downloads
+  nothing else.
 - The first `fusen open` starts fusen in the background on your computer. It keeps running, so comments can arrive, until
   you run `fusen stop`. It shows the page and the files beside it from your disk.
 - fusen asks GitHub for a new version a few times a day. It only looks: you update with
