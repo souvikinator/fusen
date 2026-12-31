@@ -12,6 +12,8 @@ import {
   mayAdd,
   mayJoin,
   parentOf,
+  photoSent,
+  placeSent,
   RateLimiter,
   writeBuckets,
 } from '../web/worker/rules.js';
@@ -21,12 +23,18 @@ import countCases from './rules/guest-count.json' with { type: 'json' };
 import guestFields from './rules/guest-fields.json' with { type: 'json' };
 import limitCases from './rules/guest-limit.json' with { type: 'json' };
 import nameCases from './rules/guest-name.json' with { type: 'json' };
+import photoCases from './rules/guest-photo.json' with { type: 'json' };
+import placeCases from './rules/guest-place.json' with { type: 'json' };
 import replyCases from './rules/guest-replies.json' with { type: 'json' };
 import roomCases from './rules/guest-room.json' with { type: 'json' };
 import tabCases from './rules/guest-tabs.json' with { type: 'json' };
 import textCases from './rules/guest-text.json' with { type: 'json' };
 import visibilityCases from './rules/guest-visibility.json' with { type: 'json' };
 import writeLimitCases from './rules/guest-write-limit.json' with { type: 'json' };
+
+// A list repeats as a whole, as a text does.
+const repeated = ({ $repeat: once, times }) =>
+  Array.isArray(once) ? Array.from({ length: times }, () => expand(once)).flat() : once.repeat(times);
 
 // Cases shared with internal/server/guest_rules_test.go.
 function expand(value) {
@@ -37,7 +45,7 @@ function expand(value) {
     return value;
   }
   if ('$repeat' in value) {
-    return value.$repeat.repeat(value.times);
+    return repeated(value);
   }
   if ('$join' in value) {
     return value.$join.map((part) => expand(part)).join('');
@@ -110,9 +118,9 @@ test('a guest sees what they see on the wifi link', () => {
 });
 
 test('a guest gets exactly the shared fields', () => {
-  // isAhead is worked out for the copy a link shows, not copied from a comment, and the Worker doesn't tell it yet.
-  const copied = guestFields.filter((field) => field !== 'isAhead');
-  assert.deepEqual([...GUEST_FIELDS].toSorted(byName), copied.filter((field) => field !== 'mine').toSorted(byName));
+  const worked = new Set(['mine', 'isAhead']);
+  const copied = guestFields.filter((field) => !worked.has(field));
+  assert.deepEqual([...GUEST_FIELDS].toSorted(byName), copied.toSorted(byName));
   const at = '2026-12-03T10:00:00.000Z';
   const everything = {
     id: 'c_1',
@@ -134,10 +142,31 @@ test('a guest gets exactly the shared fields', () => {
     unansweredAt: at,
     resolvedAt: at,
     photo: { id: 'f' },
+    aheadOf: 2,
     replies: [{ id: 'c_2', author: 'user', createdAt: at }],
   };
-  const [seen] = forViewer([everything], 'g1', false);
-  assert.deepEqual(Object.keys(seen).toSorted(byName), [...copied, 'replies'].toSorted(byName));
+  const [seen] = forViewer([everything], 'g1', false, 2);
+  assert.deepEqual(Object.keys(seen).toSorted(byName), [...guestFields, 'replies'].toSorted(byName));
+});
+
+test('a guest’s place is checked like on the wifi link', () => {
+  for (const { name, expect, ...sent } of placeCases) {
+    let kept = null;
+    const status = refusal(() => {
+      kept = placeSent(expand(sent));
+    });
+    assert.deepEqual({ status, kept: kept !== null }, { status: expect.status ?? 0, kept: Boolean(expect.kept) }, name);
+  }
+});
+
+test('a guest’s photo is checked like on the wifi link', () => {
+  for (const { name, photo, expect } of photoCases) {
+    assert.equal(
+      refusal(() => photoSent(expand(photo))),
+      expect.status ?? 0,
+      name,
+    );
+  }
 });
 
 test('a guest may reply only to what they see, like on the wifi link', () => {

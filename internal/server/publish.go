@@ -183,19 +183,17 @@ func (s *Server) numberFor(pageID string, out *store.Version) int {
 	return s.store.NextVersion(pageID)
 }
 
-type publishing struct {
-	targets []target
-
+// pageLocks has one lock for each page.
+type pageLocks struct {
 	mu    sync.Mutex
 	pages map[string]*sync.Mutex
 }
 
-func newPublishing(targets ...target) *publishing {
-	return &publishing{targets: targets, pages: map[string]*sync.Mutex{}}
-}
-
-func (p *publishing) lock(pageID string) (unlock func()) {
+func (p *pageLocks) lock(pageID string) (unlock func()) {
 	p.mu.Lock()
+	if p.pages == nil {
+		p.pages = map[string]*sync.Mutex{}
+	}
 	page, ok := p.pages[pageID]
 	if !ok {
 		page = &sync.Mutex{}
@@ -205,6 +203,27 @@ func (p *publishing) lock(pageID string) (unlock func()) {
 	page.Lock()
 	return page.Unlock
 }
+
+// lockAll locks several pages. Only one caller at a time may hold more than one, or two could wait for each other.
+func (p *pageLocks) lockAll(pageIDs []string) (unlock func()) {
+	unlocks := make([]func(), 0, len(pageIDs))
+	for _, pageID := range pageIDs {
+		unlocks = append(unlocks, p.lock(pageID))
+	}
+	return func() {
+		for _, each := range unlocks {
+			each()
+		}
+	}
+}
+
+type publishing struct {
+	pageLocks
+
+	targets []target
+}
+
+func newPublishing(targets ...target) *publishing { return &publishing{targets: targets} }
 
 func (p *publishing) live(pageID string) []string {
 	live := []string{}

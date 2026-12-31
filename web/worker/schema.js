@@ -56,6 +56,27 @@ const STEPS = [
       );
     `);
   },
+  (sql) => {
+    sql.exec(`
+      -- The state of the page's source that the published copy was packed from: a guest's place is kept on no other.
+      ALTER TABLE pages ADD COLUMN source TEXT NOT NULL DEFAULT '';
+      -- The readings and photos that places and messages name, each by the sha256 of its bytes.
+      CREATE TABLE IF NOT EXISTS blobs (
+        page_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        id TEXT NOT NULL,
+        data BLOB NOT NULL,
+        PRIMARY KEY (page_id, kind, id)
+      );
+      -- Where the pins are on the published copy, one row per comment: a row may not pass 2 MB.
+      CREATE TABLE IF NOT EXISTS places (
+        page_id TEXT NOT NULL,
+        comment_id TEXT NOT NULL,
+        place TEXT NOT NULL,
+        PRIMARY KEY (page_id, comment_id)
+      );
+    `);
+  },
 ];
 
 export function migrate(sql, steps = STEPS) {

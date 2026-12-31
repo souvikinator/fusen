@@ -31,12 +31,22 @@ var (
 	// ErrLost means the Worker no longer knows fusen's secret.
 	ErrLost = errors.New("your Worker no longer knows fusen (deleted, or deployed with another secret): " +
 		"run `fusen connect cloudflare` again")
+	// ErrNoBlob means the Worker doesn't have the file asked for.
+	ErrNoBlob = errors.New("the Worker doesn't have this file")
+)
+
+// The kinds of blob a page's lists name: immutable files, each named by the sha256 of its bytes.
+const (
+	BlobReadings = "readings"
+	BlobPhotos   = "photos"
 )
 
 const (
 	callTimeout   = 20 * time.Second
 	uploadTimeout = 2 * time.Minute
 	maxErrorBytes = 4 << 10
+	// maxBlobBytes is the most Cloudflare keeps in one row.
+	maxBlobBytes = 2 << 20
 )
 
 // Connection is the owner's Worker: where it is, and the secret it knows fusen by.
@@ -145,18 +155,23 @@ type Page struct {
 	Content       []byte
 	ShellPolicy   string
 	ContentPolicy string
-	Threads       []store.Thread
+	// Source is the state of the page's source the version was packed from, and Places those of its threads there.
+	Source  string
+	Threads []store.Thread
+	Places  map[string]store.Place
 }
 
 type pageMeta struct {
-	Token         string         `json:"token"`
-	Title         string         `json:"title"`
-	Version       int            `json:"version"`
-	PublishedAt   time.Time      `json:"publishedAt"`
-	ExpiresAt     *time.Time     `json:"expiresAt"`
-	ShellPolicy   string         `json:"shellPolicy"`
-	ContentPolicy string         `json:"contentPolicy"`
-	Threads       []store.Thread `json:"threads"`
+	Token         string                 `json:"token"`
+	Title         string                 `json:"title"`
+	Version       int                    `json:"version"`
+	PublishedAt   time.Time              `json:"publishedAt"`
+	ExpiresAt     *time.Time             `json:"expiresAt"`
+	ShellPolicy   string                 `json:"shellPolicy"`
+	ContentPolicy string                 `json:"contentPolicy"`
+	Source        string                 `json:"source"`
+	Threads       []store.Thread         `json:"threads"`
+	Places        map[string]store.Place `json:"places"`
 }
 
 // Entry is a comment change or phone action waiting on the Worker for fusen to take.
@@ -176,16 +191,19 @@ type Entry struct {
 	Private   bool            `json:"private"`
 	Kind      string          `json:"kind"`
 	Target    string          `json:"target"`
+	Place     *store.Place    `json:"place"`
+	Photo     *store.Photo    `json:"photo"`
 }
 
 // SyncRequest acknowledges taken entries and sends the Worker what changed here.
 type SyncRequest struct {
-	Instance int64                      `json:"instance"`
-	Ack      int64                      `json:"ack"`
-	Threads  map[string][]store.Thread  `json:"threads"`
-	People   map[string][]people.Person `json:"people"`
-	Agents   map[string]Agent           `json:"agents"`
-	Limits   config.Limits              `json:"limits"`
+	Instance int64                             `json:"instance"`
+	Ack      int64                             `json:"ack"`
+	Threads  map[string][]store.Thread         `json:"threads"`
+	Places   map[string]map[string]store.Place `json:"places"`
+	People   map[string][]people.Person        `json:"people"`
+	Agents   map[string]Agent                  `json:"agents"`
+	Limits   config.Limits                     `json:"limits"`
 }
 
 // Agent is a page's agent session state, for the owner's phone.
@@ -201,6 +219,14 @@ type SyncResponse struct {
 	Rev      int64                      `json:"rev"`
 	Pages    []string                   `json:"pages"`
 	People   map[string][]people.Person `json:"people"`
+	// Missing are the pages whose lists the Worker did not take: they name a blob it doesn't have.
+	Missing []string `json:"missing"`
+}
+
+// BlobIDs are the ids of a page's blobs, by kind.
+type BlobIDs struct {
+	Readings []string `json:"readings"`
+	Photos   []string `json:"photos"`
 }
 
 // Info is what the Worker says about itself.
@@ -245,7 +271,7 @@ func (c *Client) Put(ctx context.Context, page *Page) error {
 	meta, err := json.Marshal(pageMeta{
 		Token: page.Token, Title: page.Title, Version: page.Version, PublishedAt: time.Now().UTC(),
 		ExpiresAt: page.ExpiresAt, ShellPolicy: page.ShellPolicy, ContentPolicy: page.ContentPolicy,
-		Threads: page.Threads,
+		Source: page.Source, Threads: page.Threads, Places: page.Places,
 	})
 	if err != nil {
 		return fmt.Errorf("publish on cloudflare: %w", err)
@@ -290,7 +316,45 @@ func (c *Client) Sync(ctx context.Context, req *SyncRequest) (SyncResponse, erro
 	return out, err
 }
 
+// Blobs is what the Worker has of a page's blobs.
+func (c *Client) Blobs(ctx context.Context, pageID string) (BlobIDs, error) {
+	var out BlobIDs
+	err := c.call(ctx, http.MethodGet, pagePath(pageID)+"/blobs", nil, &out)
+	return out, err
+}
+
+// PutBlob gives the Worker a blob of a page.
+func (c *Client) PutBlob(ctx context.Context, pageID, kind, id string, data []byte) error {
+	ctx, cancel := context.WithTimeout(ctx, uploadTimeout)
+	defer cancel()
+	return c.send(ctx, http.MethodPut, blobPath(pageID, kind, id), bytes.NewReader(data), "application/octet-stream", nil)
+}
+
+// Blob gets a blob of a page from the Worker; ErrNoBlob means it doesn't have it.
+func (c *Client) Blob(ctx context.Context, pageID, kind, id string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, uploadTimeout)
+	defer cancel()
+	resp, err := c.exchange(ctx, http.MethodGet, blobPath(pageID, kind, id), nil, "")
+	var answer *refused
+	if errors.As(err, &answer) && answer.status == http.StatusNotFound {
+		return nil, ErrNoBlob
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBlobBytes))
+	if err != nil {
+		return nil, fmt.Errorf("%w at %s: %w", ErrWorker, c.conn.Host(), err)
+	}
+	return data, nil
+}
+
 func pagePath(pageID string) string { return "/_owner/pages/" + url.PathEscape(pageID) }
+
+func blobPath(pageID, kind, id string) string {
+	return pagePath(pageID) + "/blobs/" + kind + "/" + url.PathEscape(id)
+}
 
 func (c *Client) call(ctx context.Context, method, path string, in, out any) error {
 	var body io.Reader
@@ -308,22 +372,11 @@ func (c *Client) call(ctx context.Context, method, path string, in, out any) err
 }
 
 func (c *Client) send(ctx context.Context, method, path string, body io.Reader, contentType string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, method, c.conn.URL+path, body)
+	resp, err := c.exchange(ctx, method, path, body, contentType)
 	if err != nil {
-		return fmt.Errorf("%w: %w", ErrWorker, err)
-	}
-	req.Header.Set("Authorization", "Bearer "+c.conn.Secret)
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return fmt.Errorf("%w at %s: %w", ErrWorker, c.conn.Host(), err)
+		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("%w at %s: %w", ErrWorker, c.conn.Host(), &refused{status: resp.StatusCode, why: refusal(resp)})
-	}
 	if out == nil {
 		_, _ = io.Copy(io.Discard, resp.Body)
 		return nil
@@ -333,6 +386,28 @@ func (c *Client) send(ctx context.Context, method, path string, body io.Reader, 
 		return fmt.Errorf("%w at %s: unreadable answer: %w", ErrWorker, c.conn.Host(), err)
 	}
 	return nil
+}
+
+// exchange sends a request and returns the answer of one that went well, for the caller to close.
+func (c *Client) exchange(ctx context.Context, method, path string, body io.Reader, contentType string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, c.conn.URL+path, body)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrWorker, err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.conn.Secret)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%w at %s: %w", ErrWorker, c.conn.Host(), err)
+	}
+	if resp.StatusCode/100 != 2 {
+		why := refusal(resp)
+		_ = resp.Body.Close()
+		return nil, fmt.Errorf("%w at %s: %w", ErrWorker, c.conn.Host(), &refused{status: resp.StatusCode, why: why})
+	}
+	return resp, nil
 }
 
 type refused struct {

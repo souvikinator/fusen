@@ -1,0 +1,592 @@
+[
+  {
+    "name": "a WebP photo",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "kept": true
+    }
+  },
+  {
+    "name": "a JPEG photo",
+    "photo": {
+      "image": "/9j/",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "kept": true
+    }
+  },
+  {
+    "name": "a PNG image",
+    "photo": {
+      "image": "iVBORw0KGgoAAAAA",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "another RIFF file",
+    "photo": {
+      "image": "UklGRgAAAABXQVZF",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "a WebP header cut short",
+    "photo": {
+      "image": "UklGRgAAAABXRUI=",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "no image",
+    "photo": {
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "an image that is no base64",
+    "photo": {
+      "image": "not base64!",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "an image at the size limit",
+    "photo": {
+      "image": {
+        "$join": [
+          "/9j/",
+          {
+            "$repeat": "AAAA",
+            "times": 174761
+          },
+          "AAA="
+        ]
+      },
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "kept": true
+    }
+  },
+  {
+    "name": "an image over the size limit",
+    "photo": {
+      "image": {
+        "$join": [
+          "/9j/",
+          {
+            "$repeat": "AAAA",
+            "times": 174762
+          },
+          ""
+        ]
+      },
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "status": 413
+    }
+  },
+  {
+    "name": "the largest sides",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 8192,
+      "height": 8192,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "kept": true
+    }
+  },
+  {
+    "name": "a side of nothing",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 0,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "a side over the limit",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 8193,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "a side that is no whole number",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 1.5,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "no width",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "no mark, lines or shows",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200
+    },
+    "expect": {
+      "kept": true
+    }
+  },
+  {
+    "name": "a mark from edge to edge",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0,
+        "y": 0,
+        "width": 1,
+        "height": 1
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "kept": true
+    }
+  },
+  {
+    "name": "a mark outside the photo",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 1.5,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "a mark before the photo",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": -0.1,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "a mark that is no box",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": "here",
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "a mark side that is no number",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": "1",
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef"
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "lines of selected words",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef",
+      "lines": [
+        {
+          "x": 0.25,
+          "y": 0.25,
+          "width": 0.5,
+          "height": 0.25
+        },
+        {
+          "x": 0.25,
+          "y": 0.25,
+          "width": 0.5,
+          "height": 0.25
+        }
+      ],
+      "isGap": true
+    },
+    "expect": {
+      "kept": true
+    }
+  },
+  {
+    "name": "a line outside the photo",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef",
+      "lines": [
+        {
+          "x": 0.25,
+          "y": 0.25,
+          "width": 0.5,
+          "height": 0.25
+        },
+        {
+          "x": 0.25,
+          "y": 0.25,
+          "width": 0.5,
+          "height": 2
+        }
+      ]
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "lines that are no list",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef",
+      "lines": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      }
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "as many lines as may be",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef",
+      "lines": {
+        "$repeat": [
+          {
+            "x": 0.25,
+            "y": 0.25,
+            "width": 0.5,
+            "height": 0.25
+          }
+        ],
+        "times": 200
+      }
+    },
+    "expect": {
+      "kept": true
+    }
+  },
+  {
+    "name": "too many lines",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef",
+      "lines": {
+        "$repeat": [
+          {
+            "x": 0.25,
+            "y": 0.25,
+            "width": 0.5,
+            "height": 0.25
+          }
+        ],
+        "times": 201
+      }
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "a gap that is no yes or no",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef",
+      "isGap": "yes"
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "a key of what it shows at the limit, counted in characters",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": {
+        "$repeat": "é",
+        "times": 16
+      }
+    },
+    "expect": {
+      "kept": true
+    }
+  },
+  {
+    "name": "a key of what it shows over the limit",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": {
+        "$repeat": "a",
+        "times": 17
+      }
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "a key of what it shows that is no text",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": 1
+    },
+    "expect": {
+      "status": 400
+    }
+  }
+]

@@ -20,6 +20,8 @@ import {
   agentOnPhone,
   asGuest,
   askOf,
+  BLOB_BYTES,
+  blobId,
   cleanAgent,
   cleanAnchor,
   cleanBody,
@@ -27,16 +29,19 @@ import {
   cleanPeople,
   find,
   firstMessage,
-  forViewer,
   guestDeletion,
   guestIdOf,
   hashOf,
   HttpError,
+  imageType,
+  isOfCopy,
   isSameText,
   LIMITS,
   mayAdd,
   mayJoin,
   merge,
+  messagesIn,
+  namedBlobs,
   shouldHearVersion,
   newCookie,
   newId,
@@ -45,11 +50,17 @@ import {
   pageLimits,
   parentOf,
   personKey,
+  photoSent,
+  photoTarget,
+  placeSent,
   RateLimiter,
+  readBytes,
   readJson,
   refusedCode,
   seenBy,
   stampOf,
+  viewOf,
+  WITHDRAWN,
   writeBuckets,
 } from './rules.js';
 import { migrate } from './schema.js';
@@ -179,9 +190,112 @@ export class Pages extends DurableObject {
         return json(200, this.sync(await readJson(request, LIMITS.ownerRequestBytes)));
       }
       default: {
+        return this.ownerBlobs(request, url.pathname);
+      }
+    }
+  }
+
+  async ownerBlobs(request, path) {
+    const route = /^\/_owner\/pages\/(p_[\da-f]+)\/blobs(?:\/(readings|photos)\/([\da-f]{64}))?$/.exec(path);
+    if (!route) {
+      return json(404, { error: 'not found' });
+    }
+    const [, pageId, kind, id] = route;
+    switch (`${request.method} ${kind ? 'one' : 'all'}`) {
+      case 'GET all': {
+        return json(200, this.blobIds(pageId));
+      }
+      case 'GET one': {
+        const data = this.blob(pageId, kind, id);
+        return data ? new Response(data) : json(404, { error: 'no such file' });
+      }
+      case 'PUT one': {
+        const data = await readBytes(request, BLOB_BYTES[kind]);
+        if ((await blobId(data)) !== id) {
+          throw new HttpError(400, 'these are not the bytes of this id');
+        }
+        this.keepBlob(pageId, kind, id, data);
+        return json(200, { kept: id });
+      }
+      default: {
         return json(404, { error: 'not found' });
       }
     }
+  }
+
+  keepBlob(pageId, kind, id, data) {
+    this.sql.exec('INSERT OR IGNORE INTO blobs (page_id, kind, id, data) VALUES (?, ?, ?, ?)', pageId, kind, id, data);
+  }
+
+  blob(pageId, kind, id) {
+    const [row] = this.rows('SELECT data FROM blobs WHERE page_id = ? AND kind = ? AND id = ?', pageId, kind, id);
+    return row?.data;
+  }
+
+  blobIds(pageId) {
+    const ids = { readings: [], photos: [] };
+    for (const { kind, id } of this.rows('SELECT kind, id FROM blobs WHERE page_id = ?', pageId)) {
+      ids[kind].push(id);
+    }
+    return ids;
+  }
+
+  // A page's lists are taken only when every blob they name is here, so nobody is told of one they can't get.
+  hasBlobs(pageId, threads, places) {
+    const kept = this.blobIds(pageId);
+    const named = namedBlobs(messagesIn(threads), Object.values(places));
+    return Object.entries(named).every(([kind, ids]) => ids.every((id) => kept[kind].includes(id)));
+  }
+
+  // Call inside a transaction, once the page's threads are stored.
+  keepPlaces(pageId, places) {
+    this.sql.exec('DELETE FROM places WHERE page_id = ?', pageId);
+    for (const [commentId, place] of Object.entries(places)) {
+      this.sql.exec(
+        'INSERT INTO places (page_id, comment_id, place) VALUES (?, ?, ?)',
+        pageId,
+        commentId,
+        JSON.stringify(place),
+      );
+    }
+  }
+
+  placesKept(pageId) {
+    const rows = this.rows('SELECT comment_id, place FROM places WHERE page_id = ?', pageId);
+    return Object.fromEntries(rows.map((row) => [row.comment_id, JSON.parse(row.place)]));
+  }
+
+  dropUnnamedBlobs(pageId) {
+    const [page] = this.rows('SELECT threads FROM pages WHERE id = ?', pageId);
+    const entries = this.inbox(pageId);
+    const named = namedBlobs(
+      [...messagesIn(page ? JSON.parse(page.threads) : []), ...entries],
+      [...Object.values(this.placesKept(pageId)), ...entries.flatMap((entry) => entry.place ?? [])],
+    );
+    const kept = Object.entries(this.blobIds(pageId));
+    const unnamed = kept.flatMap(([kind, ids]) =>
+      ids.filter((id) => !named[kind].includes(id)).map((id) => [kind, id]),
+    );
+    for (const [kind, id] of unnamed) {
+      this.sql.exec('DELETE FROM blobs WHERE page_id = ? AND kind = ? AND id = ?', pageId, kind, id);
+    }
+  }
+
+  // Call inside a transaction. False when a blob they name is missing: then nothing of them is taken.
+  takeLists(pageId, threads, places) {
+    if (!this.hasBlobs(pageId, threads, places)) {
+      return false;
+    }
+    const updated = this.sql.exec(
+      'UPDATE pages SET threads = ?, revision = revision + 1 WHERE id = ?',
+      JSON.stringify(threads),
+      pageId,
+    );
+    if (updated.rowsWritten > 0) {
+      this.keepPlaces(pageId, places);
+    }
+    this.dropUnnamedBlobs(pageId);
+    return true;
   }
 
   async putPage(pageId, form) {
@@ -194,12 +308,17 @@ export class Pages extends DurableObject {
       if (owner && owner.id !== pageId) {
         throw new HttpError(409, 'another page has this link');
       }
+      if (!this.hasBlobs(pageId, meta.threads, meta.places)) {
+        throw new HttpError(409, 'the page names a file the Worker does not have');
+      }
       this.sql.exec(
-        `INSERT INTO pages (id, token, title, version, published_at, expires_at, shell_policy, content_policy, threads)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO pages
+           (id, token, title, version, published_at, expires_at, shell_policy, content_policy, threads, source)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET token = excluded.token, title = excluded.title, version = excluded.version,
            published_at = excluded.published_at, expires_at = excluded.expires_at, shell_policy = excluded.shell_policy,
-           content_policy = excluded.content_policy, threads = excluded.threads, revision = revision + 1`,
+           content_policy = excluded.content_policy, threads = excluded.threads, source = excluded.source,
+           revision = revision + 1`,
         pageId,
         meta.token,
         meta.title,
@@ -209,7 +328,10 @@ export class Pages extends DurableObject {
         meta.shellPolicy,
         meta.contentPolicy,
         JSON.stringify(meta.threads),
+        meta.source,
       );
+      this.keepPlaces(pageId, meta.places);
+      this.dropUnnamedBlobs(pageId);
       this.sql.exec('DELETE FROM files WHERE page_id = ?', pageId);
       this.putFile(pageId, 'shell', shell);
       this.putFile(pageId, 'content', content);
@@ -268,24 +390,24 @@ export class Pages extends DurableObject {
     this.sql.exec('DELETE FROM replaced_phones WHERE page_id = ?', pageId);
     this.sql.exec('DELETE FROM people WHERE page_id = ?', pageId);
     this.sql.exec('DELETE FROM agents WHERE page_id = ?', pageId);
+    this.sql.exec('DELETE FROM blobs WHERE page_id = ?', pageId);
+    this.sql.exec('DELETE FROM places WHERE page_id = ?', pageId);
   }
 
-  sync({ instance, ack, threads, people, agents, limits }) {
+  sync({ instance, ack, threads, places, people, agents, limits }) {
     const self = this.number('instance');
     const acknowledged = instance === self ? Number(ack) || 0 : 0;
     const changed = Object.entries(threads ?? {});
     const moved = Object.entries(people ?? {}).map(([pageId, list]) => [pageId, cleanPeople(list)]);
     const turned = Object.entries(agents ?? {}).map(([pageId, agent]) => [pageId, cleanAgent(agent)]);
     let expired = [];
+    const taken = [];
+    const missing = [];
     this.storage.transactionSync(() => {
       this.sql.exec('DELETE FROM inbox WHERE rev <= ?', acknowledged);
       this.saveLimits(limits);
       for (const [pageId, list] of changed) {
-        this.sql.exec(
-          'UPDATE pages SET threads = ?, revision = revision + 1 WHERE id = ?',
-          JSON.stringify(list),
-          pageId,
-        );
+        (this.takeLists(pageId, list, places[pageId]) ? taken : missing).push(pageId);
       }
       for (const [pageId, list] of moved) {
         this.sql.exec('INSERT OR REPLACE INTO people (page_id, list) VALUES (?, ?)', pageId, JSON.stringify(list));
@@ -295,7 +417,7 @@ export class Pages extends DurableObject {
       }
       expired = this.purgeExpired();
     });
-    for (const [pageId] of changed) {
+    for (const pageId of taken) {
       this.tellGuests(pageId, 'threads');
     }
     for (const [pageId] of moved) {
@@ -314,6 +436,7 @@ export class Pages extends DurableObject {
       instance: self,
       entries: waiting.map((row) => JSON.parse(row.entry)),
       rev: this.number('rev'),
+      missing,
       pages,
       people: Object.fromEntries(pages.map((id) => [id, this.peopleHere(id)]).filter(([, list]) => list.length > 0)),
     };
@@ -466,10 +589,14 @@ export class Pages extends DurableObject {
     }
     const page = this.pageAt(token);
     const viewer = await guestIdOf(this.secret, cookieOf(request));
+    const blob = /^\/api\/(readings|photos)\/([\da-f]{64})$/.exec(path);
+    if (blob && ['GET', 'HEAD'].includes(request.method)) {
+      return this.guestBlob(page, viewer, ...blob.slice(1));
+    }
     const { name, id } = routeOf(
       request,
       path,
-      /^\/api\/comments\/(c_[\da-f]{8})(\/resolve|\/reopen|\/public)?$/,
+      /^\/api\/comments\/(c_[\da-f]{8})(\/resolve|\/reopen|\/public|\/photo)?$/,
       '/api/comments/:id',
     );
     switch (name) {
@@ -526,7 +653,11 @@ export class Pages extends DurableObject {
   async guestWrite(request, writer, name, id) {
     switch (name) {
       case 'POST /api/comments': {
-        return json(200, { comment: this.add(writer, await readJson(request)) });
+        return json(200, { comment: await this.post(writer, await readJson(request)) });
+      }
+      case 'PUT /api/comments/:id/photo': {
+        await this.putPhoto(writer, id, await readJson(request));
+        return json(200, { kept: true });
       }
       case 'DELETE /api/comments/:id': {
         this.deleteComment(writer, id);
@@ -638,12 +769,35 @@ export class Pages extends DurableObject {
     });
   }
 
+  inbox(pageId) {
+    const rows = this.rows('SELECT entry FROM inbox WHERE page_id = ? ORDER BY first_rev', pageId);
+    return rows.map((row) => JSON.parse(row.entry));
+  }
+
   threads(page) {
-    const inbox = this.rows('SELECT entry FROM inbox WHERE page_id = ? ORDER BY first_rev', page.id);
-    return merge(
-      JSON.parse(page.threads),
-      inbox.map((row) => JSON.parse(row.entry)),
-    );
+    return merge(JSON.parse(page.threads), this.inbox(page.id));
+  }
+
+  // What this viewer sees of the page: the view and the files it may be given both go by it.
+  shownTo(page, viewer) {
+    const inbox = this.inbox(page.id);
+    const lists = { threads: merge(JSON.parse(page.threads), inbox), places: this.placesKept(page.id), inbox };
+    const copy = { version: page.version, source: page.source };
+    return viewOf(lists, { viewer, isOwner: this.isOwner(page, viewer), ...copy });
+  }
+
+  guestBlob(page, viewer, kind, id) {
+    const { threads, places } = this.shownTo(page, viewer);
+    const named = namedBlobs(messagesIn(threads), Object.values(places));
+    const data = named[kind].includes(id) && this.blob(page.id, kind, id);
+    if (!data) {
+      throw new HttpError(404, 'not found');
+    }
+    const type = kind === 'readings' ? 'application/json' : imageType(new Uint8Array(data));
+    // It never changes: its id is made of what it holds.
+    return new Response(data, {
+      headers: { 'content-type': type, 'cache-control': 'private, max-age=31536000, immutable' },
+    });
   }
 
   view(page, viewer, key) {
@@ -653,7 +807,7 @@ export class Pages extends DurableObject {
       role: isOwner ? 'owner' : 'guest',
       isPhoneReplaced: !isOwner && this.isReplacedPhone(page, viewer),
       page: { id: page.id, title: page.title },
-      threads: forViewer(this.threads(page), viewer, isOwner),
+      ...this.shownTo(page, viewer),
       people: seenBy(key, this.peopleOnLaptop(page.id), this.peopleHere(page.id)),
       agent: isOwner ? agentOnPhone(isLaptopOn, this.agentOnLaptop(page.id)) : { state: 'offline' },
       version: { number: page.version, createdAt: page.published_at },
@@ -676,7 +830,12 @@ export class Pages extends DurableObject {
     }
   }
 
-  add(writer, input) {
+  async post(writer, input) {
+    const sent = placeSent(input);
+    return this.add(writer, input, sent && { ...sent, readingId: await blobId(sent.reading) });
+  }
+
+  add(writer, input, sent) {
     const { page, viewer, threads, isOwner } = writer;
     mayAdd(threads, isOwner ? null : viewer, this.limits());
     const { isAsked, isPrivate } = askOf(input, isOwner);
@@ -699,8 +858,29 @@ export class Pages extends DurableObject {
       guestId: viewer,
       createdAt: now,
     };
-    this.save(comment);
+    this.save(this.placed(page, comment, sent));
     return asGuest(comment, viewer);
+  }
+
+  // A place from a tab that still shows an older copy is not kept: nobody would be told of it, and fusen drops it.
+  placed(page, comment, sent) {
+    if (!sent || !isOfCopy(sent, page.source)) {
+      return comment;
+    }
+    this.keepBlob(page.id, 'readings', sent.readingId, sent.reading);
+    return { ...comment, place: { source: sent.source, reading: sent.readingId, memory: sent.memory } };
+  }
+
+  async putPhoto({ page, viewer }, commentId, input) {
+    const { image, facts } = photoSent(input);
+    const id = await blobId(image);
+    // Read here, after the waiting: another photo may have come meanwhile.
+    const threads = this.threads(page);
+    const target = photoTarget(threads, commentId, viewer).id;
+    this.keepBlob(page.id, 'photos', id, image);
+    // An entry of its own, not the comment said again: fusen may have taken the comment, and deleted it, already.
+    const entry = { id: this.freshId(threads, 'x'), pageId: page.id, kind: 'photo', target, guestId: viewer };
+    this.save({ ...entry, photo: { ...facts, id } });
   }
 
   freshId(threads, prefix) {
@@ -748,7 +928,7 @@ export class Pages extends DurableObject {
     if (!this.isUnseen(comment.id)) {
       this.put({ ...comment, deleted: true });
     } else if (isWithdrawing) {
-      this.put({ ...comment, body: '', withdrawn: true });
+      this.put({ ...comment, ...WITHDRAWN });
     } else {
       this.sql.exec('DELETE FROM inbox WHERE id = ?', comment.id);
     }

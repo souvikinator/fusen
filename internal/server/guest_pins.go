@@ -10,8 +10,13 @@ import (
 
 // guestPlaces are the copy's places of the threads a guest sees: all a guest is told about where the pins are.
 func (s *Server) guestPlaces(pageID string) map[string]store.Place {
-	all, seen := s.store.CopyPlaces(pageID), map[string]store.Place{}
-	for _, thread := range s.sharedThreads(pageID, false) {
+	return placesOf(s.sharedThreads(pageID, false), s.store.CopyPlaces(pageID))
+}
+
+// placesOf picks the places of these threads: a link is told of no other.
+func placesOf(threads []store.Thread, all map[string]store.Place) map[string]store.Place {
+	seen := map[string]store.Place{}
+	for _, thread := range threads {
 		place, has := all[thread.ID]
 		if has {
 			seen[thread.ID] = place

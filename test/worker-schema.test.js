@@ -49,15 +49,17 @@ test('an empty database gets every table and the newest version', () => {
   migrate(sql);
   assert.deepEqual(tables(sql), [
     'agents',
+    'blobs',
     'files',
     'inbox',
     'numbers',
     'pages',
     'people',
     'phones',
+    'places',
     'replaced_phones',
   ]);
-  assert.equal(number(sql, 'schema'), 2);
+  assert.equal(number(sql, 'schema'), 3);
   assert.ok(number(sql, 'instance') >= 0);
 });
 
@@ -65,7 +67,7 @@ test('a Worker from before versioning keeps its rows and gets a version', () => 
   const sql = newSql();
   sql.exec(BEFORE_VERSIONING);
   migrate(sql);
-  assert.equal(number(sql, 'schema'), 2);
+  assert.equal(number(sql, 'schema'), 3);
   assert.equal(number(sql, 'instance'), 77);
   assert.equal(number(sql, 'rev'), 5);
   assert.equal(sql.exec('SELECT title FROM pages WHERE id = ?', 'p1').toArray()[0].title, 'Title');
@@ -78,9 +80,20 @@ test('a Worker from the release before gets the replaced phones table and keeps 
     `INSERT INTO phones VALUES ('p1', 'hash', 'device'); INSERT INTO numbers (name, value) VALUES ('schema', 1);`,
   );
   migrate(sql);
-  assert.equal(number(sql, 'schema'), 2);
+  assert.equal(number(sql, 'schema'), 3);
   assert.ok(tables(sql).includes('replaced_phones'));
   assert.equal(rows(sql, 'SELECT device FROM phones WHERE page_id = ?', 'p1')[0].device, 'device');
+});
+
+test('a Worker from the release before keeps its pages, which have no copy to place anything on', () => {
+  const sql = newSql();
+  sql.exec(BEFORE_VERSIONING);
+  sql.exec(`INSERT INTO numbers (name, value) VALUES ('schema', 2);
+    CREATE TABLE replaced_phones (page_id TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY (page_id, device));`);
+  migrate(sql);
+  assert.equal(number(sql, 'schema'), 3);
+  assert.deepEqual({ ...rows(sql, 'SELECT title, source FROM pages')[0] }, { title: 'Title', source: '' });
+  assert.ok(tables(sql).includes('blobs') && tables(sql).includes('places'));
 });
 
 test('a current database runs nothing', () => {
@@ -89,7 +102,7 @@ test('a current database runs nothing', () => {
   const ran = [];
   migrate(sql, [noting(ran, 'one')]);
   assert.deepEqual(ran, []);
-  assert.equal(number(sql, 'schema'), 2);
+  assert.equal(number(sql, 'schema'), 3);
 });
 
 test('steps run once and in order, and the version follows them', () => {

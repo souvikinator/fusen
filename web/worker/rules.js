@@ -18,6 +18,7 @@ export class HttpError extends Error {
     super(message, options);
     this.name = 'HttpError';
     this.status = status;
+    this.code = options?.code;
   }
 }
 
@@ -38,8 +39,19 @@ export async function readJson(request, limit = LIMITS.requestBytes) {
 }
 
 async function readText(request, limit) {
+  const body = await readBody(request, limit);
+  return body.text();
+}
+
+export async function readBytes(request, limit) {
+  const body = await readBody(request, limit);
+  return new Uint8Array(await body.arrayBuffer());
+}
+
+// Refuses a body as soon as it passes the limit, without reading the rest.
+async function readBody(request, limit) {
   if (request.body === null) {
-    return '';
+    return new Blob([]);
   }
   const chunks = [];
   let size = 0;
@@ -50,7 +62,7 @@ async function readText(request, limit) {
     }
     chunks.push(chunk);
   }
-  return new Blob(chunks).text();
+  return new Blob(chunks);
 }
 
 // Guest rules here must match internal/server/guest_api.go (shared cases: test/rules/guest-*.json).
@@ -157,6 +169,131 @@ function anchorNear({ near }) {
   return { near: { piece, across: measureOf(near.across), down: measureOf(near.down) } };
 }
 
+const encoder = new TextEncoder();
+
+// How much each kind of blob may hold.
+export const BLOB_BYTES = { readings: limits.readingKilobytes * 1024, photos: limits.photoKilobytes * 1024 };
+
+const bytesOf = (value) => encoder.encode(JSON.stringify(value));
+
+const badPlace = () => new HttpError(400, 'a place needs a source and a memory object');
+
+// The place that came with a guest's comment, if one did, and the bytes its reading is kept as. Their shape is the
+// overlay's to check, where a place is taken in.
+export function placeSent({ place, reading }) {
+  if (isAbsent(place) && isAbsent(reading)) {
+    return null;
+  }
+  if (isAbsent(place) || isAbsent(reading)) {
+    throw new HttpError(400, 'a place and its reading go together');
+  }
+  const { source, memory } = place;
+  if (typeof source !== 'string' || source === '') {
+    throw badPlace();
+  }
+  checkMemory(memory);
+  const bytes = bytesOf(reading);
+  if (bytes.length > BLOB_BYTES.readings) {
+    throw new HttpError(413, 'the reading is too long');
+  }
+  if (!Array.isArray(reading)) {
+    throw new HttpError(400, 'a reading must be an array');
+  }
+  return { source, memory, reading: bytes };
+}
+
+function checkMemory(memory) {
+  if (memory !== undefined && bytesOf(memory).length > limits.placeKilobytes * 1024) {
+    throw new HttpError(413, 'the place is too long');
+  }
+  if (!isObject(memory)) {
+    throw badPlace();
+  }
+}
+
+const hasAt = (bytes, at, text) => [...text].every((letter, i) => bytes[at + i] === letter.codePointAt(0));
+
+// What an image is by its first bytes, if it is a kind fusen keeps.
+export function imageType(bytes) {
+  if (bytes.length >= 12 && hasAt(bytes, 0, 'RIFF') && hasAt(bytes, 8, 'WEBP')) {
+    return 'image/webp';
+  }
+  return hasAt(bytes, 0, '\u{FF}\u{D8}\u{FF}') ? 'image/jpeg' : null;
+}
+
+function imageOf(base64) {
+  if (typeof base64 !== 'string') {
+    return new Uint8Array();
+  }
+  try {
+    return Uint8Array.from(atob(base64), (letter) => letter.codePointAt(0));
+  } catch (error) {
+    throw new HttpError(400, 'invalid json', { cause: error });
+  }
+}
+
+const badPhoto = () => new HttpError(400, "the photo's numbers are out of range");
+
+// A field left out is 0, as Go reads it.
+function shareOf(value) {
+  const share = value ?? 0;
+  if (typeof share !== 'number' || share < 0 || share > 1) {
+    throw badPhoto();
+  }
+  return share;
+}
+
+function boxIn(value) {
+  const box = value ?? {};
+  if (!isObject(box)) {
+    throw badPhoto();
+  }
+  return { x: shareOf(box.x), y: shareOf(box.y), width: shareOf(box.width), height: shareOf(box.height) };
+}
+
+const isSide = (side) => Number.isSafeInteger(side) && side >= 1 && side <= limits.photoSide;
+
+// A photo a guest's tab sent: its image, and what the tab tells about it. Everything comes from the page, which is not
+// trusted. It must match checkPhoto in internal/server/photos.go (test/rules/guest-photo.json).
+export function photoSent(input) {
+  const image = imageOf(input.image);
+  if (image.length > BLOB_BYTES.photos) {
+    throw new HttpError(413, 'the photo is too big');
+  }
+  if (!imageType(image)) {
+    throw new HttpError(400, 'a photo must be a WebP or JPEG image');
+  }
+  return { image, facts: photoFacts(input) };
+}
+
+function photoFacts({ width, height, mark, lines, isGap, shows }) {
+  if (!isSide(width) || !isSide(height)) {
+    throw badPhoto();
+  }
+  const gap = isGap ?? false;
+  const key = shows ?? '';
+  if (typeof gap !== 'boolean' || typeof key !== 'string' || runes(key) > limits.photoShowsRunes) {
+    throw badPhoto();
+  }
+  const boxes = linesIn(lines);
+  return {
+    width,
+    height,
+    mark: boxIn(mark),
+    ...(boxes.length > 0 && { lines: boxes }),
+    ...(gap && { isGap: gap }),
+    shows: key,
+  };
+}
+
+function linesIn(value) {
+  const lines = value ?? [];
+  if (!Array.isArray(lines) || lines.length > limits.photoLines) {
+    throw badPhoto();
+  }
+  return lines.map((line) => boxIn(line));
+}
+
 const hex = (bytes) => [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 
 export const newId = (prefix = 'c') => `${prefix}_${hex(crypto.getRandomValues(new Uint8Array(4)))}`;
@@ -172,6 +309,9 @@ const asMine = (thread, viewer) => ({
   ...asGuest(thread, viewer),
   replies: thread.replies.map((reply) => asGuest(reply, viewer)),
 });
+
+// A comment written ahead of a copy has no pin on that copy or an older one: the link has to show a newer one first.
+const aheadOn = ({ aheadOf }, version) => aheadOf >= version && { isAhead: true };
 
 export function merge(threads, inbox) {
   const merged = threads.map((thread) => ({ ...thread, replies: [...(thread.replies ?? [])] }));
@@ -190,12 +330,15 @@ export function merge(threads, inbox) {
   return merged.toSorted(byCreated);
 }
 
+// What a message keeps once it is withdrawn, as on the laptop.
+export const WITHDRAWN = { body: '', withdrawn: true, photo: undefined };
+
 function applyDeletion(merged, found, plan) {
   const { comment, thread } = found;
   if (plan.wholeThread) {
     merged.splice(merged.indexOf(thread), 1);
   } else if (plan.withdraw) {
-    Object.assign(comment, { body: '', withdrawn: true });
+    Object.assign(comment, WITHDRAWN);
   } else {
     thread.replies = thread.replies.filter((reply) => !plan.remove.includes(reply.id));
   }
@@ -250,9 +393,20 @@ function act(merged, entry) {
       applyDeletion(merged, found, deletionOf(thread, found.comment.id, 'owner'));
       break;
     }
+    case 'photo': {
+      givePhoto(found.comment, entry.photo);
+      break;
+    }
     default: {
       break;
     }
+  }
+}
+
+// The message may have been withdrawn since its photo was taken in.
+function givePhoto(comment, photo) {
+  if (!comment.withdrawn) {
+    comment.photo ??= photo;
   }
 }
 
@@ -307,7 +461,8 @@ export const GUEST_FIELDS = [
   'photo',
 ];
 
-const guestComment = (comment, viewer) => ({
+const guestComment = (comment, viewer, version) => ({
+  ...aheadOn(comment, version),
   ...Object.fromEntries(
     GUEST_FIELDS.filter((field) => Object.hasOwn(comment, field)).map((field) => [field, comment[field]]),
   ),
@@ -315,18 +470,41 @@ const guestComment = (comment, viewer) => ({
   mine: viewer !== '' && comment.guestId === viewer,
 });
 
-const forGuest = (thread, viewer) => ({
-  ...guestComment(thread, viewer),
-  replies: thread.replies.map((reply) => guestComment(reply, viewer)),
+const forGuest = (thread, viewer, version) => ({
+  ...guestComment(thread, viewer, version),
+  replies: thread.replies.map((reply) => guestComment(reply, viewer, version)),
 });
 
-export const forViewer = (threads, viewer, isOwner) =>
+export const forViewer = (threads, viewer, isOwner, version) =>
   isOwner
-    ? threads.map((thread) => asMine(thread, viewer))
+    ? threads.map((thread) => ({ ...asMine(thread, viewer), ...aheadOn(thread, version) }))
     : threads
         .map((thread) => sharedPart(thread))
         .filter(Boolean)
-        .map((thread) => forGuest(thread, viewer));
+        .map((thread) => forGuest(thread, viewer, version));
+
+// A place counts on a link only when it was taken on the state of the copy the link shows. What is kept here can be of
+// another: the copy changes under a comment that waits, and fusen's lists are of its newest copy, which a link that
+// missed a publish doesn't show.
+export const isOfCopy = (place, source) => place.source === source;
+
+// What someone on the link sees of the copy: threads, and the places of those threads. A comment fusen has not taken
+// yet has its place in the inbox.
+export function viewOf({ threads, places, inbox }, { viewer, isOwner, version, source }) {
+  const seen = forViewer(threads, viewer, isOwner, version);
+  const waiting = inbox.filter((entry) => entry.place).map((entry) => [entry.id, entry.place]);
+  const all = { ...Object.fromEntries(waiting), ...places };
+  const told = seen.filter(({ id }) => all[id] && isOfCopy(all[id], source));
+  return { threads: seen, places: Object.fromEntries(told.map(({ id }) => [id, all[id]])) };
+}
+
+export const messagesIn = (threads) => threads.flatMap((thread) => [thread, ...(thread.replies ?? [])]);
+
+// The blobs that these messages and places name, by kind.
+export const namedBlobs = (messages, places) => ({
+  readings: places.map((place) => place.reading),
+  photos: messages.flatMap((message) => message.photo?.id ?? []),
+});
 
 export function visible(threads, id, isOwner) {
   const found = find(threads, id);
@@ -361,7 +539,7 @@ export function parentOf(threads, parentId, isOwner) {
 }
 
 export function countGuest(threads, guestId) {
-  const all = threads.flatMap((thread) => [thread, ...thread.replies]).filter((comment) => comment.author === 'guest');
+  const all = messagesIn(threads).filter((comment) => comment.author === 'guest');
   return { all: all.length, own: all.filter((comment) => comment.guestId === guestId).length };
 }
 
@@ -399,7 +577,20 @@ export function guestDeletion(threads, id, viewer) {
   return { comment, thread, plan };
 }
 
-const encoder = new TextEncoder();
+// The message a guest may give a photo: the first of a thread they opened through the link, once.
+export function photoTarget(threads, id, viewer) {
+  const found = find(threads, id);
+  if (!found || found.comment !== found.thread || found.comment.guestId !== viewer) {
+    throw new HttpError(404, 'no such comment');
+  }
+  if (found.comment.withdrawn) {
+    throw new HttpError(400, 'this message takes no photo');
+  }
+  if (found.comment.photo) {
+    throw new HttpError(409, 'this message has a photo already', { code: 'taken' });
+  }
+  return found.comment;
+}
 
 const base64url = (bytes) =>
   btoa(String.fromCodePoint(...new Uint8Array(bytes)))
@@ -419,9 +610,12 @@ async function sign(secret, value) {
   return base64url(signature.slice(0, 16));
 }
 
-export async function hashOf(text) {
-  return hex(await crypto.subtle.digest('SHA-256', encoder.encode(text)));
+// The id of a blob is made of what it holds.
+export async function blobId(bytes) {
+  return hex(await crypto.subtle.digest('SHA-256', bytes));
 }
+
+export const hashOf = (text) => blobId(encoder.encode(text));
 
 export async function isSameText(a, b) {
   const [left, right] = await Promise.all(

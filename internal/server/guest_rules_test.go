@@ -59,10 +59,15 @@ func expand(value any) any {
 		}
 		return items
 	case map[string]any:
+		times, _ := v["times"].(float64)
 		repeated, isRepeat := v["$repeat"].(string)
 		if isRepeat {
-			times, _ := v["times"].(float64)
 			return strings.Repeat(repeated, int(times))
+		}
+		list, isList := v["$repeat"].([]any)
+		if isList {
+			items, _ := expand(list).([]any)
+			return slices.Repeat(items, int(times))
 		}
 		parts, isJoin := v["$join"].([]any)
 		if isJoin {
@@ -203,6 +208,35 @@ func TestAGuestsPlaceMatchesTheSharedCases(t *testing.T) {
 		switch {
 		case c.Expect.Kept && (err != nil || got == nil):
 			t.Errorf("%s: got %+v %v, want it kept", c.Name, got, err)
+		case !c.Expect.Kept && (err == nil || statusOf(err) != c.Expect.Status):
+			t.Errorf("%s: got %v, want status %d", c.Name, err, c.Expect.Status)
+		}
+	}
+}
+
+func TestAGuestsPhotoMatchesTheSharedCases(t *testing.T) {
+	t.Parallel()
+	type photoCase struct {
+		Name   string    `json:"name"`
+		Photo  shorthand `json:"photo"`
+		Expect struct {
+			Status int  `json:"status"`
+			Kept   bool `json:"kept"`
+		} `json:"expect"`
+	}
+	for _, c := range loadCases[photoCase](t, "guest-photo.json") {
+		data, err := json.Marshal(c.Photo.value)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		var sent store.NewPhoto
+		err = decode(httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/", bytes.NewReader(data)), &sent)
+		if err == nil {
+			err = checkPhoto(&sent)
+		}
+		switch {
+		case c.Expect.Kept && err != nil:
+			t.Errorf("%s: refused: %v", c.Name, err)
 		case !c.Expect.Kept && (err == nil || statusOf(err) != c.Expect.Status):
 			t.Errorf("%s: got %v, want status %d", c.Name, err, c.Expect.Status)
 		}
@@ -542,5 +576,18 @@ func TestIdleBucketsAreForgotten(t *testing.T) {
 	limiter.allow(start.Add(limiterWindow), writeBuckets("p_2", "dee", limits)...)
 	if len(limiter.windows) != 2 {
 		t.Errorf("%d buckets a minute later, want only the latest writer's and their page's", len(limiter.windows))
+	}
+}
+
+func TestACommentIsAheadOfTheCopyItWasWrittenAfterAndOfOlderOnes(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		aheadOf, copy int
+		want          bool
+	}{{0, 1, false}, {1, 1, true}, {2, 1, true}, {1, 2, false}} {
+		got := asGuest(store.Comment{AheadOf: c.aheadOf}, "", c.copy).IsAhead
+		if got != c.want {
+			t.Errorf("written ahead of copy %d, seen on copy %d: ahead = %v", c.aheadOf, c.copy, got)
+		}
 	}
 }

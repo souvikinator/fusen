@@ -22,14 +22,18 @@ import {
   OWNER_KEY,
   mayAdd,
   mayJoin,
+  namedBlobs,
   PAGE_LIMITS,
   pageLimits,
   personKey,
+  photoTarget,
+  placeSent,
   RateLimiter,
   readJson,
   refusedCode,
   seenBy,
   stampOf,
+  viewOf,
   visible,
   writeBuckets,
 } from '../web/worker/rules.js';
@@ -417,9 +421,12 @@ test('what fusen sends that is malformed is a 400 with a reason, not a crash', a
     publishedAt: 'x',
     shellPolicy: 'x',
     contentPolicy: 'x',
+    places: {},
+    source: 's',
   };
   assert.equal(pageMeta(JSON.stringify(meta)).version, 1);
-  for (const bad of [null, 'null', '[1]', '{', JSON.stringify({ ...meta, version: 'one' })]) {
+  const unfit = [{ version: 'one' }, { places: null }, { source: undefined }];
+  for (const bad of [null, 'null', '[1]', '{', ...unfit.map((fields) => JSON.stringify({ ...meta, ...fields }))]) {
     assert.throws(() => pageMeta(bad), refusedWith(400));
   }
   assert.equal(expiryOf(null), null);
@@ -493,4 +500,107 @@ test('a tab hears which version runs once: not when it already knows, and never 
   assert.equal(shouldHearVersion(seat, 'v2'), true, 'a seat from before versions were kept');
   assert.equal(shouldHearVersion({ ...seat, version: 'v2' }, 'v2'), false);
   assert.equal(shouldHearVersion(null, 'v2'), false);
+});
+
+const place = (reading) => ({ source: 's1', reading, memory: {} });
+
+const photoFor = (target, id) => ({
+  id: `x_${id}`,
+  pageId: 'p_1',
+  kind: 'photo',
+  target,
+  guestId: 'ana',
+  photo: { id },
+});
+
+test('a photo that followed its comment shows on it, whether fusen has the comment yet or not', () => {
+  const threads = [thread(comment('c_1')), thread(comment('c_2', { photo: { id: 'first' } }))];
+  const inbox = [entry('c_3'), photoFor('c_1', 'a'), photoFor('c_2', 'b'), photoFor('c_3', 'c'), photoFor('c_9', 'd')];
+  assert.deepEqual(
+    merge(threads, inbox).map((root) => root.photo.id),
+    ['a', 'first', 'c'],
+  );
+  assert.equal(threads[0].photo, undefined, 'merge must not change what it was given');
+});
+
+test('a photo never brings a comment back, and a withdrawn one takes none', () => {
+  const kept = [thread(comment('c_1'))];
+  const [said] = merge(kept, [entry('c_1', { photo: { id: 'a' } })]);
+  assert.equal(said.photo, undefined, 'a comment said again changes nothing');
+  const withdrawn = entry('c_2', { body: '', withdrawn: true });
+  const merged = merge([], [withdrawn, entry('c_3', { parentId: 'c_2' }), photoFor('c_2', 'b'), photoFor('c_8', 'c')]);
+  assert.deepEqual(
+    merged.map((root) => [root.id, root.photo]),
+    [['c_2', undefined]],
+  );
+});
+
+test('a message that is withdrawn loses its photo', () => {
+  const threads = [thread(comment('c_1', { photo: { id: 'a' } }), comment('c_2', { guestId: 'ben' }))];
+  const [root] = merge(threads, [entry('c_1', { deleted: true })]);
+  assert.equal(root.withdrawn, true);
+  assert.equal(root.photo, undefined);
+});
+
+test('a viewer is told the places of the threads they see, and what is ahead of the copy', () => {
+  const threads = [
+    thread(comment('c_1', { aheadOf: 3 })),
+    thread(comment('c_2', { author: 'user', guestId: 'phone', private: true, aheadOf: 2 })),
+  ];
+  const inbox = [entry('c_3', { place: place('waiting') }), entry('c_1', { place: place('older') })];
+  const list = { threads: merge(threads, inbox), places: { c_1: place('one'), c_2: place('secret') }, inbox };
+  const guest = viewOf(list, { viewer: 'ana', isOwner: false, version: 3, source: 's1' });
+  assert.deepEqual(guest.places, { c_1: place('one'), c_3: place('waiting') });
+  assert.deepEqual(
+    guest.threads.map((root) => [root.id, root.isAhead ?? false]),
+    [
+      ['c_1', true],
+      ['c_3', false],
+    ],
+  );
+  const phone = viewOf(list, { viewer: 'phone', isOwner: true, version: 2, source: 's1' });
+  assert.deepEqual(phone.places, { c_1: place('one'), c_2: place('secret'), c_3: place('waiting') });
+  assert.deepEqual(
+    phone.threads.map((root) => root.isAhead ?? false),
+    [true, true, false],
+    'a comment ahead of a newer copy is ahead of this one too',
+  );
+});
+
+test('a viewer is told no place taken on another state than the copy shows', () => {
+  const newer = { ...place('newer'), source: 's2' };
+  const inbox = [entry('c_2', { place: place('from a tab still on the old copy') })];
+  const list = { threads: merge([thread(comment('c_1'))], inbox), places: { c_1: place('one') }, inbox };
+  assert.deepEqual(viewOf(list, { viewer: 'ana', isOwner: false, version: 2, source: 's2' }).places, {});
+  const ahead = { ...list, places: { c_1: newer } };
+  assert.deepEqual(viewOf(ahead, { viewer: 'ana', isOwner: false, version: 1, source: 's1' }).places, {
+    c_2: inbox[0].place,
+  });
+});
+
+test('the blobs named are the readings of the places and the photos of the messages', () => {
+  const messages = [comment('c_1', { photo: { id: 'p1' } }), comment('c_2')];
+  assert.deepEqual(namedBlobs(messages, [place('r1'), place('r2')]), { readings: ['r1', 'r2'], photos: ['p1'] });
+});
+
+test('only whoever opened a thread gives it its one photo', () => {
+  const threads = [
+    thread(comment('c_1'), comment('c_2')),
+    thread(comment('c_3', { photo: { id: 'p' } })),
+    thread(comment('c_4', { withdrawn: true })),
+  ];
+  assert.equal(photoTarget(threads, 'c_1', 'ana').id, 'c_1');
+  assert.throws(() => photoTarget(threads, 'c_1', 'ben'), refusedWith(404));
+  assert.throws(() => photoTarget(threads, 'c_2', 'ana'), refusedWith(404), 'a reply takes none');
+  assert.throws(() => photoTarget(threads, 'c_9', 'ana'), refusedWith(404));
+  assert.throws(() => photoTarget(threads, 'c_4', 'ana'), refusedWith(400));
+  assert.throws(
+    () => photoTarget(threads, 'c_3', 'ana'),
+    (error) => error.status === 409 && error.code === 'taken',
+  );
+});
+
+test('a place keeps the bytes of its reading, as they are hashed', () => {
+  const sent = placeSent({ place: { source: 's1', memory: { from: 0 } }, reading: [['Total', false, true]] });
+  assert.equal(new TextDecoder().decode(sent.reading), '[["Total",false,true]]');
 });

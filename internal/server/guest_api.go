@@ -225,7 +225,7 @@ func asGuest(comment store.Comment, viewer string, copyNumber int) guestComment 
 		ResolvedAt: comment.ResolvedAt,
 		Mine:       viewer != "" && comment.GuestID == viewer,
 		Photo:      comment.Photo,
-		IsAhead:    comment.AheadOf != 0 && comment.AheadOf == copyNumber,
+		IsAhead:    comment.AheadOf != 0 && comment.AheadOf >= copyNumber,
 	}
 }
 

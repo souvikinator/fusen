@@ -48,6 +48,12 @@ type fakeWorker struct {
 	midSync func()
 	forgot  bool
 	knocks  int
+	// blobs are the Worker's files, by page, kind and id. Like the real one, it takes no list that names another.
+	blobs  map[string][]byte
+	places map[string]map[string]store.Place
+	// lacking is a page the Worker answers as missing a file of, once; failBlobs fails every request for a file.
+	lacking   string
+	failBlobs bool
 }
 
 func (f *fakeWorker) redeploy() {
@@ -69,6 +75,7 @@ func newFakeWorker(t *testing.T) *fakeWorker {
 		t: t, instance: fakeWorkers.Add(1),
 		pages: map[string]fakePage{}, expiry: map[string]any{}, pushed: map[string][]store.Thread{},
 		phones: map[string]string{}, agents: map[string]cloudflare.Agent{},
+		blobs: map[string][]byte{}, places: map[string]map[string]store.Place{},
 	}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
@@ -149,6 +156,9 @@ func (f *fakeWorker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	pageID := strings.TrimPrefix(r.URL.Path, "/_owner/pages/")
 	pageOfPhone, isPhone := strings.CutSuffix(pageID, "/phone")
 	switch {
+	case strings.Contains(pageID, "/blobs"):
+		f.serveBlobs(w, r, pageID)
+		return
 	case isPhone && r.Method == http.MethodPut:
 		var body map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -156,7 +166,12 @@ func (f *fakeWorker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case isPhone:
 		delete(f.phones, pageOfPhone)
 	case r.Method == http.MethodPut:
-		f.pages[pageID] = f.readPage(r)
+		page := f.readPage(r)
+		if !f.hasBlobs(pageID, page.meta["threads"], page.meta["places"]) {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		f.pages[pageID] = page
 	case r.Method == http.MethodPatch:
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -200,9 +215,15 @@ func (f *fakeWorker) sync(w http.ResponseWriter, r *http.Request) {
 		req.Ack = 0
 	}
 	f.acks, f.limits = append(f.acks, req.Ack), req.Limits
-	maps.Copy(f.pushed, req.Threads)
-	maps.Copy(f.agents, req.Agents)
 	answer := cloudflare.SyncResponse{Instance: f.instance, Entries: []cloudflare.Entry{}, Rev: req.Ack, Pages: []string{}}
+	for pageID, threads := range req.Threads {
+		if pageID == f.lacking || !f.hasBlobs(pageID, threads, req.Places[pageID]) {
+			f.lacking, answer.Missing = "", append(answer.Missing, pageID)
+			continue
+		}
+		f.pushed[pageID], f.places[pageID] = threads, req.Places[pageID]
+	}
+	maps.Copy(f.agents, req.Agents)
 	for pageID := range f.pages {
 		answer.Pages = append(answer.Pages, pageID)
 	}
@@ -216,6 +237,87 @@ func (f *fakeWorker) sync(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		f.t.Error(err)
 	}
+}
+
+func (f *fakeWorker) serveBlobs(w http.ResponseWriter, r *http.Request, path string) {
+	if f.failBlobs {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	pageID, name, isOne := strings.Cut(path, "/blobs/")
+	switch {
+	case !isOne:
+		there := map[string][]string{}
+		for key := range f.blobs {
+			rest, ofPage := strings.CutPrefix(key, strings.TrimSuffix(path, "/blobs")+"/")
+			if ofPage {
+				kind, id, _ := strings.Cut(rest, "/")
+				there[kind] = append(there[kind], id)
+			}
+		}
+		err := json.NewEncoder(w).Encode(there)
+		if err != nil {
+			f.t.Error(err)
+		}
+	case r.Method == http.MethodPut:
+		data, _ := io.ReadAll(r.Body)
+		_, id, _ := strings.Cut(name, "/")
+		if blobID(data) != id {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		f.blobs[pageID+"/"+name] = data
+	default:
+		data, has := f.blobs[pageID+"/"+name]
+		if !has {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write(data)
+	}
+}
+
+// hasBlobs reports whether every file these lists name is there. They are read as they came, whatever their Go type.
+func (f *fakeWorker) hasBlobs(pageID string, threads, places any) bool {
+	data, err := json.Marshal(map[string]any{"threads": threads, "places": places})
+	if err != nil {
+		f.t.Error(err)
+	}
+	var lists struct {
+		Threads []store.Thread         `json:"threads"`
+		Places  map[string]store.Place `json:"places"`
+	}
+	err = json.Unmarshal(data, &lists)
+	if err != nil {
+		f.t.Error(err)
+	}
+	for _, place := range lists.Places {
+		if f.blobs[pageID+"/readings/"+place.Reading] == nil {
+			return false
+		}
+	}
+	for _, thread := range lists.Threads {
+		for _, message := range thread.Messages() {
+			if message.Photo != nil && f.blobs[pageID+"/photos/"+message.Photo.ID] == nil {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// keeps gives the Worker a file of a page, as a guest's browser would, and returns its id.
+func (f *fakeWorker) keeps(pageID, kind string, data []byte) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := blobID(data)
+	f.blobs[pageID+"/"+kind+"/"+id] = data
+	return id
+}
+
+func blobID(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 func (f *fakeWorker) page(pageID string) fakePage {

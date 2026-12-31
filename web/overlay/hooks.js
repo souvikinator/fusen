@@ -39,8 +39,7 @@ function useNewest(url, first = null) {
 
 const withName = (url, name) => (name ? `${url}?name=${encodeURIComponent(name)}` : url);
 
-const NO_PAGE = { page: null, threads: [], people: [], agent: { state: 'offline' } };
-const NO_PLACES = {};
+const NO_PAGE = { page: null, threads: [], places: {}, people: [], agent: { state: 'offline' } };
 
 export function usePageData({ onNewVersion, onServerBack, onServerVersion, flash, name }) {
   const [data, ask] = useNewest(PAGE_API, SHIPPED_VIEW ?? NO_PAGE);
@@ -105,8 +104,7 @@ export function usePageData({ onNewVersion, onServerBack, onServerVersion, flash
     );
   }, [reload, flash, onNewVersion, onServerBack, onServerVersion, name]);
 
-  // A link served by the Worker has no places, nor does a page that isn't loaded yet.
-  return { ...data, places: data.places ?? NO_PLACES, serverLost, sharingNews, reload };
+  return { ...data, serverLost, sharingNews, reload };
 }
 
 // Resolves to false when the change could not be loaded, so Live tells it again.

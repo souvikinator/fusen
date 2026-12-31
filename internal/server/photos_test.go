@@ -135,7 +135,7 @@ func TestAPhotoHasNoPlaceOnAReply(t *testing.T) {
 	}
 }
 
-func TestAPhotoGoesOutWithItsMessageButNotYetToTheWorker(t *testing.T) {
+func TestAPhotoGoesOutWithItsMessage(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	id := h.open("a.html", "<p>Total</p>")
@@ -146,18 +146,15 @@ func TestAPhotoGoesOutWithItsMessageButNotYetToTheWorker(t *testing.T) {
 	if !ok || saved.Photo == nil {
 		t.Fatalf("saved = %+v", saved)
 	}
-	for name, c := range map[string]struct {
-		view     any
-		hasPhoto bool
-	}{
-		"what goes to the Worker": {h.server.workerThreads(id), false},
-		"a guest's view":          {h.server.guestThreads(id, "g", 1), true},
+	for name, view := range map[string]any{
+		"what goes to the Worker": h.server.workerLists(id, nil).Threads,
+		"a guest's view":          h.server.guestThreads(id, "g", 1),
 	} {
-		data, err := json.Marshal(c.view)
+		data, err := json.Marshal(view)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(data), comment) || strings.Contains(string(data), saved.Photo.ID) != c.hasPhoto {
+		if !strings.Contains(string(data), comment) || !strings.Contains(string(data), saved.Photo.ID) {
 			t.Errorf("%s: %s", name, data)
 		}
 	}
