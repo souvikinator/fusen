@@ -14,6 +14,7 @@ import {
 } from './clean.js';
 import { clamp } from './geometry.js';
 import { SHORTCUT_KEYS } from './keys.js';
+import { NO_SPOTS } from './state.js';
 import { DARKEN } from './styles.js';
 
 const frameElement = document.querySelector('#fusen-page');
@@ -25,9 +26,6 @@ const REMEMBER_PATIENCE_MS = 400;
 
 const STATE_MESSAGES = new Set(['threads', 'open', 'mode', 'theme', 'compare', 'room']);
 
-// Where the page placed each thread, what it marks a pin with, and the threads whose spot is on another screen of the
-// page or gone from it.
-const NO_SPOTS = { points: {}, marks: new Map(), away: new Set(), gone: new Set(), isMoving: false };
 const NO_CHANGES = { count: 0, position: -1, isUpdate: false, unpublished: null };
 
 const tell = (type, data = {}) => frameElement.contentWindow?.postMessage({ fusen: type, ...data }, target);

@@ -1,7 +1,7 @@
 import { createContext, html, useContext } from '/_fusen/vendor/htm-preact.js';
-import { pinTone, spotNote } from '/_fusen/overlay/state.js';
+import { NO_SPOTS, pinTone, spotNote } from '/_fusen/overlay/state.js';
 import { ComposerPop, ThreadPop } from '/_fusen/overlay/thread.js';
-import { composerOf, forOverlay, lookOf, pinsOf, SPOTS } from './state.js';
+import { composerOf, forOverlay, lookOf, pinsOf } from './state.js';
 import { noop, Overlay, steer } from './ui.js';
 
 export const Review = createContext(null);
@@ -26,7 +26,7 @@ function Popover({ pin }) {
   const thread = pin.thread && forOverlay(pin.thread);
   const content = thread
     ? html`<${ThreadPop} thread=${thread} number=${pin.number} point=${HERE} scroll=${HERE} clear=${NO_BAR}
-        look=${look} actions=${ACTIONS} spotNote=${spotNote(thread, SPOTS)} onClose=${noop} />`
+        look=${look} actions=${ACTIONS} spotNote=${spotNote(thread, NO_SPOTS)} onClose=${noop} />`
     : html`<${ComposerPop} composer=${composerOf(state)} scroll=${HERE} clear=${NO_BAR}
         look=${look} onPost=${noop} onCancel=${noop} />`;
   return html`<${Overlay} name="pop-holder" onDrawn=${steer(state)}>${content}</${Overlay}>`;

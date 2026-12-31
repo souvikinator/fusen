@@ -1,8 +1,9 @@
 import { html, useLayoutEffect, useRef } from '/_fusen/vendor/htm-preact.js';
 import { changesPill, Controls } from '/_fusen/overlay/controls.js';
+import { NO_SPOTS } from '/_fusen/overlay/state.js';
 import { Report } from './report.js';
 import { ShareDemo, showQr } from './share.js';
-import { composerOf, forOverlay, lookOf, SPOTS } from './state.js';
+import { composerOf, forOverlay, lookOf } from './state.js';
 import { ACTIONS, Review, useReview } from './threads.js';
 import { noop, Overlay, steer } from './ui.js';
 
@@ -29,7 +30,7 @@ function appOf(state, isPhone) {
     isUnread: (thread) => thread.author === 'guest',
     look: lookOf(state, viewer),
     actions: ACTIONS,
-    frame: { changes: { count: state.changed.length, position: -1 }, spots: SPOTS, post: noop },
+    frame: { changes: { count: state.changed.length, position: -1 }, spots: NO_SPOTS, post: noop },
     toaster: {
       toast: state.toast && { ...state.toast, key: state.toast.text, action: { label: 'Show', run: noop } },
       dismiss: noop,

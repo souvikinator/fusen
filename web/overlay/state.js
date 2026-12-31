@@ -158,6 +158,10 @@ export function threadState(thread, { agentState, viewer }) {
   }
 }
 
+// Where the page placed each thread, what it marks a pin with, and the threads whose spot is on another screen of the
+// page or gone from it. This is a page that placed every thread, or wasn't asked yet.
+export const NO_SPOTS = { points: {}, marks: new Map(), away: new Set(), gone: new Set(), isMoving: false };
+
 // What the comment layer says about a spot that isn't as it was when the comment was made.
 const SPOT_NOTES = {
   gone: 'Can’t find this part on the page anymore',
