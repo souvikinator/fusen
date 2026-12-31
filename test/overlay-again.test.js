@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   commentedBy,
+  findAgain,
   isAsRemembered,
   isInSameGroup,
   isMemory,
@@ -9,6 +10,7 @@ import {
   isStillItsScreen,
   isTelling,
   onlyAlike,
+  pointInGap,
   remember,
   rememberedAfter,
   sameWords,
@@ -483,4 +485,32 @@ test('a saved place without a reading or a memory counts as no place', () => {
   assert.deepEqual(thingFrom(place, null), none);
   assert.deepEqual(thingFrom(place, [['Rent']]), none);
   assert.deepEqual(thingFrom({ source: 'one', memory: { from: 0 } }, pieces), none);
+});
+
+// The thing as it is found once the page was edited and says these texts.
+function findAfterEdit(before, index, after) {
+  const page = pageSaying(...before);
+  const { memory, pieces } = rememberOn(page, { element: page.paragraphs[index] });
+  const thing = thingFrom({ source: 'one', memory }, pieces);
+  return findAgain(thing, pageSaying(...after).index, { ...PAGE, file: 'two', commented: new Set() });
+}
+
+test('a thing that is gone stands as far down its gap as it stood between the things that stayed', () => {
+  const before = ['Intro', 'Aaaa', 'Bbbb', 'Cccc', 'Outro'];
+  const after = ['Intro', 'Something else', 'Outro'];
+  assert.equal(findAfterEdit(before, 1, after).gap.y, 1 / 6);
+  assert.equal(findAfterEdit(before, 3, after).gap.y, 5 / 6);
+  assert.equal(findAfterEdit(['Intro', 'Aaaa', 'Outro'], 1, ['Intro', 'Outro']).gap.y, 1 / 2);
+});
+
+test('the pin of a thing that is gone stands its share of the way down from the one above to the one below', () => {
+  const main = { ...elementOfNodes('main', []), contains: () => true };
+  const paragraph = (top, bottom) => ({
+    ...elementOfNodes('p', []),
+    parentElement: main,
+    getBoundingClientRect: () => ({ ...BOX, top, bottom }),
+  });
+  const [above, below] = [paragraph(80, 100), paragraph(400, 420)];
+  const gap = { above, below, x: 0.5, y: 0.25, isBesideBefore: false };
+  assert.equal(pointInGap({ gap }).y, 175);
 });

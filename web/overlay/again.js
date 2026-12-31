@@ -323,7 +323,16 @@ function reworded(memory, old, now, around) {
   return at === null ? null : climb(now.pieces[at].element, memory.layer, now, only(at));
 }
 
-function gapAt(memory, now, { before, after }) {
+// How far down a thing stood between the pieces that stayed above and below it, measured in the text of the old reading.
+// Things without words have no length there, so where nothing between the two had words it is the middle.
+function shareDown(memory, { starts, text }, { before, after }) {
+  const startOf = (at) => starts[at] ?? text.length;
+  const [top, bottom] = [startOf(before.was + 1), startOf(after.was)];
+  return bottom > top ? ((startOf(memory.from) + startOf(memory.to)) / 2 - top) / (bottom - top) : 0.5;
+}
+
+function gapAt(memory, old, now, around) {
+  const { before, after } = around;
   const shownFrom = (first, step) => {
     for (let at = first; at >= 0 && at < now.pieces.length; at += step) {
       if (isShown(now.pieces[at].element)) {
@@ -335,7 +344,8 @@ function gapAt(memory, now, { before, after }) {
   const above = before.isEdge ? null : shownFrom(before.is, -1);
   const below = after.isEdge ? null : shownFrom(after.is, 1);
   const { x, isBesideBefore } = memory;
-  return above || below ? { element: above ?? below, gap: { above, below, x, isBesideBefore } } : null;
+  const y = shareDown(memory, old, around);
+  return above || below ? { element: above ?? below, gap: { above, below, x, y, isBesideBefore } } : null;
 }
 
 const hitOf = (memory, now, place) =>
@@ -432,7 +442,7 @@ function findInEditedSource(memory, old, now, isTold) {
   if (!isStillItsScreen({ was: memory, is: element && spanOf(now, element) }, old, now, isTold)) {
     return null;
   }
-  return element ? hitOn(element) : gapAt(memory, now, around);
+  return element ? hitOn(element) : gapAt(memory, old, now, around);
 }
 
 // A thing is known by how it is remembered and, while the page stays loaded, by the element it was last surely seen in.
@@ -623,7 +633,7 @@ export function rememberedAfter(thing, next) {
 
 const clampTo = (value, low, high) => Math.min(Math.max(value, low), high);
 
-export function pointInGap({ gap: { above, below, x, isBesideBefore } }) {
+export function pointInGap({ gap: { above, below, x, y, isBesideBefore } }) {
   const [before, after] = [above, below].map((element) =>
     element && isShown(element) ? element.getBoundingClientRect() : null,
   );
@@ -635,7 +645,7 @@ export function pointInGap({ gap: { above, below, x, isBesideBefore } }) {
   const area = frame.getBoundingClientRect();
   const across = clampTo(area.left + x * area.width, area.left, area.right);
   if (before && after && after.top >= before.bottom) {
-    return { x: across, y: (before.bottom + after.top) / 2, frame };
+    return { x: across, y: before.bottom + y * (after.top - before.bottom), frame };
   }
   return { x: across, y: before ? before.bottom : after.top, frame };
 }

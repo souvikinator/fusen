@@ -175,3 +175,43 @@ test('a comment on one common word is marked as removed with its paragraph, thou
   await expect(review.pin(1)).not.toHaveClass(/removed/);
   await review.expectPinOn(1, 'Second, the rollback is slow.');
 });
+
+test('pins of a replaced section stand apart down the new one, in the order they stood', async ({ site }) => {
+  const plan = section(
+    'Plan',
+    'Copy the rows overnight.',
+    'Check the row counts.',
+    'Switch the readers over.',
+    'Watch errors for a day.',
+    'Delete the old table.',
+  );
+  const review = await openPage(site, COST, plan, NEXT);
+  await review.click('Copy the rows overnight.');
+  await review.click('Delete the old table.');
+
+  const rewrite = section(
+    'Another way',
+    'Write to both stores for a week, comparing every answer before anything moves.',
+    'Turn reads on for one team first, and widen only while nobody complains.',
+    'Keep a switch that sends everyone back within a minute.',
+    'Remove the double writing after a quiet month.',
+  );
+  review.edit(COST, rewrite, NEXT);
+
+  await expect(review.pin(1)).toHaveClass(/removed/);
+  await expect(review.pin(2)).toHaveClass(/removed/);
+  const foot = async (number) => {
+    const { y, height } = await review.pin(number).boundingBox();
+    return y + height;
+  };
+  await expect(async () => {
+    const above = await review.on('About two hundred dollars.').boundingBox();
+    const below = await review.on('Next steps').boundingBox();
+    const top = above.y + above.height;
+    const shareDown = async (number) => ((await foot(number)) - top) / (below.y - top);
+    const early = await shareDown(1);
+    const late = await shareDown(2);
+    expect(early, 'the early one is in the upper part').toBeLessThan(0.25);
+    expect(late, 'the late one is in the lower part').toBeGreaterThan(0.75);
+  }).toPass();
+});
