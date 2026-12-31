@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -40,6 +41,7 @@ type world struct {
 	client     *client.Client
 	stop       context.CancelFunc
 	stopped    chan struct{}
+	version    string
 	onTerminal bool
 	detached   chan ran
 	parent     int
@@ -161,7 +163,7 @@ func (w *world) runWith(stdin io.Reader, out io.Writer, args ...string) ran {
 		Parent:           w.parent,
 		Home:             w.home,
 		Executable:       "/usr/local/bin/fusen",
-		Version:          "test",
+		Version:          cmp.Or(w.version, "test"),
 		Detach: func(_, _ string, args ...string) error {
 			go func() { w.detached <- w.run("", args...) }()
 			return nil

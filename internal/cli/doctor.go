@@ -31,10 +31,11 @@ type check struct {
 
 func doctorCmd(ctx context.Context, a *app) *cobra.Command {
 	return a.configured(&cobra.Command{
-		Use:   "doctor",
-		Short: "Check fusen, its ports, agents' hooks, GitHub, wifi and Cloudflare",
-		Args:  exactly(0),
-		RunE:  func(_ *cobra.Command, _ []string) error { return runDoctor(ctx, a) },
+		Use:         "doctor",
+		Short:       "Check fusen, its ports, agents' hooks, GitHub, wifi and Cloudflare",
+		Args:        exactly(0),
+		Annotations: marks(noUpdateLineKey),
+		RunE:        func(_ *cobra.Command, _ []string) error { return runDoctor(ctx, a) },
 	})
 }
 
@@ -285,7 +286,7 @@ func doctorLatest(ctx context.Context, a *app) check {
 	case err != nil:
 		return check{true, "updates: couldn't look for a new release: " + err.Error(), ""}
 	case update.IsNewer(latest, a.env.Version):
-		return check{true, fmt.Sprintf("updates: fusen %s is out: run `fusen update`", latest), ""}
+		return check{true, "updates: " + releaseIsOut(latest), ""}
 	default:
 		return check{true, "updates: fusen is up to date", ""}
 	}

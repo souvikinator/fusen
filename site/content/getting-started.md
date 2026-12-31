@@ -118,7 +118,8 @@ It checks fusen, your agents and sharing, and tells you what to fix.
 ## Update
 
 fusen checks for a new version a few times a day. When there is one, **Update fusen** shows in the
-page's **⋯** menu. You can also run:
+page's **⋯** menu, and fusen's commands say so too, so your agent can offer you the update. You can
+also run:
 
 ```bash
 fusen update
