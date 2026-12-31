@@ -305,13 +305,15 @@ const listenInPage = (review) =>
       win.heard.push(data);
     });
   });
-const untilPageHeardOfOpening = (review) =>
+const untilPageHeard = (review, isIt) =>
   expect
     .poll(async () => {
       const heard = await review.frame.locator('html').evaluate((html) => html.ownerDocument.defaultView.heard);
-      return heard.some(({ fusen, id }) => fusen === 'open' && Boolean(id));
+      return heard.some((message) => isIt(message));
     })
     .toBe(true);
+const isOpening = ({ fusen, id }) => fusen === 'open' && Boolean(id);
+const isDraft = ({ fusen, threads }) => fusen === 'threads' && threads.some(({ status }) => status === 'draft');
 
 // The middle of a pin, which an open one growing doesn't move.
 const heightOfPin = async (pin) => {
@@ -346,7 +348,7 @@ test('an open comment stays where it was in the window when the page is edited a
   await listenInPage(review);
   await review.pin(1).click();
   await expect(review.card).toBeVisible();
-  await untilPageHeardOfOpening(review);
+  await untilPageHeard(review, isOpening);
   const before = await heightOfPin(review.pin(1));
 
   await editAbove(site, review);
@@ -354,6 +356,21 @@ test('an open comment stays where it was in the window when the page is edited a
   await expectStillAt(review.pin(1), before);
   await expect(review.card).toBeInViewport({ ratio: 1 });
   expect(await review.scrolledTo(), 'the page scrolled by what came above').toBeGreaterThan(650 + 3 * 300);
+});
+
+test('a comment being written stays where it was in the window too', async ({ site, page }) => {
+  const review = await planPage(site);
+  await review.tool('Comment (C)').click();
+  await expect(review.frame.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
+  await listenInPage(review);
+  await review.frame.locator('#step').click();
+  await untilPageHeard(review, isDraft);
+  const draft = page.locator('.pin.draft');
+  const before = await heightOfPin(draft);
+
+  await editAbove(site, review);
+
+  await expectStillAt(draft, before);
 });
 
 test('an open comment stays put on a page that finishes loading late', async ({ site, page }) => {
@@ -367,7 +384,7 @@ test('an open comment stays put on a page that finishes loading late', async ({ 
   const review = await planPage(site, picture);
   await listenInPage(review);
   await review.pin(1).click();
-  await untilPageHeardOfOpening(review);
+  await untilPageHeard(review, isOpening);
   const before = await heightOfPin(review.pin(1));
   const held = Promise.withResolvers();
   gate = held.promise;
