@@ -248,6 +248,8 @@ func (s *Server) sharedThreads(pageID string, withPrivate bool) []store.Thread {
 
 func forPublic(comment store.Comment) store.Comment {
 	comment.HandoffID, comment.HandedAt = "", nil
+	// Photos stay on the laptop, with the state an answer's photo is of.
+	comment.Photo, comment.Source = nil, ""
 	return comment
 }
 

@@ -10,6 +10,8 @@ export const initialUi = {
   flashId: null,
   isFolded: false,
   isSheetFolded: false,
+  // The change the big view of the open thread's photos shows, or null while it is closed.
+  bigChange: null,
   hasPages: false,
 };
 
@@ -18,6 +20,7 @@ const withoutPopovers = (state) => ({
   openId: null,
   composer: null,
   isSheetFolded: false,
+  bigChange: null,
 });
 
 // What opens takes the place of everything else that is open, and of the Comment bubble on selected text.
@@ -49,6 +52,9 @@ function onKey(state, key) {
       return state.hasPages ? togglePanel(state, 'pages') : state;
     }
     case 'escape': {
+      if (state.bigChange !== null) {
+        return { ...state, bigChange: null };
+      }
       if (state.panel !== null) {
         return { ...state, panel: null };
       }
@@ -78,6 +84,8 @@ const transitions = {
   goto: (state, action) => ({ ...cleared(state), mode: 'browse', openId: action.id, flashId: action.id }),
   flashed: (state) => ({ ...state, flashId: null }),
   closePopovers: withoutPopovers,
+  viewBig: (state, action) => ({ ...state, bigChange: action.change }),
+  closeBig: (state) => ({ ...state, bigChange: null }),
   posted: (state) => ({ ...state, composer: null, mode: 'browse' }),
   togglePanel: (state, action) => togglePanel(state, action.panel),
   openPanel: (state, action) => ({ ...cleared(state), panel: action.panel }),

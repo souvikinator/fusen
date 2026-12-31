@@ -22,6 +22,8 @@ type NewComment struct {
 	Withdrawn bool
 	// Place is how the commenter's tab remembered the thing, if it did. A reply has none.
 	Place *NewPlace
+	// Source is the state of the page's source an answer of the agent's was written on.
+	Source string
 }
 
 // Comment returns the comment with this id.
@@ -119,6 +121,7 @@ func (s *Store) AddComment(pageID string, input NewComment) (Comment, error) {
 			GuestName: input.GuestName,
 			GuestID:   input.GuestID,
 			Withdrawn: input.Withdrawn,
+			Source:    input.Source,
 			CreatedAt: d.writtenAt(input.CreatedAt),
 		}
 		if input.Ask {
@@ -250,7 +253,7 @@ func (s *Store) delete(pageID, id string, planFor func(*Thread) (deletion, error
 		}
 		if plan.withdraw != "" {
 			placeholder := d.Comments[plan.withdraw]
-			placeholder.Body, placeholder.Withdrawn = "", true
+			placeholder.Body, placeholder.Withdrawn, placeholder.Photo = "", true, nil
 		}
 		for _, goneID := range plan.remove {
 			delete(d.Comments, goneID)

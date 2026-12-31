@@ -860,3 +860,13 @@ test('the page gets room for the bar under its end, the same wherever the bar si
   assert.equal(roomUnder(atBottom), 44 + 16 + 8);
   assert.equal(roomUnder(atTop), roomUnder(atBottom), 'moving the bar never changes the length of the page');
 });
+
+test('Escape closes the big view of a thread’s photos before the thread, and closing the thread closes both', () => {
+  const open = uiReducer({ ...initialUi, openId: 'c1' }, { type: 'viewBig', change: 2 });
+  assert.equal(open.bigChange, 2);
+  const shut = uiReducer(open, { type: 'key', key: 'Escape' });
+  assert.deepEqual([shut.bigChange, shut.openId], [null, 'c1']);
+  assert.equal(uiReducer(open, { type: 'closeBig' }).openId, 'c1');
+  assert.equal(uiReducer(open, { type: 'togglePopover', id: 'c2' }).bigChange, null);
+  assert.equal(uiReducer(open, { type: 'closePopovers' }).bigChange, null);
+});

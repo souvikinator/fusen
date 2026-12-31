@@ -17,7 +17,9 @@ import (
 func (s *Server) contentHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /favicon.svg", overlay.Favicon)
-	mux.Handle("GET /_fusen/{file}", overlay.Modules("overlay", overlay.ModuleOptions{ProbeOnly: true}))
+	modules := overlay.ModuleOptions{ProbeOnly: true}
+	mux.Handle("GET /_fusen/vendor/{file}", overlay.Modules("vendor", modules))
+	mux.Handle("GET /_fusen/{file}", overlay.Modules("overlay", modules))
 	mux.HandleFunc("GET /c/{key}/{rest...}", s.serveContent)
 	return contentOnly(s.ownerOrigins(), mux)
 }

@@ -5,7 +5,7 @@ export const styleOf = (element) => element.ownerDocument.defaultView.getCompute
 export const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
 export const hasArea = (rect) => rect.width > 0 && rect.height > 0;
 
-const scrollerOf = (doc) => doc.scrollingElement ?? doc.documentElement;
+export const scrollerOf = (doc) => doc.scrollingElement ?? doc.documentElement;
 const isPage = (box) => box === box.ownerDocument.documentElement || box === scrollerOf(box.ownerDocument);
 const frameOf = (doc) => (doc === document ? null : doc.defaultView.frameElement);
 
@@ -123,6 +123,16 @@ export function asShown(lying, rect) {
   let shown = rect;
   for (const holder of holdersOf(lying).boxes) {
     shown = isMarkingItsCut(holder) ? cutBy(holder, shown) : shown;
+  }
+  return shown;
+}
+
+// The part of an element that no box around it cuts away.
+export function asShownWithin(element) {
+  const { boxes } = holdersOf(asOwnBox(element));
+  let shown = element.getBoundingClientRect();
+  for (const holder of boxes) {
+    shown = cutBy(holder, shown);
   }
   return shown;
 }

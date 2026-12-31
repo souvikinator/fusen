@@ -42,6 +42,8 @@ func (s *Server) ownerHandler() http.Handler {
 	handle("POST /api/pages/{page}/comments", s.addComment)
 	handle("PUT /api/pages/{page}/places", s.putPlaces)
 	mux.HandleFunc("GET /api/pages/{page}/readings/{reading}", s.serveReading)
+	handle("PUT /api/pages/{page}/comments/{comment}/photo", s.putPhoto)
+	mux.HandleFunc("GET /api/pages/{page}/photos/{photo}", s.servePhoto)
 	handle("DELETE /api/pages/{page}", s.removePage)
 	handle("DELETE /api/pages/{page}/comments/{comment}", s.deleteComment)
 	handle("POST /api/pages/{page}/comments/{comment}/resolve", s.commentAction("resolve"))
@@ -366,11 +368,24 @@ func (s *Server) reply(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	comment, err := s.store.AddComment(parent.PageID, store.NewComment{Body: text, ParentID: parent.ID, Author: store.AuthorAgent})
+	comment, err := s.store.AddComment(parent.PageID, store.NewComment{
+		Body: text, ParentID: parent.ID, Author: store.AuthorAgent, Source: s.sourceNow(&page),
+	})
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{commentKey: comment}, nil
+}
+
+// sourceNow is the state of the page's source as an answer finds it. An answer on a page that can't be read is kept
+// all the same: it only gets no photo.
+func (s *Server) sourceNow(page *store.Page) string {
+	_, source, err := readSource(page.File)
+	if err != nil {
+		s.log.Warn("read the page an answer is about", "page", page.ID, "err", err)
+		return ""
+	}
+	return source
 }
 
 var commentActions = map[string]func(s *store.Store, pageID, id string) (store.Comment, error){

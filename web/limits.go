@@ -45,6 +45,12 @@ type SharedLimits struct {
 	Page               PageLimits   `json:"page"`
 	// ReadingKilobytes bounds the text of a page that comments' places lie in.
 	ReadingKilobytes int `json:"readingKilobytes"`
+	// What a photo may hold: its image, its sides in page pixels, its lines of selected words, and the key of what it
+	// shows.
+	PhotoKilobytes  int `json:"photoKilobytes"`
+	PhotoSide       int `json:"photoSide"`
+	PhotoLines      int `json:"photoLines"`
+	PhotoShowsRunes int `json:"photoShowsRunes"`
 }
 
 // Limits is SharedLimits, read once from the embedded limits.js.

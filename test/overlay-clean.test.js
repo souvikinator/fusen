@@ -7,12 +7,14 @@ import {
   cleanChanges,
   cleanIds,
   cleanMarks,
+  cleanPhoto,
   cleanPlaces,
   cleanPoints,
   cleanRemembered,
   distance,
 } from '../web/overlay/clean.js';
 import { newPositions } from '../web/overlay/diff.js';
+import limits from '../web/overlay/limits.js';
 
 test('an anchor keeps only the fields fusen uses, at the sizes it allows', () => {
   const anchor = cleanAnchor({ quote: 'q'.repeat(3000), selector: 'p', x: 4, y: -1, text: 7, onclick: 'evil()' });
@@ -199,4 +201,46 @@ test('places taken again are kept with a source, a reading and memories that are
   ]) {
     assert.equal(cleanPlaces(message), null, JSON.stringify(message));
   }
+});
+
+const image = (type, size = 4) => new Blob([new Uint8Array(size)], { type });
+const taken = (fields) => ({
+  image: image('image/webp'),
+  width: 520,
+  height: 312,
+  mark: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
+  shows: 'abc',
+  ...fields,
+});
+
+test('a photo is taken from the page only as an image of a kind fusen keeps, with numbers in range', () => {
+  const whole = taken({ isGap: true });
+  const cleaned = cleanPhoto({ ...whole, extra: 1 });
+  const jpeg = taken({ image: image('image/jpeg') });
+  assert.deepEqual(cleaned, whole);
+  assert.equal(cleanPhoto(jpeg).image.type, 'image/jpeg');
+  const refused = [
+    { image: image('image/svg+xml') },
+    { image: image('image/webp', limits.photoKilobytes * 1024 + 1) },
+    { image: 'data:image/webp;base64,AAAA' },
+    { width: 0 },
+    { height: limits.photoSide + 1 },
+    { width: 1.5 },
+    { mark: { x: 0, y: 0, width: 1.1, height: 0 } },
+    { mark: null },
+    { shows: 'a'.repeat(limits.photoShowsRunes + 1) },
+    { shows: 7 },
+  ];
+  for (const fields of refused) {
+    assert.equal(cleanPhoto(taken(fields)), null, Object.keys(fields)[0]);
+  }
+  assert.equal(cleanPhoto(null), null);
+});
+
+test('the lines of a photo are boxes, at most as many as fusen keeps', () => {
+  const line = { x: 0, y: 0, width: 1, height: 1 };
+  const many = Array.from({ length: limits.photoLines + 2 }, () => line);
+  assert.equal(cleanPhoto(taken({ lines: many })).lines.length, limits.photoLines);
+  assert.deepEqual(cleanPhoto(taken({ lines: [{ x: -1 }, line] })).lines, [line]);
+  assert.equal('lines' in cleanPhoto(taken({})), false);
 });

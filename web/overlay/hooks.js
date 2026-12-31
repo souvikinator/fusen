@@ -307,7 +307,7 @@ export function useShortcuts(dispatch) {
   }, [dispatch]);
 }
 
-export function usePageActions({ reload, dispatch, flash, clearSelection, onAsked }) {
+export function usePageActions({ reload, dispatch, flash, clearSelection, onAsked, onPosted }) {
   return useMemo(() => {
     const action =
       (work) =>
@@ -329,15 +329,17 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
     const signed = (comment, name) => (IS_GUEST ? { ...comment, name } : comment);
     const say = async (comment, mode) => {
       const asked = MODES[mode].request;
-      await request('POST', `${PAGE_API}/comments`, { ...comment, ...asked });
+      const added = await request('POST', `${PAGE_API}/comments`, { ...comment, ...asked });
       if (asked.ask) {
         onAsked();
       }
+      return added.comment;
     };
 
     return {
       post: action(async (body, { anchor, place, reading }, name, mode) => {
-        await say(signed({ body, anchor, place, reading }, name), mode);
+        const { id } = await say(signed({ body, anchor, place, reading }, name), mode);
+        onPosted(id);
         dispatch({ type: 'posted' });
         clearSelection();
       }),
@@ -355,6 +357,7 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
         await request('POST', `${commentUrl(id)}/public`);
         flash('Everyone on the link sees it now');
       }),
+      viewBig: (change) => dispatch({ type: 'viewBig', change }),
       remove: action(async (id, plan) => {
         await request('DELETE', commentUrl(id));
         if (!plan.wholeThread) {
@@ -364,5 +367,5 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
         flash('Thread deleted');
       }),
     };
-  }, [reload, dispatch, flash, clearSelection, onAsked]);
+  }, [reload, dispatch, flash, clearSelection, onAsked, onPosted]);
 }

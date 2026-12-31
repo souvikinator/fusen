@@ -118,3 +118,37 @@ export function cleanChanges(message) {
     unpublished: isNumber(message.unpublished) ? count(message.unpublished) : null,
   };
 }
+
+const IMAGES = new Set(['image/webp', 'image/jpeg']);
+
+const isSide = (value) => Number.isSafeInteger(value) && value >= 1 && value <= limits.photoSide;
+const isShare = (value) => isNumber(value) && value >= 0 && value <= 1;
+
+const cleanBox = (box) =>
+  [box?.x, box?.y, box?.width, box?.height].every((value) => isShare(value))
+    ? { x: box.x, y: box.y, width: box.width, height: box.height }
+    : null;
+
+const cleanLines = (lines) =>
+  Array.isArray(lines)
+    ? lines
+        .slice(0, limits.photoLines)
+        .map((line) => cleanBox(line))
+        .filter(Boolean)
+    : undefined;
+
+const isImage = (image) =>
+  image instanceof Blob && IMAGES.has(image.type) && image.size <= limits.photoKilobytes * 1024;
+
+// A photo the page took, as fusen keeps it, or nothing.
+export function cleanPhoto(photo) {
+  const mark = cleanBox(photo?.mark);
+  const isSized = isSide(photo?.width) && isSide(photo?.height);
+  const isNamed = typeof photo?.shows === 'string' && photo.shows.length <= limits.photoShowsRunes;
+  if (!mark || !isSized || !isNamed || !isImage(photo.image)) {
+    return null;
+  }
+  const { image, width, height, shows } = photo;
+  const lines = cleanLines(photo.lines);
+  return withoutMissing({ image, width, height, mark, lines, isGap: photo.isGap === true || undefined, shows });
+}

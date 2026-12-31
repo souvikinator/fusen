@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
-import { FRAME_ORIGIN, IS_ON_LINK, PAGE_API, request, STALE } from './api.js';
+import { commentUrl, FRAME_ORIGIN, IS_ON_LINK, PAGE_API, request, STALE, TAKEN } from './api.js';
 import { cleanPicture } from './changes.js';
 import {
   cleanAnchor,
@@ -7,6 +7,7 @@ import {
   cleanChanges,
   cleanIds,
   cleanMarks,
+  cleanPhoto,
   cleanPlaces,
   cleanPoints,
   cleanRemembered,
@@ -16,6 +17,7 @@ import {
 } from './clean.js';
 import { clamp } from './geometry.js';
 import { SHORTCUT_KEYS } from './keys.js';
+import { photoBook } from './photos.js';
 import { NO_SPOTS } from './state.js';
 import { DARKEN } from './styles.js';
 import { ERROR_TOAST_MS } from './util.js';
@@ -49,6 +51,35 @@ async function keepPlaces(places, flash) {
       return;
     }
     flash(`Couldn't save where the pins are: ${error.message}`, ERROR_TOAST_MS);
+  }
+}
+
+const base64Of = async (blob) => {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return btoa(Array.from(bytes, (byte) => String.fromCodePoint(byte)).join(''));
+};
+
+// Saves the photo the page took, if this tab asked for it: the page's own scripts can post messages too.
+async function keepPhoto(message, { photos, flash }) {
+  if (!photos.isAsked(message.for)) {
+    return;
+  }
+  const problem = text(message.problem, 200);
+  if (problem !== undefined) {
+    flash(`Couldn't take the photo: ${problem}`, ERROR_TOAST_MS);
+  }
+  const photo = cleanPhoto(message.photo);
+  if (!photo) {
+    return;
+  }
+  try {
+    const image = await base64Of(photo.image);
+    await request('PUT', `${commentUrl(message.for)}/photo`, { ...photo, image });
+  } catch (error) {
+    if (error.code === TAKEN) {
+      return;
+    }
+    flash(`Couldn't save the photo: ${error.message}`, ERROR_TOAST_MS);
   }
 }
 
@@ -101,6 +132,7 @@ const heard = (shell) => ({
   changes: (message) => shell.setChanges(cleanChanges(message)),
   picture: (message) => shell.onPicture(cleanPicture(message.picture)),
   places: (message) => void keepPlaces(cleanPlaces(message), shell.flash),
+  photo: (message) => void keepPhoto(message, shell),
 });
 
 function listen(handlers) {
@@ -243,6 +275,7 @@ export function useFrame(dispatch, flash) {
   const toMark = useRef(null);
   const isReadyNow = useCallback(() => statusNow.current === 'ready', []);
   const { takePicture, onPicture } = usePicture(isReadyNow);
+  const [photos] = useState(photoBook);
 
   const post = useCallback((type, data = {}) => {
     if (STATE_MESSAGES.has(type)) {
@@ -266,14 +299,14 @@ export function useFrame(dispatch, flash) {
     };
     const replay = () => replayTo(sent.current, toMark);
     const stopListening = listen(
-      heard({ dispatch, become, replay, moveTo, setReach, land, setSpots, setChanges, onPicture, flash }),
+      heard({ dispatch, become, replay, moveTo, setReach, land, setSpots, setChanges, onPicture, flash, photos }),
     );
     const stopGreeting = greet(wasAnswered, () => become('away'));
     return () => {
       stopListening();
       stopGreeting();
     };
-  }, [dispatch, moveTo, setReach, land, onPicture, flash]);
+  }, [dispatch, moveTo, setReach, land, onPicture, flash, photos]);
 
   const loading = useLoading({ post, isReadyNow, takePicture, toMark });
 
@@ -288,6 +321,7 @@ export function useFrame(dispatch, flash) {
     landing,
     scrollFor,
     post,
+    photos,
     takePicture,
     ...loading,
     goBack: loadAfresh,

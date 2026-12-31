@@ -1,16 +1,8 @@
 package store
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io/fs"
 	"maps"
-	"os"
-
-	"github.com/souvikinator/fusen/internal/inside"
 )
 
 // NewPlace is a comment's thing as a tab remembered it, with the reading it lies in.
@@ -117,43 +109,7 @@ func (s *Store) ReadReading(pageID, id string) ([]byte, error) {
 	if !exists {
 		return nil, ErrNoPage
 	}
-	sum, err := hex.DecodeString(id)
-	if err != nil || len(sum) != sha256.Size {
-		return nil, ErrNoReading
-	}
-	data, err := inside.ReadFile(s.layout.readingsDir(pageID), readingFileName(id))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, ErrNoReading
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read reading: %w", err)
-	}
-	return data, nil
-}
-
-// DropUnusedReadings removes the page's readings that no place lies in, neither on the page nor on its copy.
-func (s *Store) DropUnusedReadings(pageID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	dir := s.layout.readingsDir(pageID)
-	if s.data.Pages[pageID] == nil {
-		return nil
-	}
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("read the readings: %w", err)
-	}
-	used := s.data.usedReadings(pageID)
-	var failed error
-	for _, entry := range entries {
-		if !used[entry.Name()] {
-			failed = errors.Join(failed, inside.Remove(dir, entry.Name()))
-		}
-	}
-	return failed
+	return s.layout.readBlob(pageID, readingBlobs, id, ErrNoReading)
 }
 
 // usedReadings are the file names of the readings the page's places lie in.
@@ -161,7 +117,7 @@ func (d *state) usedReadings(pageID string) map[string]bool {
 	used := map[string]bool{}
 	for _, places := range []map[string]Place{d.Places[pageID], d.CopyPlaces[pageID]} {
 		for _, place := range places {
-			used[readingFileName(place.Reading)] = true
+			used[place.Reading+readingBlobs.suffix] = true
 		}
 	}
 	return used

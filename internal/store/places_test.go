@@ -155,7 +155,7 @@ func TestAReadingIsSavedOnceAndDroppedWhenNothingNamesIt(t *testing.T) {
 	}
 	newer := s.Places(page.ID)[first.ID].Reading
 
-	err = s.DropUnusedReadings(page.ID)
+	err = s.DropUnusedBlobs(page.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +174,7 @@ func TestAReadingIsSavedOnceAndDroppedWhenNothingNamesIt(t *testing.T) {
 			}
 		}
 	}
-	err = s.DropUnusedReadings(page.ID)
+	err = s.DropUnusedBlobs(page.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

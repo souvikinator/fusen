@@ -3,7 +3,7 @@ package web
 
 import "embed"
 
-// Overlay is the overlay's ES modules and the vendored Preact.
+// Overlay is the overlay's ES modules and the vendored Preact and snapDOM.
 //
 //go:embed overlay/*.js vendor/*.js
 var Overlay embed.FS

@@ -104,7 +104,11 @@ func insertLast(page, tag []byte) []byte {
 
 var moduleName = regexp.MustCompile(`^[a-z-]+\.js$`)
 
-var probeModules = []string{"probe.js", "anchors.js", "blocks.js", "changes.js", "diff.js", "theme.js", "styles.js", "tokens.js", "colors.js", "views.js", "keys.js", "reveal.js", "opens.js", "boxes.js", "spots.js", "sight.js", "follow.js", "motion.js", "reading.js", "again.js", "limits.js"}
+// What the probe loads, by the folder it is in: its own modules, and the library that draws a photo.
+var probeFiles = map[string][]string{
+	"overlay": {"probe.js", "anchors.js", "blocks.js", "changes.js", "diff.js", "theme.js", "styles.js", "tokens.js", "colors.js", "views.js", "keys.js", "reveal.js", "opens.js", "boxes.js", "spots.js", "sight.js", "follow.js", "motion.js", "reading.js", "again.js", "limits.js", "photo.js"},
+	"vendor":  {"snapdom.js"},
+}
 
 const moduleType = "text/javascript; charset=utf-8"
 
@@ -114,11 +118,11 @@ type ModuleOptions struct {
 	AnyOrigin bool
 }
 
-// Modules serves the overlay's scripts under /_fusen/.
+// Modules serves the overlay's scripts, or the vendored ones, under /_fusen/.
 func Modules(dir string, opts ModuleOptions) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("file")
-		if !moduleName.MatchString(name) || (opts.ProbeOnly && !slices.Contains(probeModules, name)) {
+		if !moduleName.MatchString(name) || (opts.ProbeOnly && !slices.Contains(probeFiles[dir], name)) {
 			http.NotFound(w, r)
 			return
 		}

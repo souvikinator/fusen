@@ -190,6 +190,16 @@ export function findSpot(anchor, known, index, page) {
   return near ? { ...hit, near } : hit;
 }
 
+// The box a thing takes in its window as it is shown. A removed thing takes the line it stood on.
+export function boxOfThing(hit) {
+  if (!hit.gap) {
+    return boxOf(hit);
+  }
+  const { y, frame } = pointInGap(hit);
+  const around = frame.getBoundingClientRect();
+  return new DOMRect(around.left, y, around.width, 0);
+}
+
 const plain = (text) => text.replaceAll(/\s+/g, '');
 
 // A thing says the same while it is labelled as it was. Selected words do while the thing they are found in says them,

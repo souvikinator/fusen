@@ -31,6 +31,9 @@ var (
 	ErrNotUnanswered = errors.New("the agent has not left this question unanswered")
 	ErrPlaceOnReply  = errors.New("a reply has no place of its own")
 	ErrNoReading     = errors.New("no such reading")
+	ErrNoPhoto       = errors.New("no such photo")
+	ErrNoPhotoHere   = errors.New("this message takes no photo")
+	ErrPhotoTaken    = errors.New("this message has a photo already")
 	// ErrNewerFormat means a page file was saved by a newer fusen; Open leaves it alone.
 	ErrNewerFormat = errors.New("a page file was saved by a newer fusen: update fusen")
 )

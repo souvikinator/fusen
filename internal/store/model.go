@@ -112,6 +112,33 @@ type Place struct {
 	Memory  json.RawMessage `json:"memory"`
 }
 
+// Box is a box in a photo, in shares of the photo.
+type Box struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+// PhotoFacts is what the tab that took a photo tells about it, in the overlay's shape. Width and Height are the size
+// of the photographed area in page pixels, Mark is the thing in it and Lines its lines of selected words. IsGap says
+// the thing was gone, so the photo is of the place it stood. Shows names what the area showed.
+type PhotoFacts struct {
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	Mark   Box    `json:"mark"`
+	Lines  []Box  `json:"lines,omitempty"`
+	IsGap  bool   `json:"isGap,omitempty"`
+	Shows  string `json:"shows"`
+}
+
+// Photo is a picture of the page around a comment's thing as it was at one message. ID names the image.
+type Photo struct {
+	PhotoFacts
+
+	ID string `json:"id"`
+}
+
 // Comment is a thread's opening comment or one of its replies.
 type Comment struct {
 	ID          string        `json:"id"`
@@ -134,6 +161,10 @@ type Comment struct {
 	// UnansweredAt is when the agent's turn that got this ask ended, or its process went away, with no answer.
 	UnansweredAt *Time `json:"unansweredAt,omitempty"`
 	ResolvedAt   *Time `json:"resolvedAt,omitempty"`
+	// Photo is kept on a thread's first message and on the agent's answers, and is never replaced.
+	Photo *Photo `json:"photo,omitempty"`
+	// Source is the state of the page's source an answer of the agent's was written on: its photo is of that state.
+	Source string `json:"source,omitempty"`
 }
 
 // IsReply reports whether the comment answers another one.

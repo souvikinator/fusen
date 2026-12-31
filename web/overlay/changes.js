@@ -113,6 +113,81 @@ export function readParts(root, tree) {
   return { parts, places };
 }
 
+// How many of the first numbers up to a limit a test holds for, when it holds for none after the first it fails for.
+function countWhile(limit, holds) {
+  let [low, high] = [0, limit];
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (holds(middle)) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return low;
+}
+
+// The letters of a run of words that lie between two heights of the screen. Words run down the page, so the letters
+// above are the first ones and those below the last ones, and halving finds where each ends. Letters that are not
+// drawn, like the spaces between lines of the file, lie nowhere and so count with either.
+function lettersBetween(text, top, bottom) {
+  const range = text.ownerDocument.createRange();
+  const isBeyond = (start, end, isOut) => {
+    range.setStart(text, start);
+    range.setEnd(text, end);
+    return range.getClientRects().length === 0 || isOut(range.getBoundingClientRect());
+  };
+  const above = countWhile(text.length, (count) => isBeyond(0, count, (box) => box.bottom <= top));
+  const below = countWhile(text.length - above, (count) =>
+    isBeyond(text.length - count, text.length, (box) => box.top >= bottom),
+  );
+  return text.data.slice(above, text.length - below);
+}
+
+// What an element says by itself in a stretch of the page, without the elements in it. A picture says where it is from.
+function wordsOf(element, area) {
+  if (element.tagName === 'IMG') {
+    return element.getAttribute('src') ?? '';
+  }
+  const [top, bottom] = [area.y - scrollY, area.y + area.height - scrollY];
+  const words = [...element.childNodes]
+    .filter((node) => node.nodeType === Node.TEXT_NODE)
+    .map((text) => lettersBetween(text, top, bottom));
+  return words.join(' ').replaceAll(/\s+/g, ' ').trim();
+}
+
+// How an element lies in a stretch of the page, given in the page's own coordinates: not at all, or wholly or not.
+function lieOf(element, area) {
+  const rect = element.getBoundingClientRect();
+  const [left, top] = [rect.left + scrollX, rect.top + scrollY];
+  const [right, bottom] = [left + rect.width, top + rect.height];
+  const [areaRight, areaBottom] = [area.x + area.width, area.y + area.height];
+  const isIn =
+    rect.width > 0 && rect.height > 0 && left < areaRight && right > area.x && top < areaBottom && bottom > area.y;
+  if (!isIn) {
+    return null;
+  }
+  const isWhole = left >= area.x && right <= areaRight && top >= area.y && bottom <= areaBottom;
+  return { element, size: isWhole ? `${Math.round(rect.width)}x${Math.round(rect.height)}` : '' };
+}
+
+// The key of what a stretch of the page shows now: every element that lies in it, by its tag, its own words there and
+// its looks, and by its size if all of it is there. So what changes beside the stretch changes nothing, also in a thing
+// that reaches out of it, and it does not matter where on the page the stretch is. A part the page moves by itself
+// tells only that it is there.
+export function showsIn(root, tree, area, moving) {
+  const saidIn = new Map(placesIn(root, tree).map(({ element, said }) => [element, said]));
+  const keys = [root.body, ...root.body.querySelectorAll('*')]
+    .map((element) => lieOf(element, area))
+    .filter(Boolean)
+    .map(({ element, size }) =>
+      moving.has(saidIn.get(element))
+        ? element.tagName
+        : [element.tagName, wordsOf(element, area), lookOf(element), size].join(':'),
+    );
+  return fingerprint(keys.join('|'));
+}
+
 // What reads otherwise now than when the page loaded was changed by the page itself, or by a click.
 export function movedSince({ places }, root, tree) {
   const now = placesIn(root, tree);

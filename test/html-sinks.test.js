@@ -19,6 +19,8 @@ const KNOWN = {
   'web/overlay/palette.js': ['href=${'], // fusen's website, from the build
   'web/overlay/bar.js': ['href=${'], // the same
   'web/overlay/home.js': ['href=${'], // the same
+  'web/overlay/photo.js': ['DOMParser', '.src = '], // the library's copy, parsed as SVG and only drawn to a canvas
+  'web/overlay/shot.js': ['src=${'], // a saved photo's address, built by fusen
 };
 
 function scriptsIn(folder) {

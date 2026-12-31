@@ -39,7 +39,7 @@ func TestProbeModulesAreWhatTheProbeImports(t *testing.T) {
 			}
 		}
 	}
-	served := slices.Clone(probeModules)
+	served := slices.Clone(probeFiles["overlay"])
 	slices.Sort(needed)
 	slices.Sort(served)
 	if !slices.Equal(needed, served) {

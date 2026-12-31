@@ -1,4 +1,4 @@
-import { commentedBy, remember, rememberedAfter } from './again.js';
+import { commentedBy, pointInGap, remember, rememberedAfter } from './again.js';
 import { anchorFromSelection, elementOfHit, textIndex } from './anchors.js';
 import {
   changed,
@@ -8,16 +8,18 @@ import {
   pictureOf,
   readParts,
   rememberPage,
+  showsIn,
   takeChanges,
   writtenBy,
 } from './changes.js';
 import { followPage } from './follow.js';
 import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
 import { controlOf, opensFor, watchOpen } from './opens.js';
+import { areaAround, linesOf, photoOf, sizesOf } from './photo.js';
 import { readingFrom } from './reading.js';
 import { bringIntoSight } from './sight.js';
-import { besideWords, findSpot, markOf, sightOf, spotAt } from './spots.js';
-import { FRAME as FRAME_CSS, PAGE as PAGE_CSS, PIN_SIZE } from './styles.js';
+import { besideWords, boxOfThing, findSpot, markOf, sightOf, spotAt } from './spots.js';
+import { FRAME as FRAME_CSS, MARKS as MARKS_CSS, PAGE as PAGE_CSS, PIN_SIZE } from './styles.js';
 import { surfaceColor, themePlan } from './theme.js';
 import { allViews, viewFor, viewOf, watchFrames } from './views.js';
 
@@ -73,7 +75,18 @@ const state = {
   isUpdate: false,
   published: null,
   unpublished: null,
+  // Settles when the photo being taken is done: photos are taken one at a time, in the order asked.
+  taking: null,
 };
+
+function addStyle(doc, css) {
+  const style = doc.createElement('style');
+  style.textContent = css;
+  doc.head.append(style);
+  return style;
+}
+
+const marksStyle = addStyle(document, MARKS_CSS);
 
 function send(type, data = {}) {
   const origins = state.shellOrigin ? [state.shellOrigin] : SHELLS;
@@ -480,6 +493,63 @@ function restoreScroll() {
 
 const isId = (value) => typeof value === 'string' && value.length <= 40;
 
+// The element that stands for a thing in a copy of the page: the thing itself, what its words or its gap lie in, or the
+// frame of the framed page it is in.
+function paintedFor(hit, view) {
+  if (view.doc !== document) {
+    return { element: view.doc.defaultView.frameElement, isThing: false };
+  }
+  if (hit.gap) {
+    return { element: pointInGap(hit).frame, isThing: false };
+  }
+  return { element: elementOfHit(hit), isThing: !hit.range };
+}
+
+// A thing can be photographed where its pin is: found on this screen of the page and not cut away. A photo after an
+// answer is of the state of the page the answer was written on (source), and there is none when the area around the
+// thing shows what it did in the photo before (since).
+async function photograph(id, { since, source }) {
+  const isOfAnotherState = since !== undefined && source !== FILE;
+  const spot = foundSpots().find(({ thread }) => thread.id === id);
+  const sight = spot ? sightOf(spot.hit, spot.thread.anchor) : null;
+  if (isOfAnotherState || !sight?.isSeen) {
+    return null;
+  }
+  const { hit, view } = spot;
+  const placed = (box) => ({ ...onPage(box, view), width: box.width, height: box.height });
+  const isWords = Boolean(hit.range) && !hit.gap;
+  const lines = isWords ? linesOf([...hit.range.getClientRects()]).map((line) => placed(line)) : null;
+  const boxes = { thing: placed(boxOfThing(hit)), ...(lines && { lines }) };
+  const pin = onPage(sight.held, view);
+  const area = areaAround(boxes.thing, pin, sizesOf(document));
+  addMoving(movedSince(state.loaded, document, WRITTEN));
+  const shows = showsIn(document, WRITTEN, area, state.moving);
+  if (shows === since) {
+    return null;
+  }
+  const photo = await photoOf({ ...paintedFor(hit, view), area, pin, boxes, marks: marksStyle });
+  return photo && { ...photo, ...(hit.gap && { isGap: true }), shows };
+}
+
+// A photo that fails is told to the shell, and the next one is taken all the same.
+async function answerPhoto(before, { id, for: message, since, source }) {
+  await before;
+  try {
+    send('photo', { id, for: message, photo: await photograph(id, { since, source }) });
+  } catch (error) {
+    send('photo', { id, for: message, photo: null, problem: error.message });
+  }
+}
+
+async function whenDrawable() {
+  if (document.readyState !== 'complete') {
+    await new Promise((resolve) => {
+      addEventListener('load', resolve, { once: true });
+    });
+  }
+  await document.fonts.ready;
+}
+
 const handlers = {
   threads({ threads, readings: sent }) {
     if (!Array.isArray(threads)) {
@@ -554,6 +624,11 @@ const handlers = {
   remember() {
     send('picture', { picture: takePicture() });
   },
+  photo(asked) {
+    if (isId(asked.id) && isId(asked.for)) {
+      state.taking = answerPhoto(state.taking, asked);
+    }
+  },
   mark({ picture: before }) {
     if (!before) {
       return;
@@ -586,9 +661,7 @@ function showMode(doc) {
 }
 
 function listenIn(doc, css) {
-  const style = doc.createElement('style');
-  style.textContent = css;
-  doc.head.append(style);
+  addStyle(doc, css);
   showMode(doc);
   doc.addEventListener('click', onClick, { capture: true });
   doc.addEventListener('mouseup', onMouseUp);
@@ -609,6 +682,7 @@ function start() {
   addEventListener('scrollend', onScrollEnd);
   // Again once everything is in: some pages draw themselves only then.
   addEventListener('load', readPage);
+  state.taking = whenDrawable();
   addEventListener('pagehide', () => send('leave'));
 
   restoreScroll();
