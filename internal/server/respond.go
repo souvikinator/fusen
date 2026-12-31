@@ -58,9 +58,9 @@ func statusOf(err error) int {
 	switch {
 	case errors.As(err, &withStatus):
 		return withStatus.status
-	case errors.Is(err, store.ErrNoPage), errors.Is(err, store.ErrNoComment), errors.Is(err, store.ErrNoShare):
+	case errors.Is(err, store.ErrNoPage), errors.Is(err, store.ErrNoComment), errors.Is(err, store.ErrNoShare), errors.Is(err, store.ErrNoReading):
 		return http.StatusNotFound
-	case errors.Is(err, store.ErrBadParent):
+	case errors.Is(err, store.ErrBadParent), errors.Is(err, store.ErrPlaceOnReply):
 		return http.StatusBadRequest
 	case errors.Is(err, store.ErrNotYours), errors.Is(err, store.ErrNotAsker):
 		return http.StatusForbidden

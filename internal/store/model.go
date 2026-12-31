@@ -104,6 +104,14 @@ type Page struct {
 // Anchor is where on the page a comment points, in the overlay's shape.
 type Anchor = json.RawMessage
 
+// Place is how a comment's thing is remembered on one state of the page's source. Reading names the text of the page
+// there, and Memory says where in it the thing is, in the overlay's shape.
+type Place struct {
+	Source  string          `json:"source"`
+	Reading string          `json:"reading"`
+	Memory  json.RawMessage `json:"memory"`
+}
+
 // Comment is a thread's opening comment or one of its replies.
 type Comment struct {
 	ID          string        `json:"id"`

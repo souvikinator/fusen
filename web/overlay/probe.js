@@ -14,6 +14,7 @@ import {
 import { followPage } from './follow.js';
 import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
 import { controlOf, opensFor, watchOpen } from './opens.js';
+import { readingFrom } from './reading.js';
 import { bringIntoSight } from './sight.js';
 import { besideWords, findSpot, markOf, sightOf, spotAt } from './spots.js';
 import { FRAME as FRAME_CSS, PAGE as PAGE_CSS, PIN_SIZE } from './styles.js';
@@ -29,8 +30,6 @@ const WRITTEN = JSON.parse(script.dataset.fusenWritten || '[]');
 // The elements the page's file has: all others were added by a script.
 const isWritten = writtenBy(document, WRITTEN);
 const SCROLL_KEY = `fusen:scroll:${PAGE_ID}`;
-const MEMORY_FORMAT = 1;
-const MEMORY_KEY = `fusen:memory:${MEMORY_FORMAT}:${PAGE_ID}`;
 const FLASH_MS = 1200;
 const UNMARKED = new Set(['resolved', 'draft']);
 const REST_FRAMES = 3;
@@ -108,19 +107,39 @@ function highlight() {
   }
 }
 
-// What each posted comment's thing is known by while the page stays loaded: how it is remembered, and the element it was
-// last surely seen in. The page loads again at each edit, so a memory taken again in this tab is kept for the tab.
-const kept = Object.entries(JSON.parse(storage?.getItem(MEMORY_KEY) ?? '{}'));
-const known = new Map(kept.map(([id, memory]) => [id, { memory, element: null, isRetaken: true }]));
+// What each posted comment's thing is known by while the page stays loaded: its place with the reading it lies in, and
+// the element it was last surely seen in. A place taken again goes to the shell to be saved.
+const known = new Map();
+// The pieces of each reading the shell's threads lie in, by id. An id is made of what the reading holds, so the first
+// list heard for it stands for it for good.
+const readings = new Map();
 
 const isPosted = (thread) => thread.status !== 'draft' && Boolean(thread.anchor);
 
-// A comment that is being written is known by its thing as it was at the click.
-const knownOf = (thread) => known.get(thread.id) ?? { memory: thread.anchor?.memory ?? null, element: null };
+// A comment that is being written has its reading with it: it isn't saved yet.
+const piecesOf = (thread) => (thread.status === 'draft' ? thread.reading : readings.get(thread.place.reading));
 
-function keepMemories() {
-  const retaken = [...known].filter(([, thing]) => thing.isRetaken).map(([id, { memory }]) => [id, memory]);
-  storage?.setItem(MEMORY_KEY, JSON.stringify(Object.fromEntries(retaken)));
+const thingOf = (thread) =>
+  thread.place
+    ? { place: thread.place, old: readingFrom(piecesOf(thread)), element: null }
+    : { place: null, old: null, element: null };
+
+// A comment that is being written is known by its thing as it was at the click.
+const knownOf = (thread) => known.get(thread.id) ?? thingOf(thread);
+
+function keepReadings(sent) {
+  const dropped = readings
+    .keys()
+    .filter((id) => !Object.hasOwn(sent, id))
+    .toArray();
+  for (const id of dropped) {
+    readings.delete(id);
+  }
+  for (const [id, pieces] of Object.entries(sent)) {
+    if (!readings.has(id)) {
+      readings.set(id, pieces);
+    }
+  }
 }
 
 function know(threads) {
@@ -132,31 +151,28 @@ function know(threads) {
   for (const id of dropped) {
     known.delete(id);
   }
-  for (const [id, { anchor }] of posted) {
+  for (const [id, thread] of posted) {
     if (!known.has(id)) {
-      known.set(id, { memory: anchor.memory ?? null, element: null, isRetaken: false });
+      known.set(id, thingOf(thread));
     }
-  }
-  if (dropped.length > 0) {
-    keepMemories();
   }
 }
 
-const memoriesOf = (threads) => threads.map((thread) => knownOf(thread).memory).filter(Boolean);
+const remembered = (threads) => threads.map((thread) => knownOf(thread)).filter(({ place }) => place);
 
 // The page as things are looked for on it.
-const pageNow = () => ({ file: FILE, isWritten, commented: commentedBy(memoriesOf(state.threads)) });
+const pageNow = () => ({ file: FILE, isWritten, commented: commentedBy(remembered(state.threads)) });
 
 const findThing = (thread, index, page) => findSpot(thread.anchor, knownOf(thread), index, page);
 
 // A thing that is remembered has no pin where it isn't surely found: it may be on another screen of the page.
-const isAway = ({ thread, view }) => Boolean(view) && knownOf(thread).memory !== null;
+const isAway = ({ thread, view }) => Boolean(view) && knownOf(thread).place !== null;
 
 // What a thing is remembered by from now on, taken where it was found.
-function memoryAgain({ thread, hit, index }, memory, page) {
+function rememberedAgain({ thread, hit, index }, thing, page) {
   const sight = sightOf(hit, thread.anchor);
   const next = sight.isDrawn ? remember(hit, sight.held, index, page) : null;
-  return next && rememberedAfter(memory, next);
+  return next && rememberedAfter(thing, next);
 }
 
 // A memory is of one state of the page's source. Once the source is another, the thing is remembered again where it is
@@ -165,20 +181,22 @@ function memoryAgain({ thread, hit, index }, memory, page) {
 function learn(found, page) {
   const sure = found
     .map((spot) => ({ spot, thing: known.get(spot.thread.id) }))
-    .filter(({ spot: { hit }, thing }) => thing && !hit.gap && (hit.isSure || !thing.memory));
+    .filter(({ spot: { hit }, thing }) => thing && !hit.gap && (hit.isSure || !thing.place));
   for (const { spot, thing } of sure) {
     thing.element = elementOfHit(spot.hit);
   }
   const retaken = sure
-    .filter(({ thing }) => thing.memory?.file !== page.file)
-    .map(({ spot, thing }) => ({ thing, memory: memoryAgain(spot, thing.memory, page) }))
-    .filter(({ memory }) => memory);
-  for (const { thing, memory } of retaken) {
-    thing.memory = memory;
-    thing.isRetaken = true;
+    .filter(({ thing }) => thing.place?.source !== page.file)
+    .map(({ spot, thing }) => ({ id: spot.thread.id, thing, next: rememberedAgain(spot, thing, page) }))
+    .filter(({ next }) => next);
+  for (const { thing, next } of retaken) {
+    thing.place = { source: next.source, memory: next.memory };
+    thing.old = readingFrom(next.pieces);
   }
-  if (retaken.length > 0) {
-    keepMemories();
+  const byReading = Map.groupBy(retaken, ({ next }) => next.pieces);
+  for (const [pieces, together] of byReading) {
+    const memories = Object.fromEntries(together.map(({ id, next }) => [id, next.memory]));
+    send('places', { source: page.file, reading: pieces, memories });
   }
 }
 
@@ -290,7 +308,10 @@ function onBrowseClick(event) {
 }
 
 // A comment remembers its thing as it was at the click.
-const memoryAt = (hit, point, view) => remember(hit, point, textIndex(view.doc), pageNow());
+function rememberedAt(hit, point, view) {
+  const next = remember(hit, point, textIndex(view.doc), pageNow());
+  return next ? { place: { source: next.source, memory: next.memory }, reading: next.pieces } : {};
+}
 
 // Only the person's clicks count: a click from script, the page's own or the tab fusen clicks to show
 // a comment, must not close the comment it opened or drop a pin.
@@ -306,12 +327,8 @@ function onClick(event) {
   event.stopPropagation();
   const view = viewOf(event.currentTarget);
   const point = { x: event.clientX, y: event.clientY };
-  const anchor = {
-    ...spotAt(event.target, point.x, point.y, view),
-    ...opensFor(event.target),
-    memory: memoryAt({ element: event.target }, point, view),
-  };
-  send('pin', { anchor, ...onPage(point, view) });
+  const anchor = { ...spotAt(event.target, point.x, point.y, view), ...opensFor(event.target) };
+  send('pin', { anchor, ...rememberedAt({ element: event.target }, point, view), ...onPage(point, view) });
 }
 
 function selectionBubble(view) {
@@ -324,14 +341,11 @@ function selectionBubble(view) {
     return null;
   }
   const range = selection.getRangeAt(0);
-  const anchor = {
-    ...quoted,
-    ...opensFor(range.startContainer),
-    memory: memoryAt({ range }, besideWords(range).held, view),
-  };
+  const anchor = { ...quoted, ...opensFor(range.startContainer) };
+  const taken = rememberedAt({ range }, besideWords(range).held, view);
   const box = range.getBoundingClientRect();
   const at = onPage({ x: box.left + box.width / 2, y: box.top }, view);
-  return { anchor, ...at, pin: onPage(besideWords(range), view) };
+  return { anchor, ...taken, ...at, pin: onPage(besideWords(range), view) };
 }
 
 function onMouseUp(event) {
@@ -467,10 +481,11 @@ function restoreScroll() {
 const isId = (value) => typeof value === 'string' && value.length <= 40;
 
 const handlers = {
-  threads({ threads }) {
+  threads({ threads, readings: sent }) {
     if (!Array.isArray(threads)) {
       return;
     }
+    keepReadings(sent);
     state.threads = threads.filter((thread) => isId(thread?.id));
     know(state.threads);
     state.sent = null;

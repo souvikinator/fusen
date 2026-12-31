@@ -60,6 +60,16 @@ export function asReading(pieces) {
   };
 }
 
+const saved = new WeakMap();
+
+// The reading a saved list of [key, isBlank, isDrawn] stands for. It has no elements: the page it was of is gone.
+export function readingFrom(pieces) {
+  if (!saved.has(pieces)) {
+    saved.set(pieces, asReading(pieces.map(([key, isBlank, isDrawn]) => ({ key, isBlank, isDrawn }))));
+  }
+  return saved.get(pieces);
+}
+
 export const letters = ({ key, isBlank }) => (isBlank ? '' : lettersIn(key));
 
 const read = new WeakMap();

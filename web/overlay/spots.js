@@ -185,7 +185,7 @@ function nearIn(box, { piece }, index) {
 
 // A thing is found by how it is remembered. A comment from before things were remembered is found by its words.
 export function findSpot(anchor, known, index, page) {
-  const hit = known.memory ? findAgain(known, index, page) : locate(anchor, index);
+  const hit = known.place ? findAgain(known, index, page) : locate(anchor, index);
   const near = hit?.element && !hit.gap && anchor.near ? nearIn(hit.element, anchor.near, index) : null;
   return near ? { ...hit, near } : hit;
 }

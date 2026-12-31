@@ -19,7 +19,6 @@ import (
 	"github.com/souvikinator/fusen/internal/people"
 	"github.com/souvikinator/fusen/internal/plain"
 	"github.com/souvikinator/fusen/internal/sessions"
-	"github.com/souvikinator/fusen/internal/snapshot"
 	"github.com/souvikinator/fusen/internal/store"
 	"github.com/souvikinator/fusen/internal/token"
 	"github.com/souvikinator/fusen/web"
@@ -158,7 +157,7 @@ func (s *Server) guestContent(w http.ResponseWriter, r *http.Request) {
 	}
 	shell := "http://" + r.Host
 	w.Header().Set("Content-Security-Policy", guestContentPolicy(shell))
-	writeHTML(w, http.StatusOK, s.withProbe(page, snapshot.Checksum(page), share.PageID, shell))
+	writeHTML(w, http.StatusOK, s.withProbe(page, version.Source, share.PageID, shell))
 }
 
 func (s *Server) guestErrorPage(w http.ResponseWriter, err error) {

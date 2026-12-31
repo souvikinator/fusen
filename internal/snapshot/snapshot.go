@@ -30,12 +30,14 @@ var ErrTooBig = fmt.Errorf("the page with its files is too big to publish (over 
 
 // Result is a frozen page and what went into it.
 type Result struct {
-	HTML     []byte   `json:"-"`
-	Checksum string   `json:"checksum"`
-	Bytes    int      `json:"bytes"`
-	Inlined  []string `json:"inlined"`
-	Skipped  []string `json:"skipped"`
-	Secrets  []string `json:"secrets"`
+	HTML     []byte `json:"-"`
+	Checksum string `json:"checksum"`
+	// Source is the Fingerprint of what was packed.
+	Source  string   `json:"source"`
+	Bytes   int      `json:"bytes"`
+	Inlined []string `json:"inlined"`
+	Skipped []string `json:"skipped"`
+	Secrets []string `json:"secrets"`
 }
 
 const (
@@ -93,8 +95,12 @@ func Build(file string) (Result, error) {
 	if len(out) > maxTotalBytes {
 		return Result{}, ErrTooBig
 	}
+	source, err := Fingerprint(page, filepath.Dir(file))
+	if err != nil {
+		return Result{}, err
+	}
 	return Result{
-		HTML: out, Checksum: Checksum(out), Bytes: len(out),
+		HTML: out, Checksum: Checksum(out), Source: source, Bytes: len(out),
 		Inlined: nonNil(b.inlined), Skipped: nonNil(b.skipped), Secrets: nonNil(b.secrets),
 	}, nil
 }

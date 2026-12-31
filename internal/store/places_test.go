@@ -1,0 +1,197 @@
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+)
+
+const aReading = `[["Total", false, true]]`
+
+func placeOn(source, reading string) *NewPlace {
+	return &NewPlace{Source: source, Memory: json.RawMessage(`{"from":0}`), Reading: []byte(reading)}
+}
+
+func mustAddVersion(t *testing.T, s *Store, pageID, source string) Version {
+	t.Helper()
+	version, leftover, err := s.AddVersion(NewVersion{PageID: pageID, HTML: []byte("<p>x</p>"), Source: source})
+	if err != nil || leftover != nil {
+		t.Fatal(err, leftover)
+	}
+	return version
+}
+
+func readingsOf(t *testing.T, home, pageID string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(home, "pages", pageID, "readings"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+func TestAPlaceGoesIntoTheCopyOnlyWhenItWasTakenOnTheCopysSource(t *testing.T) {
+	t.Parallel()
+	s, _ := newStore(t)
+	page := mustOpenPage(t, s, "/x/a.html")
+	mustAddVersion(t, s, page.ID, "one")
+	same := mustComment(t, s, page.ID, NewComment{Body: "same", Place: placeOn("one", aReading)})
+	other := mustComment(t, s, page.ID, NewComment{Body: "other", Place: placeOn("two", aReading)})
+
+	live, copied := s.Places(page.ID), s.CopyPlaces(page.ID)
+	if len(live) != 2 || live[same.ID].Source != "one" || live[other.ID].Source != "two" {
+		t.Errorf("live = %+v", live)
+	}
+	if len(copied) != 1 || copied[same.ID].Reading != live[same.ID].Reading {
+		t.Errorf("copy = %+v", copied)
+	}
+}
+
+func TestSetPlacesKeepsThemByTheSameRuleAndSkipsWhatOpensNoThread(t *testing.T) {
+	t.Parallel()
+	s, _ := newStore(t)
+	page := mustOpenPage(t, s, "/x/a.html")
+	elsewhere := mustOpenPage(t, s, "/x/b.html")
+	root := mustComment(t, s, page.ID, NewComment{Body: "root"})
+	reply := mustComment(t, s, page.ID, NewComment{Body: "reply", ParentID: root.ID})
+	foreign := mustComment(t, s, elsewhere.ID, NewComment{Body: "foreign"})
+	mustAddVersion(t, s, page.ID, "one")
+	memory := json.RawMessage(`{"from":0}`)
+	memories := map[string]json.RawMessage{root.ID: memory, reply.ID: memory, foreign.ID: memory, "c_gone": memory}
+
+	err := s.SetPlaces(page.ID, "two", []byte(aReading), memories)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Places(page.ID)) != 1 || s.Places(page.ID)[root.ID].Source != "two" || len(s.CopyPlaces(page.ID)) != 0 {
+		t.Errorf("live = %+v, copy = %+v", s.Places(page.ID), s.CopyPlaces(page.ID))
+	}
+	err = s.SetPlaces(page.ID, "one", []byte(aReading), memories)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.CopyPlaces(page.ID)[root.ID].Source != "one" || len(s.Places(elsewhere.ID)) != 0 {
+		t.Errorf("copy = %+v, elsewhere = %+v", s.CopyPlaces(page.ID), s.Places(elsewhere.ID))
+	}
+}
+
+func TestAReplyHasNoPlace(t *testing.T) {
+	t.Parallel()
+	s, _ := newStore(t)
+	page := mustOpenPage(t, s, "/x/a.html")
+	root := mustComment(t, s, page.ID, NewComment{Body: "root"})
+	_, err := s.AddComment(page.ID, NewComment{Body: "reply", ParentID: root.ID, Author: AuthorUser, Place: placeOn("one", aReading)})
+	if !errors.Is(err, ErrPlaceOnReply) || len(s.Threads(page.ID)[0].Replies) != 0 {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestAVersionCopiesTheLivePlacesAndSurvivesARestart(t *testing.T) {
+	t.Parallel()
+	s, home := newStore(t)
+	page := mustOpenPage(t, s, "/x/a.html")
+	comment := mustComment(t, s, page.ID, NewComment{Body: "x", Place: placeOn("one", aReading)})
+	version := mustAddVersion(t, s, page.ID, "two")
+	if version.Source != "two" || s.CopyPlaces(page.ID)[comment.ID].Source != "one" {
+		t.Fatalf("version = %+v, copy = %+v", version, s.CopyPlaces(page.ID))
+	}
+	before := snapshot(t, s)
+	reopened, err := Open(home, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := snapshot(t, reopened)
+	if after != before {
+		t.Errorf("after a restart the data is\n%s\nbut was\n%s", after, before)
+	}
+}
+
+func TestDeletingAThreadDropsItsPlaces(t *testing.T) {
+	t.Parallel()
+	s, _ := newStore(t)
+	page := mustOpenPage(t, s, "/x/a.html")
+	gone := mustComment(t, s, page.ID, NewComment{Body: "gone", Place: placeOn("one", aReading)})
+	kept := mustComment(t, s, page.ID, NewComment{Body: "kept", Place: placeOn("one", aReading)})
+	mustAddVersion(t, s, page.ID, "one")
+
+	err := s.DeleteComment(page.ID, gone.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, places := range map[string]map[string]Place{"live": s.Places(page.ID), "copy": s.CopyPlaces(page.ID)} {
+		_, hasKept := places[kept.ID]
+		if len(places) != 1 || !hasKept {
+			t.Errorf("%s = %+v", name, places)
+		}
+	}
+}
+
+func TestAReadingIsSavedOnceAndDroppedWhenNothingNamesIt(t *testing.T) {
+	t.Parallel()
+	s, home := newStore(t)
+	page := mustOpenPage(t, s, "/x/a.html")
+	first := mustComment(t, s, page.ID, NewComment{Body: "one", Place: placeOn("one", aReading)})
+	mustComment(t, s, page.ID, NewComment{Body: "two", Place: placeOn("one", `[ ["Total",false,true] ]`)})
+	names := readingsOf(t, home, page.ID)
+	if len(names) != 1 {
+		t.Fatalf("readings = %v", names)
+	}
+	id := s.Places(page.ID)[first.ID].Reading
+	data, err := s.ReadReading(page.ID, id)
+	if err != nil || string(data) != `[["Total",false,true]]` {
+		t.Fatalf("reading = %s, %v", data, err)
+	}
+	mustAddVersion(t, s, page.ID, "one")
+	err = s.SetPlaces(page.ID, "two", []byte(`[["Sum",false,true]]`), map[string]json.RawMessage{first.ID: json.RawMessage(`{}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer := s.Places(page.ID)[first.ID].Reading
+
+	err = s.DropUnusedReadings(page.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{id + ".json", newer + ".json"}
+	slices.Sort(want)
+	names = readingsOf(t, home, page.ID)
+	if !slices.Equal(names, want) {
+		t.Errorf("a version still names the old reading: %v, want %v", names, want)
+	}
+	mustAddVersion(t, s, page.ID, "two")
+	for _, thread := range s.Threads(page.ID) {
+		if thread.ID != first.ID {
+			err = s.DeleteComment(page.ID, thread.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	err = s.DropUnusedReadings(page.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names = readingsOf(t, home, page.ID)
+	if !slices.Equal(names, []string{newer + ".json"}) {
+		t.Errorf("readings = %v, want only the newer one", names)
+	}
+}
+
+func TestOnlyAReadingsIDReadsOne(t *testing.T) {
+	t.Parallel()
+	s, _ := newStore(t)
+	page := mustOpenPage(t, s, "/x/a.html")
+	for _, id := range []string{"", "../page", "abcd", "0000000000000000000000000000000000000000000000000000000000000000"} {
+		_, err := s.ReadReading(page.ID, id)
+		if !errors.Is(err, ErrNoReading) {
+			t.Errorf("%q: %v", id, err)
+		}
+	}
+}

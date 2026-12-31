@@ -5,6 +5,7 @@ export default {
   "anchor": { "quote": 2000, "prefix": 200, "suffix": 200, "selector": 1000, "text": 200, "frame": 1000, "tag": 100 },
   "anchorOpens": { "count": 4, "runes": 1000 },
   "anchorMeasuredFrom": ["piece", "block", "box"],
+  "readingKilobytes": 1024,
   "page": {
     "commentsPerMinute": 120,
     "commentsPerPage": 2000,

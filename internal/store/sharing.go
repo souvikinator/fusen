@@ -18,7 +18,8 @@ var (
 
 // Version is the frozen copy of a page made at its latest publish. File is the name of the copy in
 // the page's versions folder. Secrets lists what in the copy looks like a secret, like
-// "plan.html seems to contain a GitHub token", so turning on another place asks again.
+// "plan.html seems to contain a GitHub token", so turning on another place asks again. Source is the state of the
+// page's source the copy was packed from.
 type Version struct {
 	ID        string   `json:"id"`
 	PageID    string   `json:"pageId"`
@@ -28,6 +29,7 @@ type Version struct {
 	Checksum  string   `json:"checksum,omitempty"`
 	Secrets   []string `json:"secrets,omitempty"`
 	CreatedAt Time     `json:"createdAt"`
+	Source    string   `json:"source"`
 }
 
 // Origin is the network a wifi link was made on, and the laptop's address there that the link went out with.
@@ -67,12 +69,13 @@ type NewVersion struct {
 	PageID   string
 	HTML     []byte
 	Checksum string
+	Source   string
 	Secrets  []string
 }
 
-// AddVersion saves a published copy in the page's versions folder and records it. The file is written
-// before the store is locked, so a large page does not hold up other calls. Files of the versions it
-// replaces are removed afterwards; if that fails, the new version is saved all the same and leftover says why.
+// AddVersion saves a published copy in the page's versions folder and records it, with the places the page's comments
+// have now. The file is written before the store is locked, so a large page does not hold up other calls. Files of the
+// versions it replaces are removed afterwards; if that fails, the new version is saved all the same and leftover says why.
 func (s *Store) AddVersion(v NewVersion) (added Version, leftover, err error) {
 	_, exists := s.Page(v.PageID)
 	if !exists {
@@ -103,8 +106,10 @@ func (s *Store) AddVersion(v NewVersion) (added Version, leftover, err error) {
 			Checksum:  v.Checksum,
 			Secrets:   v.Secrets,
 			CreatedAt: d.now(),
+			Source:    v.Source,
 		}
 		d.Versions[added.ID] = &added
+		d.publishPlaces(v.PageID)
 		return []string{v.PageID}, nil
 	})
 	if err != nil {

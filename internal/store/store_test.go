@@ -198,7 +198,7 @@ func TestAChangeThatCannotBeSavedIsUndoneForThatPageOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	onDisk, err := decodePage(raw, fine.ID, firstFormat)
+	onDisk, err := decodePage(raw, fine.ID, formatAfter(steps))
 	if err != nil || onDisk.Comments[0].HandoffID != handed.HandoffID {
 		t.Errorf("the saved page on disk = %+v (%v), in memory %+v", onDisk, err, handed)
 	}

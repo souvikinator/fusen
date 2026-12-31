@@ -79,22 +79,17 @@ func TestColorsAreServedToTheProbe(t *testing.T) {
 	}
 }
 
-func TestLimitsAreServedToTheShellOnly(t *testing.T) {
+func TestLimitsAreServedToTheShellAndTheProbe(t *testing.T) {
 	t.Parallel()
-	status := func(opts ModuleOptions) (int, string) {
+	for _, opts := range []ModuleOptions{{}, {ProbeOnly: true}} {
 		mux := http.NewServeMux()
 		mux.Handle("GET /_fusen/{file}", Modules("overlay", opts))
 		response := httptest.NewRecorder()
 		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/_fusen/limits.js", http.NoBody))
-		return response.Code, response.Header().Get("Content-Type")
-	}
-	code, kind := status(ModuleOptions{})
-	if code != http.StatusOK || !strings.HasPrefix(kind, "text/javascript") {
-		t.Errorf("limits.js for the shell: %d %q", code, kind)
-	}
-	code, _ = status(ModuleOptions{ProbeOnly: true})
-	if code != http.StatusNotFound {
-		t.Errorf("the probe's port answers %d for limits.js, want %d", code, http.StatusNotFound)
+		kind := response.Header().Get("Content-Type")
+		if response.Code != http.StatusOK || !strings.HasPrefix(kind, "text/javascript") {
+			t.Errorf("limits.js with %+v: %d %q", opts, response.Code, kind)
+		}
 	}
 }
 

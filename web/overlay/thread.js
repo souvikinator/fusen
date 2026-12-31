@@ -439,7 +439,7 @@ export function Sheet({ open, composer, look, guest, actions, sheet, spotNote, o
       ${
         !open &&
         html`<${ComposerContent} composer=${composer} look=${look} guest=${guest}
-          onPost=${(text, mode, name) => actions.post(text, composer.anchor, name, mode)} onCancel=${onClose} />`
+          onPost=${(text, mode, name) => actions.post(text, composer, name, mode)} onCancel=${onClose} />`
       }
     </div>
   `;

@@ -37,9 +37,6 @@ function cleanNear(near) {
   return across && down && Object.keys(piece).length > 0 ? { piece, across, down } : undefined;
 }
 
-const cleanMemory = (memory) =>
-  memory && typeof memory === 'object' && Array.isArray(memory.pieces) ? memory : undefined;
-
 export function cleanAnchor(anchor) {
   if (!anchor || typeof anchor !== 'object') {
     return null;
@@ -50,8 +47,31 @@ export function cleanAnchor(anchor) {
     y: fraction(anchor.y),
     opens: cleanOpens(anchor.opens),
     near: cleanNear(anchor.near),
-    memory: cleanMemory(anchor.memory),
   });
+}
+
+const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const isSource = (source) => typeof source === 'string' && source !== '';
+
+// A place as the page remembered it: fusen reads its memory only back in a page.
+const cleanPlace = (place) =>
+  isSource(place?.source) && isObject(place.memory) ? { source: place.source, memory: place.memory } : null;
+
+const cleanReading = (reading) => (Array.isArray(reading) ? reading : null);
+
+// The place of a comment that is being written comes with its reading, or not at all.
+export function cleanRemembered(message) {
+  const place = cleanPlace(message?.place);
+  const reading = cleanReading(message?.reading);
+  return place && reading ? { place, reading } : {};
+}
+
+// The places the page took again, all in one reading.
+export function cleanPlaces({ source, reading, memories }) {
+  const kept = isObject(memories) ? Object.entries(memories).filter(([, memory]) => isObject(memory)) : [];
+  return isSource(source) && cleanReading(reading) && kept.length > 0
+    ? { source, reading, memories: Object.fromEntries(kept) }
+    : null;
 }
 
 export const cleanIds = (ids) => new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []);
@@ -85,7 +105,7 @@ export function cleanBubble(bubble) {
   const at = point(bubble);
   const pin = point(bubble?.pin);
   const anchor = cleanAnchor(bubble?.anchor);
-  return at && pin && anchor ? { ...at, pin, anchor } : null;
+  return at && pin && anchor ? { ...at, pin, anchor, ...cleanRemembered(bubble) } : null;
 }
 
 const count = (value) => (isNumber(value) ? Math.max(0, Math.floor(value)) : 0);

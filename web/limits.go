@@ -43,6 +43,8 @@ type SharedLimits struct {
 	AnchorOpens        OpensLimits  `json:"anchorOpens"`
 	AnchorMeasuredFrom []string     `json:"anchorMeasuredFrom"`
 	Page               PageLimits   `json:"page"`
+	// ReadingKilobytes bounds the text of a page that comments' places lie in.
+	ReadingKilobytes int `json:"readingKilobytes"`
 }
 
 // Limits is SharedLimits, read once from the embedded limits.js.

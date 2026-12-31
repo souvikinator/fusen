@@ -2,7 +2,8 @@
 // step only narrows down what the step before left: the same words, the same text around them, the same element, the
 // same order among equals. Nothing is scored.
 import { elementOf, placeOf, queryOrNull } from './anchors.js';
-import { asReading, commonElement, isIn, letters, placeIn, rangeIn, readingOf, spanOf } from './reading.js';
+import limits from './limits.js';
+import { commonElement, isIn, letters, placeIn, rangeIn, readingOf, spanOf } from './reading.js';
 
 const REACH = 5;
 const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
@@ -10,13 +11,6 @@ const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
 const isAtLeastHalf = (some, all) => some * 2 >= all;
 const squash = (text) => text.replaceAll(/\s+/g, '');
 const isShown = (element) => element.checkVisibility() && element.getClientRects().length > 0;
-
-const olds = new WeakMap();
-const oldOf = (memory) =>
-  olds.get(memory) ??
-  olds
-    .set(memory, asReading(memory.pieces.map(([key, isBlank, isDrawn, words]) => ({ key, isBlank, isDrawn, words }))))
-    .get(memory);
 
 const pieceAt = (reading, place) =>
   reading.starts.findLastIndex((start, at) => start <= place && !reading.pieces[at].isBlank);
@@ -149,11 +143,11 @@ export function sameWords(memory, old, now, around) {
 }
 
 // What people commented on is what an agent is asked to change, so it says nothing about the things around it.
-const saidBy = (memory) => [
+const saidBy = ({ place: { memory }, old }) => [
   ...(memory.was ?? []),
-  ...memory.pieces.slice(memory.from, memory.to).map(([key, isBlank]) => letters({ key, isBlank })),
+  ...old.pieces.slice(memory.from, memory.to).map((piece) => letters(piece)),
 ];
-export const commentedBy = (memories) => new Set(memories.flatMap((memory) => saidBy(memory)));
+export const commentedBy = (things) => new Set(things.flatMap((thing) => saidBy(thing)));
 
 // Of what a script drew, numbers don't tell, they change by themselves.
 export const isTelling = (piece) => piece.isDrawn && letters(piece) !== '';
@@ -268,8 +262,8 @@ export function isInSameGroup(memory, around, groups) {
   return groupHolding(groups, companion.is) === groupHolding(memory.groups, companion.was);
 }
 
-export function onlyAlike(memory, old, now, news) {
-  const alike = news.filter((at) => hasMostWordsOf(old.pieces[memory.from].words, wordsOf(now.pieces[at])));
+export function onlyAlike(memory, now, news) {
+  const alike = news.filter((at) => hasMostWordsOf(memory.words, wordsOf(now.pieces[at])));
   return alike.length === 1 ? alike[0] : null;
 }
 
@@ -291,7 +285,7 @@ function amongNews(memory, old, now, around) {
   }
   const beside = besideCompanion(memory, around, memory.from);
   const isThere = news.includes(beside) && isInSameGroup(memory, around, groupsOf(now, now.pieces[beside].element));
-  return isThere ? beside : onlyAlike(memory, old, now, news);
+  return isThere ? beside : onlyAlike(memory, now, news);
 }
 
 function reworded(memory, old, now, around) {
@@ -421,14 +415,14 @@ function findInEditedSource(memory, old, now, isTold) {
 
 // A thing is known by how it is remembered and, while the page stays loaded, by the element it was last surely seen in.
 // The page is known by the state of its source, the elements its file has, and what people commented on.
-export function findAgain({ memory, element }, index, { file, isWritten, commented }) {
+export function findAgain({ place, old, element }, index, { file, isWritten, commented }) {
+  const { memory } = place;
   const root = memory.box === null ? index.doc.body : queryOrNull(index.doc, memory.box);
   if (!root) {
     return null;
   }
-  const old = oldOf(memory);
   const now = readingOf(index, root, { isDrawn: memory.box !== null, isWritten });
-  return memory.file === file
+  return place.source === file
     ? findInSameSource(memory, old, now, root.contains(element) ? element : null)
     : findInEditedSource(memory, old, now, tellingAfterEdit(commented));
 }
@@ -491,7 +485,21 @@ function subjectOf({ element, range }) {
   return { thing: elementOf(letter.node), letter, quote: squash(range.toString()) };
 }
 
-// A thing as it is on the page now, at the point where its pin is.
+const sendable = new WeakMap();
+
+// The pieces of a reading as they are saved, or null when they are too much to save. Everything remembered on one reading
+// gets the same list.
+function piecesOf(reading) {
+  if (!sendable.has(reading)) {
+    const pieces = reading.pieces.map(({ key, isBlank, isDrawn }) => [key, isBlank, isDrawn]);
+    const isSmallEnough = new TextEncoder().encode(JSON.stringify(pieces)).length <= limits.readingKilobytes * 1024;
+    sendable.set(reading, isSmallEnough ? pieces : null);
+  }
+  return sendable.get(reading);
+}
+
+// A thing as it is on the page now, at the point where its pin is: where it lies in a reading, the pieces of that
+// reading, and the state of the page's source they are of.
 export function remember(hit, point, index, { file, isWritten }) {
   const { thing, letter, quote } = subjectOf(hit);
   const box = isWritten(thing) ? null : boxOf(thing, isWritten);
@@ -507,21 +515,17 @@ export function remember(hit, point, index, { file, isWritten }) {
     .map(({ key }) => key)
     .join('');
   const start = letter ? quotePlaceIn(reading, letter, quote) : reading.starts[span.from];
-  if (start === null) {
+  const pieces = piecesOf(reading);
+  if (start === null || !pieces) {
     return null;
   }
   const [before, after] = [reading.pieces[span.from - 1], reading.pieces[span.to]];
   const beside = [before, after].filter(Boolean).map(({ element }) => element);
   const area = commonElement([thing, ...beside]).getBoundingClientRect();
-  return {
+  const memory = {
     box: box && placeOf(box),
-    pieces: reading.pieces.map((piece, at) => [
-      piece.key,
-      piece.isBlank,
-      piece.isDrawn,
-      isIn(span, at) ? wordsOf(piece) : '',
-    ]),
     ...span,
+    words: wordsOf(reading.pieces[span.from]),
     own: text,
     quote,
     start,
@@ -534,12 +538,13 @@ export function remember(hit, point, index, { file, isWritten }) {
       Boolean(before) &&
       isShown(before.element) &&
       isBeside(before.element.getBoundingClientRect(), thing.getBoundingClientRect()),
-    file,
   };
+  return { source: file, memory, pieces };
 }
 
 // A thing that is found again keeps what it said before: next is what it is remembered by from now on.
-export const rememberedAfter = (memory, next) => (memory ? { ...next, was: [...new Set(saidBy(memory))] } : next);
+export const rememberedAfter = (thing, next) =>
+  thing.place ? { ...next, memory: { ...next.memory, was: [...new Set(saidBy(thing))] } } : next;
 
 const clampTo = (value, low, high) => Math.min(Math.max(value, low), high);
 

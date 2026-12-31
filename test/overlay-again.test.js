@@ -8,12 +8,13 @@ import {
   isStillItsScreen,
   isTelling,
   onlyAlike,
+  rememberedAfter,
   sameWords,
   saysTheSame,
   surroundingsOf,
   tellingAfterEdit,
 } from '../web/overlay/again.js';
-import { asReading, placeIn } from '../web/overlay/reading.js';
+import { asReading, placeIn, readingFrom } from '../web/overlay/reading.js';
 
 const pieceOf = (words, isDrawn) => ({ key: words.replaceAll(/\s+/g, ''), isBlank: false, isDrawn, words });
 const drawn = (...texts) => texts.map((words) => pieceOf(words, true));
@@ -64,9 +65,11 @@ test('a text of the file itself says nothing about what a script drew', () => {
   assert.equal(isAround(before, after), true);
 });
 
+const asSaved = (pieces) => pieces.map(({ key, isBlank, isDrawn }) => [key, isBlank, isDrawn]);
+
 const commentOn = (text, pieces) => {
   const from = pieces.findIndex(({ words }) => words === text);
-  return { from, to: from + 1, was: [], pieces: pieces.map(({ key, isBlank }) => [key, isBlank]) };
+  return { place: { memory: { from, to: from + 1, was: [] } }, old: readingFrom(asSaved(pieces)) };
 };
 
 // What tells after an edit when people commented on these texts of the page.
@@ -248,7 +251,7 @@ const shown = (...texts) => drawn(...texts).map((piece) => ({ ...piece, nodes: [
 function compare({ before, thing, groups, after }) {
   const [old, now] = [asReading(shown(...before)), asReading(shown(...after))];
   const from = before.indexOf(thing);
-  const memory = { from, to: from + 1, groups };
+  const memory = { from, to: from + 1, groups, words: thing };
   return { memory, old, now, around: surroundingsOf(memory, old, now) };
 }
 
@@ -281,9 +284,9 @@ const GROUPS_OF_CID = [
 ];
 
 test('a text in a row that was added is not the line under the table, and the one that says nearly the same is', () => {
-  const { memory, old, now, around } = compare({ ...ORDERS, groups: [[0, 5]] });
+  const { memory, now, around } = compare({ ...ORDERS, groups: [[0, 5]] });
   assert.equal(isInSameGroup(memory, around, GROUPS_OF_CID), false);
-  assert.equal(onlyAlike(memory, old, now, [4, 5, 6]), 6);
+  assert.equal(onlyAlike(memory, now, [4, 5, 6]), 6);
 });
 
 test('a box around the thing alone does not count as a group', () => {
@@ -296,11 +299,27 @@ test('a box around the thing alone does not count as a group', () => {
 });
 
 test('of several new texts that say nearly the same, none is the thing', () => {
-  const { memory, old, now } = compare({
+  const { memory, now } = compare({
     before: ['Ann', '3 open tasks'],
     thing: '3 open tasks',
     groups: [[0, 2]],
     after: ['Ann', '4 open tasks', '6 open tasks'],
   });
-  assert.equal(onlyAlike(memory, old, now, [1, 2]), null);
+  assert.equal(onlyAlike(memory, now, [1, 2]), null);
+});
+
+test('a saved list of pieces reads like the pieces it was made of, and once', () => {
+  const pieces = [...drawn('Rent', THING), picture('Chart'), ...written('Books')];
+  const saved = asSaved(pieces);
+  const [then, now] = [readingFrom(saved), asReading(pieces)];
+  assert.deepEqual([then.text, then.starts, [...then.letters]], [now.text, now.starts, [...now.letters]]);
+  assert.equal(readingFrom(saved), then);
+});
+
+test('what people commented on includes what it said before it was remembered again', () => {
+  const comment = commentOn(THING, drawn('Rent', THING));
+  comment.place.memory.was = ['Sum'];
+  assert.deepEqual(commentedBy([comment]), new Set(['Sum', 'Totalcost']));
+  const next = rememberedAfter(comment, { source: 'two', memory: { from: 0, to: 1, was: [] }, pieces: [] });
+  assert.deepEqual([next.source, next.memory.was], ['two', ['Sum', 'Totalcost']]);
 });

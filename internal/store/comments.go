@@ -20,6 +20,8 @@ type NewComment struct {
 	Ask       bool
 	Private   bool
 	Withdrawn bool
+	// Place is how the commenter's tab remembered the thing, if it did. A reply has none.
+	Place *NewPlace
 }
 
 // Comment returns the comment with this id.
@@ -80,6 +82,17 @@ func compareCreated(a, b Comment) int {
 
 func sortByCreated(comments []Comment) { slices.SortFunc(comments, compareCreated) }
 
+func (input *NewComment) check() error {
+	switch {
+	case input.Ask && input.Author != AuthorUser:
+		return ErrNotAsker
+	case input.Place != nil && input.ParentID != "":
+		return ErrPlaceOnReply
+	default:
+		return nil
+	}
+}
+
 // AddComment adds a comment, or a reply to a thread's root.
 func (s *Store) AddComment(pageID string, input NewComment) (Comment, error) {
 	var added Comment
@@ -87,8 +100,9 @@ func (s *Store) AddComment(pageID string, input NewComment) (Comment, error) {
 		if d.Pages[pageID] == nil {
 			return nil, ErrNoPage
 		}
-		if input.Ask && input.Author != AuthorUser {
-			return nil, ErrNotAsker
+		err := input.check()
+		if err != nil {
+			return nil, err
 		}
 		id, err := d.commentID(input.ID)
 		if err != nil {
@@ -112,10 +126,14 @@ func (s *Store) AddComment(pageID string, input NewComment) (Comment, error) {
 			comment.Status, comment.SentAt = CommentSent, &sentAt
 		}
 		if input.ParentID != "" {
-			err := d.attachReply(comment, input.ParentID)
+			err = d.attachReply(comment, input.ParentID)
 			if err != nil {
 				return nil, err
 			}
+		}
+		err = s.keepNewPlace(d, comment, input.Place)
+		if err != nil {
+			return nil, err
 		}
 		d.Comments[comment.ID] = comment
 		added = *comment
@@ -236,6 +254,7 @@ func (s *Store) delete(pageID, id string, planFor func(*Thread) (deletion, error
 		}
 		for _, goneID := range plan.remove {
 			delete(d.Comments, goneID)
+			d.dropPlace(pageID, goneID)
 		}
 		return []string{comment.PageID}, nil
 	})

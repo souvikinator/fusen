@@ -20,11 +20,17 @@ type pageFile struct {
 	Gist       *Gist       `json:"gist,omitempty"`
 	Cloudflare *Cloudflare `json:"cloudflare,omitempty"`
 	Comments   []Comment   `json:"comments,omitempty"`
+	// Places are the comments' places on the page as its file is now, and CopyPlaces those on its published copy.
+	Places     map[string]Place `json:"places,omitempty"`
+	CopyPlaces map[string]Place `json:"copyPlaces,omitempty"`
 }
 
 // pageFile gathers what the state holds for one page, in an order that does not change between saves.
 func (d *state) pageFile(pageID string) pageFile {
-	file := pageFile{Format: d.Format, Page: *d.Pages[pageID], Gist: d.Gists[pageID], Cloudflare: d.Cloudflare[pageID]}
+	file := pageFile{
+		Format: d.Format, Page: *d.Pages[pageID], Gist: d.Gists[pageID], Cloudflare: d.Cloudflare[pageID],
+		Places: d.Places[pageID], CopyPlaces: d.CopyPlaces[pageID],
+	}
 	for _, comment := range d.Comments {
 		if comment.PageID == pageID {
 			file.Comments = append(file.Comments, *comment)
@@ -64,6 +70,12 @@ func (d *state) addPage(file *pageFile) {
 	if file.Cloudflare != nil {
 		d.Cloudflare[file.Page.ID] = file.Cloudflare
 	}
+	if len(file.Places) > 0 {
+		d.Places[file.Page.ID] = file.Places
+	}
+	if len(file.CopyPlaces) > 0 {
+		d.CopyPlaces[file.Page.ID] = file.CopyPlaces
+	}
 }
 
 // dropPage removes a page and its records from the state.
@@ -71,6 +83,8 @@ func (d *state) dropPage(pageID string) {
 	delete(d.Pages, pageID)
 	delete(d.Gists, pageID)
 	delete(d.Cloudflare, pageID)
+	delete(d.Places, pageID)
+	delete(d.CopyPlaces, pageID)
 	maps.DeleteFunc(d.Comments, func(_ string, comment *Comment) bool { return comment.PageID == pageID })
 	maps.DeleteFunc(d.Shares, func(_ string, share *Share) bool { return share.PageID == pageID })
 	maps.DeleteFunc(d.Versions, func(_ string, version *Version) bool { return version.PageID == pageID })

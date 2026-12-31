@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
-import { FRAME_ORIGIN } from './api.js';
+import { FRAME_ORIGIN, IS_ON_LINK, PAGE_API, request, STALE } from './api.js';
 import { cleanPicture } from './changes.js';
 import {
   cleanAnchor,
@@ -7,7 +7,9 @@ import {
   cleanChanges,
   cleanIds,
   cleanMarks,
+  cleanPlaces,
   cleanPoints,
+  cleanRemembered,
   distance,
   point,
   text,
@@ -16,6 +18,7 @@ import { clamp } from './geometry.js';
 import { SHORTCUT_KEYS } from './keys.js';
 import { NO_SPOTS } from './state.js';
 import { DARKEN } from './styles.js';
+import { ERROR_TOAST_MS } from './util.js';
 
 const frameElement = document.querySelector('#fusen-page');
 
@@ -32,6 +35,22 @@ const tell = (type, data = {}) => frameElement.contentWindow?.postMessage({ fuse
 
 // Replaces what the frame shows. Setting its src would add a step to the browser's history, which Back then undoes.
 const loadAfresh = () => frameElement.contentWindow.location.replace(frameElement.src);
+
+// Only the owner's laptop tab saves the places the page takes again. fusen refuses those taken on a file that has changed
+// since: the page is then loaded again, and takes them anew.
+async function keepPlaces(places, flash) {
+  if (IS_ON_LINK || !places) {
+    return;
+  }
+  try {
+    await request('PUT', `${PAGE_API}/places`, places);
+  } catch (error) {
+    if (error.code === STALE) {
+      return;
+    }
+    flash(`Couldn't save where the pins are: ${error.message}`, ERROR_TOAST_MS);
+  }
+}
 
 const heard = (shell) => ({
   ready: (message) => {
@@ -63,9 +82,11 @@ const heard = (shell) => ({
   },
   pin: (message) => {
     const at = point(message);
-    if (at) {
-      shell.dispatch({ type: 'pin', composer: { anchor: cleanAnchor(message.anchor), ...at } });
+    if (!at) {
+      return;
     }
+    const composer = { anchor: cleanAnchor(message.anchor), ...cleanRemembered(message), ...at };
+    shell.dispatch({ type: 'pin', composer });
   },
   selection: (message) => shell.dispatch({ type: 'selection', bubble: cleanBubble(message.bubble) }),
   click: () => shell.dispatch({ type: 'pageClick' }),
@@ -79,6 +100,7 @@ const heard = (shell) => ({
   },
   changes: (message) => shell.setChanges(cleanChanges(message)),
   picture: (message) => shell.onPicture(cleanPicture(message.picture)),
+  places: (message) => void keepPlaces(cleanPlaces(message), shell.flash),
 });
 
 function listen(handlers) {
@@ -209,7 +231,7 @@ function useLoading({ post, isReadyNow, takePicture, toMark }) {
   return { showEdit, catchUp, showNewVersion };
 }
 
-export function useFrame(dispatch) {
+export function useFrame(dispatch, flash) {
   const [status, setStatus] = useState('loading');
   const statusNow = useRef(status);
   const wasAnswered = useRef(false);
@@ -244,14 +266,14 @@ export function useFrame(dispatch) {
     };
     const replay = () => replayTo(sent.current, toMark);
     const stopListening = listen(
-      heard({ dispatch, become, replay, moveTo, setReach, land, setSpots, setChanges, onPicture }),
+      heard({ dispatch, become, replay, moveTo, setReach, land, setSpots, setChanges, onPicture, flash }),
     );
     const stopGreeting = greet(wasAnswered, () => become('away'));
     return () => {
       stopListening();
       stopGreeting();
     };
-  }, [dispatch, moveTo, setReach, land, onPicture]);
+  }, [dispatch, moveTo, setReach, land, onPicture, flash]);
 
   const loading = useLoading({ post, isReadyNow, takePicture, toMark });
 

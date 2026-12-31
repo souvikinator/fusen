@@ -29,6 +29,8 @@ var (
 	ErrWithdrawn     = errors.New("this comment was deleted already")
 	ErrCommentExists = errors.New("a comment with this id exists already")
 	ErrNotUnanswered = errors.New("the agent has not left this question unanswered")
+	ErrPlaceOnReply  = errors.New("a reply has no place of its own")
+	ErrNoReading     = errors.New("no such reading")
 	// ErrNewerFormat means a page file was saved by a newer fusen; Open leaves it alone.
 	ErrNewerFormat = errors.New("a page file was saved by a newer fusen: update fusen")
 )
@@ -43,6 +45,10 @@ type state struct {
 	Shares     map[string]*Share
 	Gists      map[string]*Gist
 	Cloudflare map[string]*Cloudflare
+	// Places and CopyPlaces map a page to its comments' places by comment id: on the page as its file is now, and on
+	// its published copy.
+	Places     map[string]map[string]Place
+	CopyPlaces map[string]map[string]Place
 
 	last time.Time
 }
@@ -65,6 +71,8 @@ func newState(format int) state {
 		Shares:     map[string]*Share{},
 		Gists:      map[string]*Gist{},
 		Cloudflare: map[string]*Cloudflare{},
+		Places:     map[string]map[string]Place{},
+		CopyPlaces: map[string]map[string]Place{},
 	}
 }
 

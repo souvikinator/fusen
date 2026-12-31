@@ -16,6 +16,7 @@ import { useFrame } from './frame.js';
 import { fanOut, keepClear, roomForBar, roomUnder } from './geometry.js';
 import { attachShell, mountPoint } from './host.js';
 import { useIsPhone, usePageActions, usePageData, useShortcuts, useTheme, useVisibleLayer } from './hooks.js';
+import { useReadings } from './readings.js';
 import { draftIdOf, initialUi, numberThreads, spotNote, uiReducer } from './state.js';
 import { useBarSpot, useGuestName, useRememberFold, useSeen, withRememberedFold } from './storage.js';
 import { ComposerPop, Pin, ThreadPop } from './thread.js';
@@ -35,21 +36,31 @@ const FLASH_MS = 2300;
 const PIN_MARGIN = 48;
 const OFFLINE_ASK = 'Saved. It goes to the agent once one is listening.';
 
-const forProbe = ({ id, anchor, status }) => ({ id, anchor, status });
+const forProbe = ({ id, anchor, status }, places) => ({ id, anchor, status, place: places[id] });
 
-function usePins(numbered, ui, frame) {
+function usePins({ numbered, places, ui, frame, flash }) {
   const { post, isReady } = frame;
   const { points } = frame.spots;
   const draftId = draftIdOf(ui);
-  const draftAnchor = ui.composer?.anchor;
+  const { anchor: draftAnchor, place: draftPlace, reading: draftReading } = ui.composer ?? {};
   const shown = useMemo(
     () => numbered.filter(({ thread }) => thread.status !== 'resolved' || thread.id === ui.openId),
     [numbered, ui.openId],
   );
+  const named = useMemo(
+    () => [...new Set(shown.map(({ thread }) => places[thread.id]?.reading).filter(Boolean))],
+    [shown, places],
+  );
+  const readings = useReadings(named, flash);
   useEffect(() => {
-    const draft = draftId ? [{ id: draftId, anchor: draftAnchor, status: 'draft' }] : [];
-    post('threads', { threads: [...shown.map(({ thread }) => forProbe(thread)), ...draft] });
-  }, [shown, draftId, draftAnchor, post]);
+    if (!readings) {
+      return;
+    }
+    const draft = draftId
+      ? [{ id: draftId, anchor: draftAnchor, status: 'draft', place: draftPlace, reading: draftReading }]
+      : [];
+    post('threads', { threads: [...shown.map(({ thread }) => forProbe(thread, places)), ...draft], readings });
+  }, [shown, places, readings, draftId, draftAnchor, draftPlace, draftReading, post]);
   if (!isReady) {
     return [];
   }
@@ -138,7 +149,10 @@ function PinLayer({ app, pins, clear, reveal }) {
   useRevealOnPhone(isPhone, ui.openId, open?.point?.y ?? ui.composer?.y, reveal);
   const scroll = viewFor(ui.openId, frame);
   const close = () => dispatch({ type: 'closePopovers' });
-  const onComment = () => dispatch({ type: 'comment', composer: { anchor: ui.bubble.anchor, ...ui.bubble.pin } });
+  const onComment = () => {
+    const { anchor, place, reading, pin } = ui.bubble;
+    dispatch({ type: 'comment', composer: { anchor, place, reading, ...pin } });
+  };
   return html`
     <div class="pins">
       <div class="scroller" ref=${frame.scrollerRef}>
@@ -163,7 +177,7 @@ function PinLayer({ app, pins, clear, reveal }) {
           ui.composer &&
           !isPhone &&
           html`<${ComposerPop} composer=${ui.composer} isMoving=${frame.spots.isMoving} scroll=${scroll} clear=${clear} look=${look} guest=${guest}
-            onPost=${(text, mode, name) => actions.post(text, ui.composer.anchor, name, mode)} onCancel=${close} />`
+            onPost=${(text, mode, name) => actions.post(text, ui.composer, name, mode)} onCancel=${close} />`
         }
         ${ui.bubble && html`<${SelectionBubble} bubble=${ui.bubble} onComment=${onComment} />`}
       </div>
@@ -205,8 +219,8 @@ const startUi = (ui) => ({ ...withRememberedFold(ui), hasPages: VIEWER === 'owne
 
 function useBase() {
   const [ui, dispatch] = useReducer(uiReducer, initialUi, startUi);
-  const frame = useFrame(dispatch);
   const toaster = useToast();
+  const frame = useFrame(dispatch, toaster.flash);
   const { showNewVersion, showEdit, catchUp } = frame;
   const onNewVersion = IS_ON_LINK ? showNewVersion : showEdit;
   const guestName = useGuestName();
@@ -250,7 +264,7 @@ function App() {
   useEffect(() => frame.post('open', { id: ui.openId }), [ui.openId, frame.post]);
   const pageRoom = roomUnder(box);
   useEffect(() => frame.post('room', { height: pageRoom }), [pageRoom, frame.post]);
-  const pins = usePins(numbered, ui, frame);
+  const pins = usePins({ numbered, places: data.places, ui, frame, flash: toaster.flash });
   const reveal = useReveal(frame, clear);
   useGotoFlash({ ui, dispatch, pins, reveal, post: frame.post });
   const look = useLook(data, seen);

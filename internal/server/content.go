@@ -60,17 +60,25 @@ func (s *Server) serveContent(w http.ResponseWriter, r *http.Request) {
 		s.serveFileOf(w, r, page, rest)
 		return
 	}
-	html, err := readPageFile(page.File)
-	if err != nil {
-		fail(s.log, w, r, err)
-		return
-	}
-	source, err := snapshot.Fingerprint(html, filepath.Dir(page.File))
+	html, source, err := readSource(page.File)
 	if err != nil {
 		fail(s.log, w, r, err)
 		return
 	}
 	writeHTML(w, http.StatusOK, s.withProbe(html, source, page.ID, s.ownerOrigins()...))
+}
+
+// readSource reads a page's file and tells which state of its source that is.
+func readSource(file string) (html []byte, source string, err error) {
+	html, err = readPageFile(file)
+	if err != nil {
+		return nil, "", err
+	}
+	source, err = snapshot.Fingerprint(html, filepath.Dir(file))
+	if err != nil {
+		return nil, "", err
+	}
+	return html, source, nil
 }
 
 // withProbe is a page as every viewer gets it; source is the state of what it is made of. A page too deeply nested to

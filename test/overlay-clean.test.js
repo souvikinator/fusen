@@ -7,7 +7,9 @@ import {
   cleanChanges,
   cleanIds,
   cleanMarks,
+  cleanPlaces,
   cleanPoints,
+  cleanRemembered,
   distance,
 } from '../web/overlay/clean.js';
 import { newPositions } from '../web/overlay/diff.js';
@@ -152,5 +154,49 @@ test('only the marks a pin can have are taken from the page', () => {
   );
   for (const nothing of [undefined, null, 'removed', 7]) {
     assert.equal(cleanMarks(nothing).size, 0);
+  }
+});
+
+const PLACE = { source: 'abc', memory: { from: 0 } };
+const READING = [['Total', false, true]];
+
+test('a place from the page is kept only whole and with its reading', () => {
+  const sent = { place: { ...PLACE, reading: 'mine', onclick: 'evil()' }, reading: READING };
+  assert.deepEqual(cleanRemembered(sent), { place: PLACE, reading: READING });
+  const broken = [
+    { place: PLACE },
+    { reading: READING },
+    { place: { ...PLACE, source: '' }, reading: READING },
+    { place: { ...PLACE, source: 7 }, reading: READING },
+    { place: { ...PLACE, memory: [] }, reading: READING },
+    { place: { ...PLACE, memory: 'there' }, reading: READING },
+    { place: PLACE, reading: 'Total' },
+    { place: 'here', reading: READING },
+    {},
+    null,
+  ];
+  for (const message of broken) {
+    assert.deepEqual(cleanRemembered(message), {}, JSON.stringify(message));
+  }
+  const bubble = { x: 1, y: 2, pin: { x: 3, y: 4 }, anchor: { quote: 'text' } };
+  assert.deepEqual(cleanBubble({ ...bubble, place: PLACE, reading: READING }), {
+    ...bubble,
+    place: PLACE,
+    reading: READING,
+  });
+  assert.deepEqual(cleanBubble({ ...bubble, place: PLACE }), bubble);
+});
+
+test('places taken again are kept with a source, a reading and memories that are objects', () => {
+  const sent = { source: 'abc', reading: READING, memories: { c_1: { from: 0 }, c_2: 'there', c_3: [] }, extra: 1 };
+  assert.deepEqual(cleanPlaces(sent), { source: 'abc', reading: READING, memories: { c_1: { from: 0 } } });
+  for (const message of [
+    { ...sent, source: '' },
+    { ...sent, reading: {} },
+    { ...sent, memories: { c_2: 'there' } },
+    { ...sent, memories: null },
+    {},
+  ]) {
+    assert.equal(cleanPlaces(message), null, JSON.stringify(message));
   }
 });

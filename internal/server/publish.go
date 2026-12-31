@@ -111,12 +111,14 @@ func newView(name string, ready error) targetView {
 	return view
 }
 
-// A publishJob is a copy of a page on its way out. out is the version it already is, or nil for a new one. inlined
+// A publishJob is a copy of a page on its way out. out is the version it already is, or nil for a new one. source is
+// the state of the page's source it is served as. inlined
 // and skipped say what packing put in and left out; a version shared again was packed before, so they are empty.
 type publishJob struct {
 	page     store.Page
 	html     []byte
 	checksum string
+	source   string
 	secrets  []string
 	inlined  []string
 	skipped  []string
@@ -141,9 +143,13 @@ func (s *Server) copyFor(page *store.Page, asked []string) (*publishJob, error) 
 
 func (s *Server) newJob(page *store.Page, frozen *snapshot.Result) *publishJob {
 	out := s.publishedAs(page.ID, frozen.Checksum)
+	source := frozen.Source
+	if out != nil {
+		source = out.Source
+	}
 	return &publishJob{
-		page: *page, html: frozen.HTML, checksum: frozen.Checksum, secrets: frozen.Secrets, inlined: frozen.Inlined,
-		skipped: frozen.Skipped, number: s.numberFor(page.ID, out), out: out,
+		page: *page, html: frozen.HTML, checksum: frozen.Checksum, source: source, secrets: frozen.Secrets,
+		inlined: frozen.Inlined, skipped: frozen.Skipped, number: s.numberFor(page.ID, out), out: out,
 	}
 }
 
@@ -157,8 +163,8 @@ func (s *Server) jobOf(page *store.Page, version *store.Version) (*publishJob, e
 		secrets = []string{}
 	}
 	return &publishJob{
-		page: *page, html: content, checksum: version.Checksum, secrets: secrets, inlined: []string{}, skipped: []string{},
-		number: version.Number, out: version,
+		page: *page, html: content, checksum: version.Checksum, source: version.Source, secrets: secrets,
+		inlined: []string{}, skipped: []string{}, number: version.Number, out: version,
 	}, nil
 }
 
@@ -485,7 +491,9 @@ func (s *Server) versionOf(job *publishJob) (store.Version, error) {
 	if job.out != nil {
 		return *job.out, nil
 	}
-	return s.saveVersion(store.NewVersion{PageID: job.page.ID, HTML: job.html, Checksum: job.checksum, Secrets: job.secrets})
+	return s.saveVersion(store.NewVersion{
+		PageID: job.page.ID, HTML: job.html, Checksum: job.checksum, Source: job.source, Secrets: job.secrets,
+	})
 }
 
 func (s *Server) saveVersion(next store.NewVersion) (store.Version, error) {
