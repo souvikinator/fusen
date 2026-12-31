@@ -36,8 +36,6 @@ const FLASH_MS = 1200;
 const UNMARKED = new Set(['resolved', 'draft']);
 const REST_FRAMES = 3;
 const UPDATE_GLOW_MS = 4500;
-// The most room the shell may ask for under the page: more than any bar needs.
-const MAX_ROOM = 400;
 
 const storage = (() => {
   try {
@@ -593,7 +591,8 @@ const handlers = {
     applyTheme(isDark === true);
   },
   room({ height }) {
-    if (Number.isFinite(height) && height >= 0 && height <= MAX_ROOM) {
+    // What is docked is never higher than the window.
+    if (Number.isFinite(height) && height >= 0 && height <= innerHeight) {
       document.documentElement.style.setProperty('--fusen-room', `${height}px`);
     }
   },

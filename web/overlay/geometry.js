@@ -2,9 +2,12 @@ const BAR_MARGIN = 12;
 const BAR_BOTTOM = 16;
 const POP_GAP = 8;
 
-// roomUnder is the empty room the page gets after its end, so its last line can scroll above the bar. It follows the
-// bar's size, not where it sits, so moving the bar never changes the page's length.
-export const roomUnder = (box) => (box ? Math.ceil(box.height) + BAR_BOTTOM + POP_GAP : 0);
+// What the bar keeps clear: itself, and what is docked on it.
+const reachOf = (box) => box.reach ?? box;
+
+// roomUnder is the empty room the page gets after its end, so its last line can scroll above the bar and what is docked
+// on it. It follows their size, not where the bar sits, so moving the bar never changes the page's length.
+export const roomUnder = (box) => (box ? Math.ceil(reachOf(box).height) + BAR_BOTTOM + POP_GAP : 0);
 
 export const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low, high));
 
@@ -194,7 +197,7 @@ export function keepClear(box, view) {
   if (!box) {
     return { top: 0, bottom: 0 };
   }
-  const reach = box.reach ?? box;
+  const reach = reachOf(box);
   return isInTopHalf(box, view)
     ? { top: reach.y + reach.height + POP_GAP, bottom: 0 }
     : { top: 0, bottom: view.height - reach.y + POP_GAP };

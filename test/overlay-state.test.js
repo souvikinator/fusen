@@ -866,6 +866,8 @@ test('the page gets room for the bar under its end, the same wherever the bar si
   const atTop = { ...atBottom, y: 12 };
   assert.equal(roomUnder(atBottom), 44 + 16 + 8);
   assert.equal(roomUnder(atTop), roomUnder(atBottom), 'moving the bar never changes the length of the page');
+  const withSheet = { ...atBottom, reach: { ...atBottom, y: atBottom.y - 300, height: atBottom.height + 300 } };
+  assert.equal(roomUnder(withSheet), 344 + 16 + 8, 'as much room as the bar and what is docked on it keep clear');
 });
 
 test('Escape closes the big view of a thread’s photos before the thread, and closing the thread closes both', () => {

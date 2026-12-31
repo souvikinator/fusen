@@ -302,7 +302,9 @@ function App() {
   useEffect(() => frame.post('mode', { mode: ui.mode }), [ui.mode, frame.post]);
   useEffect(() => frame.post('open', { id: ui.openId }), [ui.openId, frame.post]);
   const pageRoom = roomUnder(box);
-  useEffect(() => frame.post('room', { height: pageRoom }), [pageRoom, frame.post]);
+  // In a layout effect, which runs before every other effect of the same render: the page has the room before it is
+  // asked to scroll into it.
+  useLayoutEffect(() => frame.post('room', { height: pageRoom }), [pageRoom, frame.post]);
   const pins = usePins({ numbered, places: data.places, ui, frame, flash: toaster.flash });
   const reveal = useReveal(frame, clear);
   useGotoFlash({ ui, dispatch, pins, reveal, post: frame.post });
