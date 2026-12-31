@@ -474,12 +474,7 @@ function scrollBack([x, y, held]) {
 
 function loadAgain({ isEdited }) {
   // An array with the held pin third: after an update, one version of fusen reads what the other saved.
-  const held = heldPin();
-  // Chrome restores a reloaded page's scroll too, when it sees fit, and would undo the move that keeps the pin in place.
-  if (held) {
-    history.scrollRestoration = 'manual';
-  }
-  storage?.setItem(SCROLL_KEY, JSON.stringify([scrollX, scrollY, held]));
+  storage?.setItem(SCROLL_KEY, JSON.stringify([scrollX, scrollY, heldPin()]));
   rememberPage(PAGE_ID, storage, { ...takePicture(), file: FILE, isEdited });
   location.reload();
 }

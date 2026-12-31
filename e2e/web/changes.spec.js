@@ -291,8 +291,8 @@ test('a very big page shows what changed too, one part or every one', async ({ s
 
 const planWith = (...added) => `<!doctype html><title>Plan</title>
 <style>body{font:16px/1.6 system-ui;margin:40px}.gap{height:900px}.added{height:300px}</style>
-<h1>Plan</h1><div class="gap"></div>${added.map((text) => `<p class="added">${text}</p>`).join('')}
-<p id="step">Move the readers over.</p><div class="gap"></div><p>The end.</p>`;
+<h1>Plan</h1><a href="#end">To the end</a><div class="gap"></div>${added.map((text) => `<p class="added">${text}</p>`).join('')}
+<p id="step">Move the readers over.</p><div class="gap"></div><p id="end">The end.</p><div class="gap"></div>`;
 const ADDED = ['First, copy the rows.', 'Then count them.', 'Only then go on.'];
 
 // Keeps what fusen tells the framed page. What it holds as the page reloads is what it was told by then, so a test edits
@@ -328,8 +328,8 @@ const expectStillAt = (pin, before) =>
     }, 'the pin is where it was in the window')
     .toBeLessThanOrEqual(1);
 
-async function planPage(site, tail = '') {
-  site.write('plan.html', planWith() + tail);
+async function planPage(site) {
+  site.write('plan.html', planWith());
   const review = await site.open('plan.html');
   await review.post({ body: 'When?', anchor: { selector: '#step' } });
   await expect(review.pins).toHaveCount(1);
@@ -338,8 +338,8 @@ async function planPage(site, tail = '') {
   return review;
 }
 
-async function editAbove(site, review, tail = '') {
-  site.write('plan.html', planWith(...ADDED) + tail);
+async function editAbove(site, review) {
+  site.write('plan.html', planWith(...ADDED));
   await expect(review.frame.getByText('Only then go on.')).toBeAttached();
 }
 
@@ -373,31 +373,24 @@ test('a comment being written stays where it was in the window too', async ({ si
   await expectStillAt(draft, before);
 });
 
-test('an open comment stays put on a page that finishes loading late', async ({ site, page }) => {
-  const picture = '<img src="slow.svg" width="10" height="10" alt="">';
-  site.write('slow.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
-  let gate = Promise.resolve();
-  await page.route('**/slow.svg', async (route) => {
-    await gate;
-    await route.continue();
-  });
-  const review = await planPage(site, picture);
+test('Back still puts the scroll back after a reload that held a comment in place', async ({ site }) => {
+  const review = await planPage(site);
   await listenInPage(review);
   await review.pin(1).click();
   await untilPageHeard(review, isOpening);
   const before = await heightOfPin(review.pin(1));
-  const held = Promise.withResolvers();
-  gate = held.promise;
-
-  await editAbove(site, review, picture);
+  await editAbove(site, review);
   await expectStillAt(review.pin(1), before);
-  held.resolve();
 
-  const readiness = () => review.frame.locator('html').evaluate((html) => html.ownerDocument.readyState);
-  await expect.poll(readiness).toBe('complete');
-  // Chrome restores a scroll once everything is in. Nothing says it won't any more, so this gives it a while.
-  await page.waitForTimeout(1000);
-  await expectStillAt(review.pin(1), before);
+  await review.frame.locator('html').evaluate((html) => html.scrollTo(0, 30));
+  await expect.poll(review.scrolledTo).toBe(30);
+  await review.frame.getByRole('link', { name: 'To the end' }).click();
+  await expect.poll(review.scrolledTo).toBeGreaterThan(1000);
+  // The same step the browser's Back takes. `page.goBack` waits for the whole tab to navigate, and only the frame does.
+  await review.frame.locator('html').evaluate((html) => html.ownerDocument.defaultView.history.back());
+
+  const off = async () => Math.abs((await review.scrolledTo()) - 30);
+  await expect.poll(off, 'the scroll is where it was before the click').toBeLessThanOrEqual(1);
 });
 
 test('with no comment open, an edit keeps the scroll number', async ({ site }) => {
