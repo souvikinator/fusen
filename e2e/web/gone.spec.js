@@ -14,6 +14,7 @@ const pageOf = (...sections) => `<!doctype html><title>Rollout</title>
 <main><h1>Rollout plan</h1>${sections.join('\n')}</main>`;
 
 const GONE = 'Can’t find this part on the page anymore';
+const REMOVED = 'This part was changed or removed';
 
 async function openPage(site, ...sections) {
   site.write('plan.html', pageOf(...sections));
@@ -48,7 +49,10 @@ async function openPage(site, ...sections) {
   return { ...review, on, select, click, edit, expectPinOn, list, openList };
 }
 
-test('removing a section takes its pins away, and the list says that part is gone', async ({ site, page }) => {
+test('removing a section leaves its pins where it was, marked as removed, and the list says so', async ({
+  site,
+  page,
+}) => {
   const review = await openPage(site, COST, WATCH, SCHEMA, NEXT);
   await review.select('What to watch');
   await review.click('Deploy the schema first.');
@@ -60,27 +64,31 @@ test('removing a section takes its pins away, and the list says that part is gon
   review.edit(COST, SCHEMA, NEXT);
 
   await expect(review.on('What to watch')).toHaveCount(0);
-  await expect(review.pins).toHaveText(['3', '4', '5']);
+  await expect(review.pins).toHaveText(['1', '2', '3', '4', '5']);
+  await expect(review.pin(1)).toHaveClass(/removed/);
+  await expect(review.pin(2)).toHaveClass(/removed/);
+  await expect(review.pin(3)).not.toHaveClass(/removed/);
   await review.expectPinOn(3, 'Four thousand requests a day.');
   await review.expectPinOn(4, 'One new column.');
   await review.expectPinOn(5, 'Ask the data team.');
   await review.openList();
-  const rows = review.list.getByRole('button', { name: GONE });
+  const rows = review.list.getByRole('button', { name: REMOVED });
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText('Selected What to watch');
   await expect(rows.nth(1)).toContainText('Clicked Deploy the schema first.');
 
   // Its thread still opens, says the same, and can be resolved.
   await rows.nth(0).click();
-  await expect(review.card).toContainText(GONE);
+  await expect(review.card).toContainText(REMOVED);
   await review.card.getByRole('button', { name: 'Resolve' }).click();
   await review.openList();
-  await expect(review.list.getByRole('button', { name: GONE })).toHaveCount(1);
+  await expect(review.list.getByRole('button', { name: REMOVED })).toHaveCount(1);
   await page.keyboard.press('Escape');
 
   // A section that comes back gets its pin back.
   review.edit(COST, WATCH, SCHEMA, NEXT);
   await expect(review.pins).toHaveText(['2', '3', '4', '5']);
+  await expect(review.pin(2)).not.toHaveClass(/removed/);
   await review.expectPinOn(2, 'Deploy the schema first.');
 });
 
@@ -103,14 +111,16 @@ test('a pin stays on its spot when the words there are rewritten', async ({ site
   // Rewritten again, in edits that also remove the section between the two and then add one before them.
   review.edit(cost, section('Schema', 'One new column.', 'The phone columns go last.'), NEXT);
   await expect(review.on('The phone columns go last.')).toBeVisible();
-  await expect(review.pins).toHaveText(['2', '3']);
+  await expect(review.pins).toHaveText(['1', '2', '3']);
+  await expect(review.pin(1)).toHaveClass(/removed/);
   await review.expectPinOn(2, 'The phone columns go last.');
   await review.expectPinOn(3, 'It serves 4,000 requests every day.');
 
   // As many sections as at first again: the removed one's pin doesn't come back on another.
   review.edit(section('Why', 'Sign-up needs a phone.'), COST, schema, NEXT);
   await expect(review.on('Sign-up needs a phone.')).toBeVisible();
-  await expect(review.pins).toHaveText(['2', '3']);
+  await expect(review.pins).toHaveText(['1', '2', '3']);
+  await expect(review.pin(1)).toHaveClass(/removed/);
   await review.expectPinOn(2, 'The two phone columns are dropped a week later.');
   await review.expectPinOn(3, 'Four thousand requests a day.');
 });
@@ -137,7 +147,7 @@ test('a comment whose saved place only holds other parts loses its pin with its 
   await expect(review.pins).toHaveCount(0);
 });
 
-test('a comment on one common word is gone with its paragraph, though the word is elsewhere', async ({
+test('a comment on one common word is marked as removed with its paragraph, though the word is elsewhere', async ({
   site,
   page,
 }) => {
@@ -154,10 +164,14 @@ test('a comment on one common word is gone with its paragraph, though the word i
   review.edit(COST, cache);
 
   await expect(review.on('Second, the rollback is slow.')).toHaveCount(0);
-  await expect(review.pins).toHaveCount(0);
+  await expect(review.pins).toHaveText(['1']);
+  await expect(review.pin(1)).toHaveClass(/removed/);
   await review.openList();
-  await expect(review.list.getByRole('button', { name: GONE })).toHaveCount(1);
+  await expect(review.list.getByRole('button', { name: REMOVED })).toHaveCount(1);
+  await page.keyboard.press('Escape');
 
+  // Its paragraph comes back in another place: the pin is on its word there, not on the same word elsewhere.
   review.edit(COST, cache, slow);
+  await expect(review.pin(1)).not.toHaveClass(/removed/);
   await review.expectPinOn(1, 'Second, the rollback is slow.');
 });

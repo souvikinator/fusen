@@ -73,20 +73,31 @@ function textOf(element) {
   return (content ?? '').replaceAll(/\s+/g, ' ').trim();
 }
 
-// The parts the page's file has, in its order: what the file says there, and the element in that place now with its text.
-// A script may have put another one there, or none. See Written in internal/overlay for the tree.
+// Each element the page's file has, in its order, with the one in that place now and what the file says there. A script
+// may have put another one there, or none. See Written in internal/overlay for the tree.
+function* partsOf(element, part) {
+  yield { element, said: part[1] };
+  for (const inner of part.slice(2)) {
+    yield* partsOf(element?.children[inner[0]], inner);
+  }
+}
+
+// The parts changes are marked on, with their text now.
 function placesIn(root, tree) {
-  const places = [];
-  const visit = (element, [, said, ...inner]) => {
-    if (said) {
-      places.push({ said: said.toString(RADIX), element, text: element ? textOf(element) : null });
-    }
-    for (const part of inner) {
-      visit(element?.children[part[0]], part);
-    }
-  };
-  visit(root.body, tree);
-  return places;
+  return partsOf(root.body, tree)
+    .filter(({ said }) => said)
+    .map(({ said, element }) => ({ said: said.toString(RADIX), element, text: element ? textOf(element) : null }))
+    .toArray();
+}
+
+// Tells the elements the page's file has from those a script added. A page without scripts of its own has no tree and
+// adds none, and a page it frames is a file of its own.
+export function writtenBy(root, tree) {
+  if (tree.length === 0) {
+    return () => true;
+  }
+  const written = new Set(partsOf(root.body, tree).map(({ element }) => element));
+  return (element) => element.ownerDocument !== root || written.has(element);
 }
 
 // Each part with a key for what it shows and one for what the file says there (said is empty if the file doesn't have it).

@@ -26,13 +26,13 @@ var fingerprints = regexp.MustCompile(`,[1-9]\d*`)
 func TestWrittenFollowsThePagesElements(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct{ name, page, want string }{
-		{"a heading and a paragraph", "<h1>One</h1><p>Two</p>", "[0,0,[0,x],[1,x]]"},
-		{"tags left open", "<ul><li>One<li>Two</ul><p>Three<p>Four", "[0,0,[0,0,[0,x],[1,x]],[1,x],[2,x]]"},
-		{"a table without its body", "<table><tr><td>1<td>2</table>", "[0,0,[0,0,[0,0,[0,0,[0,x],[1,x]]]]]"},
-		{"text and comments take no place", "Hi <!-- one --><br><p>One</p>", "[0,0,[1,x]]"},
-		{"a part in a part", "<blockquote><p>One</p></blockquote>", "[0,0,[0,x,[0,x]]]"},
-		{"nothing to mark", "<div><span>One</span></div><p>Two</p>", "[0,0,[1,x]]"},
-		{"the probe stands before what follows the body", "<body><p>One</p></body><p>Two</p>", "[0,0,[0,x],[2,x]]"},
+		{"a heading and a paragraph", "<h1>One</h1><p>Two</p>", "[0,0,[0,x],[1,x],[2,0]]"},
+		{"tags left open", "<ul><li>One<li>Two</ul><p>Three<p>Four", "[0,0,[0,0,[0,x],[1,x]],[1,x],[2,x,[0,0]]]"},
+		{"a table without its body", "<table><tr><td>1<td>2</table>", "[0,0,[0,0,[0,0,[0,0,[0,x],[1,x]]]],[1,0]]"},
+		{"text and comments take no place", "Hi <!-- one --><br><p>One</p>", "[0,0,[0,0],[1,x],[2,0]]"},
+		{"a part in a part", "<blockquote><p>One</p></blockquote>", "[0,0,[0,x,[0,x]],[1,0]]"},
+		{"elements changes aren't marked on", "<div><span>One</span></div><p>Two</p>", "[0,0,[0,0,[0,0]],[1,x],[2,0]]"},
+		{"the probe stands before what follows the body", "<body><p>One</p></body><p>Two</p>", "[0,0,[0,x],[1,0],[2,x]]"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Parallel()

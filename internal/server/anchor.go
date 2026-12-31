@@ -37,10 +37,11 @@ type anchorNear struct {
 type anchorShape struct {
 	anchorTexts
 
-	Opens []string    `json:"opens,omitempty"`
-	X     *float64    `json:"x,omitempty"`
-	Y     *float64    `json:"y,omitempty"`
-	Near  *anchorNear `json:"near,omitempty"`
+	Opens  []string        `json:"opens,omitempty"`
+	X      *float64        `json:"x,omitempty"`
+	Y      *float64        `json:"y,omitempty"`
+	Near   *anchorNear     `json:"near,omitempty"`
+	Memory json.RawMessage `json:"memory,omitempty"`
 }
 
 func emptyAnchor(raw json.RawMessage) bool {
@@ -121,6 +122,7 @@ func decodeAnchor(raw json.RawMessage) (anchorShape, error) {
 	targets["x"] = &anchor.X
 	targets["y"] = &anchor.Y
 	targets["near"] = &near
+	targets["memory"] = &anchor.Memory
 	err := decodeFields(raw, targets)
 	if err != nil {
 		return anchorShape{}, errorf(http.StatusBadRequest, "anchor must be an object of text fields")

@@ -12,6 +12,7 @@ import (
 	"github.com/souvikinator/fusen/internal/cloudflare"
 	"github.com/souvikinator/fusen/internal/overlay"
 	"github.com/souvikinator/fusen/internal/sessions"
+	"github.com/souvikinator/fusen/internal/snapshot"
 	"github.com/souvikinator/fusen/internal/store"
 	"github.com/souvikinator/fusen/internal/token"
 )
@@ -132,7 +133,7 @@ func (t cloudflareTarget) upload(ctx context.Context, job *publishJob) (func() e
 		Version:       job.number,
 		ExpiresAt:     timeOf(record.ExpiresAt),
 		Shell:         overlay.ShellHTML(shell),
-		Content:       t.s.withProbe(job.html, job.page.ID, conn.URL),
+		Content:       t.s.withProbe(job.html, snapshot.Checksum(job.html), job.page.ID, conn.URL),
 		ShellPolicy:   overlay.ShellPolicy("'self'", cloudflare.SocketURL(conn.URL)),
 		ContentPolicy: guestContentPolicy(conn.URL),
 		Threads:       t.s.workerThreads(job.page.ID),

@@ -109,6 +109,24 @@ function isClippedBy({ box, style }, point) {
   return isCutAcross || isCutDown;
 }
 
+const isMarkingItsCut = ({ style }) => style.textOverflow !== 'clip' || style.webkitLineClamp !== 'none';
+
+function cutBy({ box, style }, { left, top, right, bottom }) {
+  const inside = insideOf(box);
+  const across = (x) => (style.overflowX === 'visible' ? x : clamp(x, inside.left, inside.right));
+  const down = (y) => (style.overflowY === 'visible' ? y : clamp(y, inside.top, inside.bottom));
+  return new DOMRect(across(left), down(top), across(right) - across(left), down(bottom) - down(top));
+}
+
+// A box that marks its cut with "…" shows its words there, so what lies past the cut is at the mark.
+export function asShown(lying, rect) {
+  let shown = rect;
+  for (const holder of holdersOf(lying).boxes) {
+    shown = isMarkingItsCut(holder) ? cutBy(holder, shown) : shown;
+  }
+  return shown;
+}
+
 function inParentOf(frame, point) {
   const rect = frame.getBoundingClientRect();
   return { x: point.x + rect.left + frame.clientLeft, y: point.y + rect.top + frame.clientTop };

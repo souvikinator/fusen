@@ -1,0 +1,561 @@
+// Finds a comment's thing again on a page that changed, by comparing what the page says now with what it said then. Each
+// step only narrows down what the step before left: the same words, the same text around them, the same element, the
+// same order among equals. Nothing is scored.
+import { elementOf, placeOf, queryOrNull } from './anchors.js';
+import { asReading, commonElement, isIn, letters, placeIn, rangeIn, readingOf, spanOf } from './reading.js';
+
+const REACH = 5;
+const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
+
+const isAtLeastHalf = (some, all) => some * 2 >= all;
+const squash = (text) => text.replaceAll(/\s+/g, '');
+const isShown = (element) => element.checkVisibility() && element.getClientRects().length > 0;
+
+const olds = new WeakMap();
+const oldOf = (memory) =>
+  olds.get(memory) ??
+  olds
+    .set(memory, asReading(memory.pieces.map(([key, isBlank, isDrawn, words]) => ({ key, isBlank, isDrawn, words }))))
+    .get(memory);
+
+const pieceAt = (reading, place) =>
+  reading.starts.findLastIndex((start, at) => start <= place && !reading.pieces[at].isBlank);
+
+function placesOfText(text, reading, isQuote) {
+  const places = [];
+  for (let start = reading.text.indexOf(text); start !== -1; start = reading.text.indexOf(text, start + 1)) {
+    const end = start + text.length;
+    const from = pieceAt(reading, start);
+    const last = pieceAt(reading, end - 1);
+    const isAllOfThem =
+      reading.starts[from] === start && reading.starts[last] + reading.pieces[last].key.length === end;
+    if (isQuote || isAllOfThem) {
+      places.push({ from, to: last + 1, start, end });
+    }
+  }
+  return places;
+}
+
+const placesOfBlanks = (keys, reading) =>
+  (reading.times.get(keys[0]) ?? [])
+    .filter((from) => keys.every((key, step) => reading.pieces[from + step]?.key === key))
+    .map((from) => ({ from, to: from + keys.length }));
+
+const placesOf = ({ own, quote, from, to }, old, reading) =>
+  own === ''
+    ? placesOfBlanks(
+        old.pieces.slice(from, to).map(({ key }) => key),
+        reading,
+      )
+    : placesOfText(quote ?? own, reading, quote !== null);
+
+// What is there once in both is the same thing.
+function stayed(old, now, at) {
+  const [then, there] = [old, now].map((reading) => reading.times.get(old.pieces[at].key) ?? []);
+  return then.length === 1 && there.length === 1 ? there[0] : null;
+}
+
+function nearestStayed(old, now, first, step) {
+  for (let at = first; at >= 0 && at < old.pieces.length; at += step) {
+    const is = stayed(old, now, at);
+    if (is !== null) {
+      return { was: at, is };
+    }
+  }
+  return step < 0 ? { was: -1, is: -1, isEdge: true } : { was: old.pieces.length, is: now.pieces.length, isEdge: true };
+}
+
+export function surroundingsOf(memory, old, now) {
+  const before = nearestStayed(old, now, memory.from - 1, -1);
+  const after = nearestStayed(old, now, memory.to, 1);
+  const isInOrder = before.is < after.is;
+  return {
+    before,
+    after,
+    was: isInOrder ? { from: before.was + 1, to: after.was } : null,
+    is: isInOrder ? { from: before.is + 1, to: after.is } : null,
+  };
+}
+
+// A box around the thing alone groups it with nothing, so it doesn't count.
+const groupHolding = (groups, at) =>
+  groups.filter(([from, to]) => to - from > 1).findIndex(([from, to]) => isIn({ from, to }, at));
+
+// The one of the two that is in the smaller group with the thing, such as the label in the same card or the name in the
+// same row.
+function companionOf(memory, { before, after }) {
+  const [first, second] = [before, after].map(({ was }) => groupHolding(memory.groups, was));
+  if (first === second) {
+    return null;
+  }
+  return second === -1 || (first !== -1 && first < second) ? before : after;
+}
+
+function besideCompanion(memory, around, from) {
+  const companion = companionOf(memory, around);
+  return companion && companion.is + from - companion.was;
+}
+
+// Selected words may run on past the stretch they start in, and belong to that one.
+const within = (places, span) => places.filter(({ from }) => isIn(span, from));
+const isSamePlace = (place, memory) => (memory.own === '' ? place.from === memory.from : place.start === memory.start);
+
+// The run of text that selected words start in, and how far into it.
+function sentenceAt(reading, start) {
+  const at = pieceAt(reading, start);
+  return { key: reading.pieces[at].key, offset: start - reading.starts[at] };
+}
+
+// The places among these that are as far into the same sentence.
+const placesInSentence = (reading, places, { key, offset }) =>
+  places.filter(({ start }) => {
+    const sentence = sentenceAt(reading, start);
+    return sentence.key === key && sentence.offset === offset;
+  });
+
+// Selected words that other sentences say too are the ones in their own sentence, wherever that went. Sentences that say
+// the same don't tell.
+function inItsSentence(memory, old, now, { was, is }) {
+  const its = sentenceAt(old, memory.start);
+  const [then, there] = [placesInSentence(old, was, its), placesInSentence(now, is, its)];
+  return then.length === 1 && there.length === 1 ? there[0] : null;
+}
+
+export function sameWords(memory, old, now, around) {
+  const there = placesOf(memory, old, now);
+  if (there.length === 0) {
+    return null;
+  }
+  const then = placesOf(memory, old, old);
+  if (there.length === 1 && then.length === 1) {
+    return there[0];
+  }
+  const inSentence = memory.quote === null ? null : inItsSentence(memory, old, now, { was: then, is: there });
+  if (inSentence) {
+    return inSentence;
+  }
+  const [thenNear, thereNear] = around.is ? [within(then, around.was), within(there, around.is)] : [then, there];
+  const rank = thenNear.findIndex((place) => isSamePlace(place, memory));
+  if (around.is && thenNear.length === thereNear.length) {
+    return thereNear[rank];
+  }
+  const beside = besideCompanion(memory, around, thenNear[rank].from);
+  const told = there.find(({ from }) => from === beside);
+  if (told) {
+    return told;
+  }
+  const isCountable = around.is ? thereNear.length > 0 : then.length === there.length;
+  return isCountable ? { ...thereNear[Math.min(rank, thereNear.length - 1)], isUnsure: true } : null;
+}
+
+// What people commented on is what an agent is asked to change, so it says nothing about the things around it.
+const saidBy = (memory) => [
+  ...(memory.was ?? []),
+  ...memory.pieces.slice(memory.from, memory.to).map(([key, isBlank]) => letters({ key, isBlank })),
+];
+export const commentedBy = (memories) => new Set(memories.flatMap((memory) => saidBy(memory)));
+
+// Of what a script drew, numbers don't tell, they change by themselves.
+export const isTelling = (piece) => piece.isDrawn && letters(piece) !== '';
+// After an edit, what people commented on doesn't either.
+export const tellingAfterEdit = (commented) => (piece) => isTelling(piece) && !commented.has(letters(piece));
+
+// What tells within reach of a place, on either side of it.
+const sidesOf = (reading, { from, to }, isTold) => [
+  reading.pieces
+    .slice(0, from)
+    .filter((piece) => isTold(piece))
+    .slice(-REACH),
+  reading.pieces
+    .slice(to)
+    .filter((piece) => isTold(piece))
+    .slice(0, REACH),
+];
+const newIn = (old, pieces) => pieces.filter((piece) => !old.letters.has(letters(piece))).length;
+const goneFrom = (now, pieces) => pieces.filter((piece) => !now.letters.has(letters(piece))).length;
+
+// Where a line repeats on several screens, what is right around it tells them apart: on another screen something of it
+// is gone with something else in its place. Sorting, filtering or adding only takes away or only adds.
+export function isAsRemembered({ was, is }, old, now, isTold) {
+  const there = sidesOf(now, is, isTold);
+  return sidesOf(old, was, isTold).every((side, which) => goneFrom(now, side) === 0 || newIn(old, there[which]) === 0);
+}
+
+const toldBy = (reading, isTold) =>
+  new Set(reading.pieces.filter((piece) => isTold(piece)).map((piece) => letters(piece)));
+
+// An edit leaves most of a screen as it was, or only adds to it or takes from it. So all that the script drew tells
+// whether it is the same screen: no more of the smaller of the two was replaced than stayed.
+export function isSameScreen(old, now, isTold) {
+  const [before, after] = [toldBy(old, isTold), toldBy(now, isTold)];
+  const kept = before.intersection(after).size;
+  return before.size === 0 || (kept > 0 && isAtLeastHalf(kept, Math.min(before.size, after.size)));
+}
+
+// Numbers change by themselves, so a text says its letters. A thing without words says its name.
+const saidIn = (piece) => (piece.isBlank ? piece.key : letters(piece));
+
+export function saysTheSame(memory, old, now, span) {
+  const then = old.pieces.slice(memory.from, memory.to);
+  const there = now.pieces.slice(span.from, span.to);
+  return then.length === there.length && then.every((piece, at) => saidIn(piece) === saidIn(there[at]));
+}
+
+const wordsIn = (text) =>
+  [...WORDS.segment(text.toLowerCase())].filter((part) => part.isWordLike).map(({ segment }) => segment);
+
+function hasMostWordsOf(a, b) {
+  const [left, right] = [new Set(wordsIn(a)), new Set(wordsIn(b))];
+  return left.size > 0 && isAtLeastHalf(left.intersection(right).size, Math.max(left.size, right.size));
+}
+
+const wordsOf = ({ nodes }) =>
+  nodes
+    .map(({ data }) => data)
+    .join('')
+    .replaceAll(/\s+/g, ' ')
+    .trim();
+
+const isHoldingOthers = (element, now, span) =>
+  [now.pieces[span.from - 1], now.pieces[span.to]].some((piece) => piece && element.contains(piece.element));
+
+const elementOver = (now, span) => commonElement(now.pieces.slice(span.from, span.to).map(({ element }) => element));
+
+function climb(element, steps, now, span) {
+  let climbed = element;
+  for (
+    let step = 0;
+    step < steps && climbed.parentElement && !isHoldingOthers(climbed.parentElement, now, span);
+    step++
+  ) {
+    climbed = climbed.parentElement;
+  }
+  return climbed;
+}
+
+const only = (at) => ({ from: at, to: at + 1 });
+
+// What stands now between the thing's neighbours, when both are still there: anything new, or what was part of the thing.
+function inItsPlace(memory, old, now, around) {
+  const isAlone = around.before.was === memory.from - 1 && around.after.was === memory.to;
+  const own = new Set(old.pieces.slice(memory.from, memory.to).map(({ key }) => key));
+  const between = now.pieces.slice(around.is.from, around.is.to);
+  const isTaken =
+    isAlone &&
+    between.length > 0 &&
+    between.every(({ key, isBlank }) => isBlank || own.has(key) || !old.times.has(key));
+  return isTaken && !isHoldingOthers(elementOver(now, around.is), now, around.is) ? around.is : null;
+}
+
+const placesIn = (reading, span, key) => (reading.times.get(key) ?? []).filter((at) => isIn(span, at));
+
+// A thing of several parts, such as a card, of which one still says the same: it is the same one among its equals.
+function aroundWhatStayed(memory, old, now, around) {
+  for (let at = memory.from; at < memory.to; at++) {
+    const { key } = old.pieces[at];
+    const [then, there] = [placesIn(old, around.was, key), placesIn(now, around.is, key)];
+    if (then.length === there.length) {
+      return climb(now.pieces[there[then.indexOf(at)]].element, memory.ups[at - memory.from], now, around.is);
+    }
+  }
+  return null;
+}
+
+// A text stands to the companion as the thing did when it is as closely grouped with it: in the same row, not in the row
+// that was added under it. groups are those of the text.
+export function isInSameGroup(memory, around, groups) {
+  const companion = companionOf(memory, around);
+  return groupHolding(groups, companion.is) === groupHolding(memory.groups, companion.was);
+}
+
+export function onlyAlike(memory, old, now, news) {
+  const alike = news.filter((at) => hasMostWordsOf(old.pieces[memory.from].words, wordsOf(now.pieces[at])));
+  return alike.length === 1 ? alike[0] : null;
+}
+
+function amongNews(memory, old, now, around) {
+  const news = [];
+  for (let at = around.is.from; at < around.is.to; at++) {
+    if (!now.pieces[at].isBlank && !old.times.has(now.pieces[at].key)) {
+      news.push(at);
+    }
+  }
+  const gone = [];
+  for (let at = around.was.from; at < around.was.to; at++) {
+    if (!old.pieces[at].isBlank && !now.times.has(old.pieces[at].key)) {
+      gone.push(at);
+    }
+  }
+  if (news.length === gone.length) {
+    return news[gone.indexOf(memory.from)] ?? null;
+  }
+  const beside = besideCompanion(memory, around, memory.from);
+  const isThere = news.includes(beside) && isInSameGroup(memory, around, groupsOf(now, now.pieces[beside].element));
+  return isThere ? beside : onlyAlike(memory, old, now, news);
+}
+
+function reworded(memory, old, now, around) {
+  const place = inItsPlace(memory, old, now, around);
+  if (place) {
+    return climb(elementOver(now, place), memory.layer, now, place);
+  }
+  const element = aroundWhatStayed(memory, old, now, around);
+  if (element || memory.to - memory.from > 1) {
+    return element;
+  }
+  const at = amongNews(memory, old, now, around);
+  return at === null ? null : climb(now.pieces[at].element, memory.layer, now, only(at));
+}
+
+function gapAt(memory, now, { before, after }) {
+  const shownFrom = (first, step) => {
+    for (let at = first; at >= 0 && at < now.pieces.length; at += step) {
+      if (isShown(now.pieces[at].element)) {
+        return now.pieces[at].element;
+      }
+    }
+    return null;
+  };
+  const above = before.isEdge ? null : shownFrom(before.is, -1);
+  const below = after.isEdge ? null : shownFrom(after.is, 1);
+  const { x, isBesideBefore } = memory;
+  return above || below ? { element: above ?? below, gap: { above, below, x, isBesideBefore } } : null;
+}
+
+const hitOf = (memory, now, place) =>
+  memory.quote === null
+    ? { element: climb(elementOver(now, place), memory.layer, now, place) }
+    : { range: rangeIn(now, place.start, place.end) };
+
+const foundAt = (memory, now, place) => ({
+  ...hitOf(memory, now, place),
+  isUnsure: place.isUnsure === true,
+  isSure: !place.isUnsure,
+});
+
+const hitOn = (element) => ({ element, isUnsure: false, isSure: true });
+
+function quoteIn(memory, old, now, span) {
+  const start = now.starts[span.from] + memory.start - old.starts[memory.from];
+  const places = within(placesOf(memory, old, now), span);
+  return places.find((place) => place.start === start) ?? (places.length === 1 ? places[0] : null);
+}
+
+// The element the thing was last surely seen in, while it still says what the thing said.
+function inItsElement(memory, old, now, element) {
+  const span = element && spanOf(now, element);
+  if (!span || !saysTheSame(memory, old, now, span)) {
+    return null;
+  }
+  const quoted = memory.quote === null ? null : quoteIn(memory, old, now, span);
+  return quoted ? foundAt(memory, now, quoted) : hitOn(element);
+}
+
+// Only clicks and the page's own scripts changed the page, and they can bring back what they took away. So a thing that
+// isn't there, or stands among other things, has no pin until it is back.
+function findInSameSource(memory, old, now, lastSeen) {
+  const kept = inItsElement(memory, old, now, lastSeen);
+  if (kept) {
+    return kept;
+  }
+  const around = surroundingsOf(memory, old, now);
+  const isHere = (span) => isAsRemembered({ was: memory, is: span }, old, now, isTelling);
+  const same = sameWords(memory, old, now, around);
+  if (same) {
+    return isHere(same) ? foundAt(memory, now, same) : null;
+  }
+  const element = around.is && reworded(memory, old, now, around);
+  const span = element && spanOf(now, element);
+  return span && saysTheSame(memory, old, now, span) && isHere(span) ? hitOn(element) : null;
+}
+
+// Where pieces of the old reading that are gone would stand now, each stretch between neighbours that stayed once.
+function gapsOf(gone, old, now) {
+  const gaps = [];
+  let judged = 0;
+  for (const at of gone) {
+    if (at < judged) {
+      continue;
+    }
+    const around = surroundingsOf(only(at), old, now);
+    gaps.push(around.is ?? { from: 0, to: now.pieces.length });
+    judged = around.after.was;
+  }
+  return gaps;
+}
+
+// Once a thing's words are gone, only the rest of what the script drew tells whether this is still its screen. On another
+// screen something of it is gone with something else in its place. What was only removed or only added tells nothing.
+// is is where the thing itself stands now, if it was reworded.
+export function isStillItsScreen({ was, is }, old, now, isTold) {
+  const told = old.pieces
+    .keys()
+    .filter((at) => !isIn(was, at) && isTold(old.pieces[at]))
+    .toArray();
+  const gone = told.filter((at) => !now.letters.has(letters(old.pieces[at])));
+  if (gone.length > 0 && gone.length === told.length) {
+    return false;
+  }
+  const others = now.pieces.filter((_piece, at) => !(is && isIn(is, at)));
+  const news = new Set(others.filter((piece) => isTold(piece) && !old.letters.has(letters(piece))));
+  const isUntouched = ({ from, to }) => now.pieces.slice(from, to).every((piece) => !news.has(piece));
+  return news.size === 0 || gapsOf(gone, old, now).every((gap) => isUntouched(gap));
+}
+
+// Somebody edited the page, so the thing may say something else now, or be gone for good. With its words it is surely
+// found only where nothing around it was replaced: a memory taken again on a screen that only looks like its own would
+// stay there. Without them it is found only on what is still its screen.
+function findInEditedSource(memory, old, now, isTold) {
+  const around = surroundingsOf(memory, old, now);
+  const same = sameWords(memory, old, now, around);
+  if (same) {
+    const hit = isSameScreen(old, now, isTold) ? foundAt(memory, now, same) : null;
+    return hit && { ...hit, isSure: hit.isSure && isAsRemembered({ was: memory, is: same }, old, now, isTold) };
+  }
+  const element = around.is && reworded(memory, old, now, around);
+  if (!isStillItsScreen({ was: memory, is: element && spanOf(now, element) }, old, now, isTold)) {
+    return null;
+  }
+  return element ? hitOn(element) : gapAt(memory, now, around);
+}
+
+// A thing is known by how it is remembered and, while the page stays loaded, by the element it was last surely seen in.
+// The page is known by the state of its source, the elements its file has, and what people commented on.
+export function findAgain({ memory, element }, index, { file, isWritten, commented }) {
+  const root = memory.box === null ? index.doc.body : queryOrNull(index.doc, memory.box);
+  if (!root) {
+    return null;
+  }
+  const old = oldOf(memory);
+  const now = readingOf(index, root, { isDrawn: memory.box !== null, isWritten });
+  return memory.file === file
+    ? findInSameSource(memory, old, now, root.contains(element) ? element : null)
+    : findInEditedSource(memory, old, now, tellingAfterEdit(commented));
+}
+
+function boxOf(element, isWritten) {
+  let box = element.parentElement;
+  while (box.parentElement && !isWritten(box)) {
+    box = box.parentElement;
+  }
+  return box;
+}
+
+const isBeside = (a, b) => Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > Math.min(a.height, b.height) / 2;
+
+function groupsOf(reading, element) {
+  const groups = [];
+  for (let group = element.parentElement; group; group = group.parentElement) {
+    const { from, to } = spanOf(reading, group);
+    const last = groups.at(-1);
+    if (!last || last[0] !== from || last[1] !== to) {
+      groups.push([from, to]);
+    }
+  }
+  return groups;
+}
+
+function stepsUp(from, to) {
+  let steps = 0;
+  for (let inner = from; inner !== to && to.contains(inner); inner = inner.parentElement) {
+    steps += 1;
+  }
+  return steps;
+}
+
+// The browser may begin a selection in the space before its first letter, or at the end of the line above.
+function firstLetterIn(range) {
+  const root = elementOf(range.commonAncestorContainer);
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const from = node === range.startContainer ? range.startOffset : 0;
+    const offset = range.intersectsNode(node) ? node.data.slice(from).search(/\S/) : -1;
+    if (offset !== -1) {
+      return { node, offset: from + offset };
+    }
+  }
+  return null;
+}
+
+function quotePlaceIn(reading, letter, quote) {
+  const start = placeIn(reading, letter);
+  return start !== null && reading.text.startsWith(quote, start) ? start : null;
+}
+
+// A selection is remembered by where its first letter is.
+function subjectOf({ element, range }) {
+  if (!range) {
+    return { thing: element, letter: null, quote: null };
+  }
+  const letter = firstLetterIn(range);
+  return { thing: elementOf(letter.node), letter, quote: squash(range.toString()) };
+}
+
+// A thing as it is on the page now, at the point where its pin is.
+export function remember(hit, point, index, { file, isWritten }) {
+  const { thing, letter, quote } = subjectOf(hit);
+  const box = isWritten(thing) ? null : boxOf(thing, isWritten);
+  const root = box ?? index.doc.body;
+  const reading = readingOf(index, root, { isDrawn: box !== null, isWritten });
+  const span = spanOf(reading, thing);
+  if (!span) {
+    return null;
+  }
+  const text = reading.pieces
+    .slice(span.from, span.to)
+    .filter(({ isBlank }) => !isBlank)
+    .map(({ key }) => key)
+    .join('');
+  const start = letter ? quotePlaceIn(reading, letter, quote) : reading.starts[span.from];
+  if (start === null) {
+    return null;
+  }
+  const [before, after] = [reading.pieces[span.from - 1], reading.pieces[span.to]];
+  const beside = [before, after].filter(Boolean).map(({ element }) => element);
+  const area = commonElement([thing, ...beside]).getBoundingClientRect();
+  return {
+    box: box && placeOf(box),
+    pieces: reading.pieces.map((piece, at) => [
+      piece.key,
+      piece.isBlank,
+      piece.isDrawn,
+      isIn(span, at) ? wordsOf(piece) : '',
+    ]),
+    ...span,
+    own: text,
+    quote,
+    start,
+    layer: stepsUp(elementOver(reading, span), thing),
+    ups: reading.pieces.slice(span.from, span.to).map(({ element }) => stepsUp(element, thing)),
+    groups: groupsOf(reading, thing),
+    was: [],
+    x: (point.x - area.left) / (area.width || 1),
+    isBesideBefore:
+      Boolean(before) &&
+      isShown(before.element) &&
+      isBeside(before.element.getBoundingClientRect(), thing.getBoundingClientRect()),
+    file,
+  };
+}
+
+// A thing that is found again keeps what it said before: next is what it is remembered by from now on.
+export const rememberedAfter = (memory, next) => (memory ? { ...next, was: [...new Set(saidBy(memory))] } : next);
+
+const clampTo = (value, low, high) => Math.min(Math.max(value, low), high);
+
+export function pointInGap({ gap: { above, below, x, isBesideBefore } }) {
+  const [before, after] = [above, below].map((element) =>
+    element && isShown(element) ? element.getBoundingClientRect() : null,
+  );
+  const beside = [above, below].filter(Boolean);
+  const frame = commonElement([beside[0].parentElement, ...beside]);
+  if (before && isBesideBefore) {
+    return { x: before.right + 6, y: before.top + before.height / 2, frame };
+  }
+  const area = frame.getBoundingClientRect();
+  const across = clampTo(area.left + x * area.width, area.left, area.right);
+  if (before && after && after.top >= before.bottom) {
+    return { x: across, y: (before.bottom + after.top) / 2, frame };
+  }
+  return { x: across, y: before ? before.bottom : after.top, frame };
+}

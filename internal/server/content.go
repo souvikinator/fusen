@@ -10,6 +10,7 @@ import (
 
 	"github.com/souvikinator/fusen/internal/address"
 	"github.com/souvikinator/fusen/internal/overlay"
+	"github.com/souvikinator/fusen/internal/snapshot"
 	"github.com/souvikinator/fusen/internal/store"
 )
 
@@ -64,17 +65,22 @@ func (s *Server) serveContent(w http.ResponseWriter, r *http.Request) {
 		fail(s.log, w, r, err)
 		return
 	}
-	writeHTML(w, http.StatusOK, s.withProbe(html, page.ID, s.ownerOrigins()...))
+	source, err := snapshot.Fingerprint(html, filepath.Dir(page.File))
+	if err != nil {
+		fail(s.log, w, r, err)
+		return
+	}
+	writeHTML(w, http.StatusOK, s.withProbe(html, source, page.ID, s.ownerOrigins()...))
 }
 
-// withProbe is a page as every viewer gets it. A page too deeply nested to read is served all the same: then what it
-// changes by itself can look like an edit.
-func (s *Server) withProbe(page []byte, pageID string, shellOrigins ...string) []byte {
+// withProbe is a page as every viewer gets it; source is the state of what it is made of. A page too deeply nested to
+// read is served all the same: then what it changes by itself can look like an edit.
+func (s *Server) withProbe(page []byte, source, pageID string, shellOrigins ...string) []byte {
 	written, err := overlay.Written(page)
 	if err != nil {
 		s.log.Warn("can't tell the page's own changes from edits", "page", pageID, "err", err)
 	}
-	return overlay.InjectProbe(page, overlay.Probe{PageID: pageID, ShellOrigins: shellOrigins, Written: written})
+	return overlay.InjectProbe(page, overlay.Probe{PageID: pageID, ShellOrigins: shellOrigins, Written: written, Source: source})
 }
 
 // serveFileOf serves a file from the page's folder and watches it, found or not: a change to a file the page uses, or

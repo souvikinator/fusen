@@ -1,4 +1,5 @@
-import { anchorFromSelection, textIndex } from './anchors.js';
+import { commentedBy, remember, rememberedAfter } from './again.js';
+import { anchorFromSelection, elementOfHit, textIndex } from './anchors.js';
 import {
   changed,
   cleanPicture,
@@ -8,13 +9,14 @@ import {
   readParts,
   rememberPage,
   takeChanges,
+  writtenBy,
 } from './changes.js';
 import { followPage } from './follow.js';
 import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
 import { controlOf, opensFor, watchOpen } from './opens.js';
 import { bringIntoSight } from './sight.js';
-import { besideWords, findSpot, sightOf, spotAt } from './spots.js';
-import { FRAME as FRAME_CSS, PAGE as PAGE_CSS } from './styles.js';
+import { besideWords, findSpot, markOf, sightOf, spotAt } from './spots.js';
+import { FRAME as FRAME_CSS, PAGE as PAGE_CSS, PIN_SIZE } from './styles.js';
 import { surfaceColor, themePlan } from './theme.js';
 import { allViews, viewFor, viewOf, watchFrames } from './views.js';
 
@@ -24,7 +26,11 @@ const SHELLS = new Set((script.dataset.fusenShell ?? '').split(' ').filter(Boole
 const FILE = script.dataset.fusenFile;
 // Empty for a page without scripts, and missing from one published by an older fusen.
 const WRITTEN = JSON.parse(script.dataset.fusenWritten || '[]');
+// The elements the page's file has: all others were added by a script.
+const isWritten = writtenBy(document, WRITTEN);
 const SCROLL_KEY = `fusen:scroll:${PAGE_ID}`;
+const MEMORY_FORMAT = 1;
+const MEMORY_KEY = `fusen:memory:${MEMORY_FORMAT}:${PAGE_ID}`;
 const FLASH_MS = 1200;
 const UNMARKED = new Set(['resolved', 'draft']);
 const REST_FRAMES = 3;
@@ -49,6 +55,9 @@ const state = {
   openId: null,
   mode: 'browse',
   found: [],
+  // What each pin tells about its thing, and the comments whose thing is on another screen of the page or gone from it.
+  marks: {},
+  away: [],
   gone: [],
   isContentChanged: false,
   showing: new Set(),
@@ -99,15 +108,98 @@ function highlight() {
   }
 }
 
+// What each posted comment's thing is known by while the page stays loaded: how it is remembered, and the element it was
+// last surely seen in. The page loads again at each edit, so a memory taken again in this tab is kept for the tab.
+const kept = Object.entries(JSON.parse(storage?.getItem(MEMORY_KEY) ?? '{}'));
+const known = new Map(kept.map(([id, memory]) => [id, { memory, element: null, isRetaken: true }]));
+
+const isPosted = (thread) => thread.status !== 'draft' && Boolean(thread.anchor);
+
+// A comment that is being written is known by its thing as it was at the click.
+const knownOf = (thread) => known.get(thread.id) ?? { memory: thread.anchor?.memory ?? null, element: null };
+
+function keepMemories() {
+  const retaken = [...known].filter(([, thing]) => thing.isRetaken).map(([id, { memory }]) => [id, memory]);
+  storage?.setItem(MEMORY_KEY, JSON.stringify(Object.fromEntries(retaken)));
+}
+
+function know(threads) {
+  const posted = new Map(threads.filter((thread) => isPosted(thread)).map((thread) => [thread.id, thread]));
+  const dropped = known
+    .keys()
+    .filter((id) => !posted.has(id))
+    .toArray();
+  for (const id of dropped) {
+    known.delete(id);
+  }
+  for (const [id, { anchor }] of posted) {
+    if (!known.has(id)) {
+      known.set(id, { memory: anchor.memory ?? null, element: null, isRetaken: false });
+    }
+  }
+  if (dropped.length > 0) {
+    keepMemories();
+  }
+}
+
+const memoriesOf = (threads) => threads.map((thread) => knownOf(thread).memory).filter(Boolean);
+
+// The page as things are looked for on it.
+const pageNow = () => ({ file: FILE, isWritten, commented: commentedBy(memoriesOf(state.threads)) });
+
+const findThing = (thread, index, page) => findSpot(thread.anchor, knownOf(thread), index, page);
+
+// A thing that is remembered has no pin where it isn't surely found: it may be on another screen of the page.
+const isAway = ({ thread, view }) => Boolean(view) && knownOf(thread).memory !== null;
+
+// What a thing is remembered by from now on, taken where it was found.
+function memoryAgain({ thread, hit, index }, memory, page) {
+  const sight = sightOf(hit, thread.anchor);
+  const next = sight.isDrawn ? remember(hit, sight.held, index, page) : null;
+  return next && rememberedAfter(memory, next);
+}
+
+// A memory is of one state of the page's source. Once the source is another, the thing is remembered again where it is
+// first surely found. What a click or the page itself changes moves no memory: a pin would wander from one screen to the
+// next that looks like it. A comment from before things were remembered is remembered where it is first found.
+function learn(found, page) {
+  const sure = found
+    .map((spot) => ({ spot, thing: known.get(spot.thread.id) }))
+    .filter(({ spot: { hit }, thing }) => thing && !hit.gap && (hit.isSure || !thing.memory));
+  for (const { spot, thing } of sure) {
+    thing.element = elementOfHit(spot.hit);
+  }
+  const retaken = sure
+    .filter(({ thing }) => thing.memory?.file !== page.file)
+    .map(({ spot, thing }) => ({ thing, memory: memoryAgain(spot, thing.memory, page) }))
+    .filter(({ memory }) => memory);
+  for (const { thing, memory } of retaken) {
+    thing.memory = memory;
+    thing.isRetaken = true;
+  }
+  if (retaken.length > 0) {
+    keepMemories();
+  }
+}
+
 function findSpots() {
+  const page = pageNow();
   const indexes = new Map();
   const indexOf = (doc) => indexes.get(doc) ?? indexes.set(doc, textIndex(doc)).get(doc);
   const looked = state.threads.map((thread) => {
     const view = viewFor(thread.anchor?.frame);
-    return { thread, view, hit: view ? findSpot(thread.anchor, indexOf(view.doc)) : null };
+    const index = view ? indexOf(view.doc) : null;
+    return { thread, view, index, hit: view ? findThing(thread, index, page) : null };
   });
   state.found = looked.filter(({ hit }) => hit);
-  state.gone = looked.filter(({ hit }) => !hit).map(({ thread }) => thread);
+  learn(state.found, page);
+  const marks = state.found
+    .filter(({ thread }) => isPosted(thread))
+    .map(({ thread, hit }) => [thread.id, markOf(hit, thread.anchor)]);
+  state.marks = Object.fromEntries(marks.filter(([, mark]) => mark !== ''));
+  const lost = looked.filter(({ hit }) => !hit);
+  state.away = lost.filter((spot) => isAway(spot)).map(({ thread }) => thread.id);
+  state.gone = lost.filter((spot) => !isAway(spot)).map(({ thread }) => thread);
   state.isContentChanged = false;
   highlight();
 }
@@ -119,12 +211,18 @@ function foundSpots() {
   return state.found;
 }
 
+// A pin is drawn to the right of its point, so one at the window's edge moves in to be seen whole.
+function insideWindow({ x, y }) {
+  const edge = scrollX + document.documentElement.clientWidth;
+  return { x: x <= edge ? Math.min(x, edge - PIN_SIZE) : x, y };
+}
+
 const seenPoints = () =>
   foundSpots()
     .filter(({ thread }) => !state.showing.has(thread.id))
     .map(({ thread, view, hit }) => ({ id: thread.id, view, sight: sightOf(hit, thread.anchor) }))
     .filter(({ sight }) => sight.isSeen)
-    .map(({ id, view, sight }) => ({ id, ...onPage(sight, view) }));
+    .map(({ id, view, sight }) => ({ id, ...insideWindow(onPage(sight, view)) }));
 
 const isSamePlace = (a, b) => a.x === b.x && a.y === b.y;
 
@@ -151,10 +249,11 @@ function sendPoints() {
   const missing = settled.filter((thread) => !placed.has(thread.id)).map((thread) => thread.id);
   const gone = state.gone.map((thread) => thread.id);
   const reach = document.documentElement.scrollHeight - innerHeight;
-  const places = JSON.stringify({ points, missing, gone, reach, isMoving });
+  const { marks, away } = state;
+  const places = JSON.stringify({ points, missing, gone, reach, isMoving, marks, away });
   const scroll = { x: scrollX, y: scrollY };
   if (places !== state.sent?.places) {
-    send('points', { points, missing, gone, reach, isMoving, scroll });
+    send('points', { points, missing, gone, reach, isMoving, scroll, marks, away });
   } else if (scroll.x !== state.sent.scroll.x || scroll.y !== state.sent.scroll.y) {
     send('scroll', scroll);
   }
@@ -190,6 +289,9 @@ function onBrowseClick(event) {
   send('click');
 }
 
+// A comment remembers its thing as it was at the click.
+const memoryAt = (hit, point, view) => remember(hit, point, textIndex(view.doc), pageNow());
+
 // Only the person's clicks count: a click from script, the page's own or the tab fusen clicks to show
 // a comment, must not close the comment it opened or drop a pin.
 function onClick(event) {
@@ -203,8 +305,13 @@ function onClick(event) {
   event.preventDefault();
   event.stopPropagation();
   const view = viewOf(event.currentTarget);
-  const anchor = { ...spotAt(event.target, event.clientX, event.clientY, view), ...opensFor(event.target) };
-  send('pin', { anchor, ...onPage({ x: event.clientX, y: event.clientY }, view) });
+  const point = { x: event.clientX, y: event.clientY };
+  const anchor = {
+    ...spotAt(event.target, point.x, point.y, view),
+    ...opensFor(event.target),
+    memory: memoryAt({ element: event.target }, point, view),
+  };
+  send('pin', { anchor, ...onPage(point, view) });
 }
 
 function selectionBubble(view) {
@@ -217,7 +324,11 @@ function selectionBubble(view) {
     return null;
   }
   const range = selection.getRangeAt(0);
-  const anchor = { ...quoted, ...opensFor(range.startContainer) };
+  const anchor = {
+    ...quoted,
+    ...opensFor(range.startContainer),
+    memory: memoryAt({ range }, besideWords(range).held, view),
+  };
   const box = range.getBoundingClientRect();
   const at = onPage({ x: box.left + box.width / 2, y: box.top }, view);
   return { anchor, ...at, pin: onPage(besideWords(range), view) };
@@ -361,6 +472,7 @@ const handlers = {
       return;
     }
     state.threads = threads.filter((thread) => isId(thread?.id));
+    know(state.threads);
     state.sent = null;
     findSpots();
     sendPoints();
@@ -372,13 +484,18 @@ const handlers = {
     following.wake();
   },
   async show({ id }) {
-    const spot = foundSpots().find(({ thread }) => thread.id === id);
-    if (!spot || state.showing.has(id) || sightOf(spot.hit, spot.thread.anchor).isSeen) {
+    const thread = state.threads.find((one) => one.id === id);
+    const view = viewFor(thread?.anchor?.frame);
+    if (!view || !thread?.anchor || state.showing.has(id)) {
+      return;
+    }
+    const spot = foundSpots().find((found) => found.thread === thread);
+    if (spot && sightOf(spot.hit, thread.anchor).isSeen) {
       return;
     }
     state.showing.add(id);
     try {
-      await bringIntoSight(spot.thread.anchor, spot.view.doc, following.settle);
+      await bringIntoSight(thread.anchor, view.doc, (index) => findThing(thread, index, pageNow()), following.settle);
     } finally {
       state.showing.delete(id);
       following.wake();

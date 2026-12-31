@@ -1,8 +1,20 @@
-import { anchorOfElement, anchorOfRange, elementOf, elementOfHit, inFrame, lastLineRect, locate } from './anchors.js';
+import { findAgain, pointInGap } from './again.js';
+import {
+  anchorOfElement,
+  anchorOfRange,
+  elementOf,
+  elementOfHit,
+  inFrame,
+  labelOf,
+  lastLineRect,
+  locate,
+  locateIn,
+} from './anchors.js';
 import {
   amongContentsOf,
   areaOf,
   asOwnBox,
+  asShown,
   clamp,
   hasArea,
   innerScale,
@@ -16,11 +28,12 @@ const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
 const DRAWN = { opacityProperty: true, visibilityProperty: true };
 const BESIDE_WORDS = { x: 4, y: 14 };
 
-const boxOf = (hit) => (hit.range ?? hit.element).getBoundingClientRect();
 const share = (offset, size) => (size > 0 ? Number((offset / size).toFixed(4)) : 0);
 const rounded = (value) => Number(value.toFixed(2));
 
 const lyingOf = (hit) => (hit.range ? amongContentsOf(elementOf(hit.range.endContainer)) : asOwnBox(hit.element));
+
+const boxOf = (hit) => asShown(lyingOf(hit), (hit.range ?? hit.element).getBoundingClientRect());
 
 const isDrawn = (hit) =>
   elementOfHit(hit).checkVisibility(DRAWN) && (hit.range ?? hit.element).getClientRects().length > 0;
@@ -131,7 +144,7 @@ const acrossOf = (rect) => ({ low: rect.left, length: rect.right - rect.left });
 const downOf = (rect) => ({ low: rect.top, length: rect.bottom - rect.top });
 
 function lengthsOf(box, block, piece) {
-  const rects = { box: areaOf(box), block: boxOf(block), piece: boxOf(piece) };
+  const rects = { box: asShown(amongContentsOf(box), areaOf(box)), block: boxOf(block), piece: boxOf(piece) };
   return {
     across: { box: acrossOf(rects.box), block: acrossOf(rects.block), piece: acrossOf(rects.piece) },
     down: { box: downOf(rects.box), block: downOf(rects.block), piece: downOf(rects.piece) },
@@ -152,7 +165,7 @@ function nearOf(box, x, y) {
 }
 
 export function spotAt(target, x, y, view) {
-  const rect = target.getBoundingClientRect();
+  const rect = boxOf({ element: target });
   const anchor = {
     ...anchorOfElement(target),
     x: share(x - rect.left, rect.width),
@@ -163,15 +176,42 @@ export function spotAt(target, x, y, view) {
   return inFrame(near ? { ...anchor, near } : anchor, view);
 }
 
-export function findSpot(anchor, index) {
-  const hit = locate(anchor, index);
-  if (!hit?.element || !anchor?.near) {
-    return hit;
+// The piece of a box that was clicked. Its words are looked for in the box alone: the page may say them elsewhere too.
+function nearIn(box, { piece }, index) {
+  const near = piece.quote ? locateIn(box, piece) : locate(piece, index);
+  const node = near && (near.range?.startContainer ?? near.element);
+  return node && node !== box && box.contains(node) ? near : null;
+}
+
+// A thing is found by how it is remembered. A comment from before things were remembered is found by its words.
+export function findSpot(anchor, known, index, page) {
+  const hit = known.memory ? findAgain(known, index, page) : locate(anchor, index);
+  const near = hit?.element && !hit.gap && anchor.near ? nearIn(hit.element, anchor.near, index) : null;
+  return near ? { ...hit, near } : hit;
+}
+
+const plain = (text) => text.replaceAll(/\s+/g, '');
+
+// A thing says the same while it is labelled as it was. Selected words do while the thing they are found in says them,
+// also once it is found as a whole because it said something else in between.
+function isSaidAsCommented(hit, anchor) {
+  if (!anchor.quote) {
+    return plain(labelOf(elementOfHit(hit))) === plain(anchor.text ?? '');
   }
-  const near = locate(anchor.near.piece, index);
-  const node = near?.range?.startContainer ?? near?.element;
-  const isInside = Boolean(node) && node !== hit.element && hit.element.contains(node);
-  return isInside ? { ...hit, near } : hit;
+  const says = hit.range ? hit.range.toString() : hit.element.textContent;
+  return plain(says).includes(plain(anchor.quote));
+}
+
+// What a pin tells about its thing: that it is gone, that it may be the one beside it, or that it says something else
+// than when the comment was made.
+export function markOf(hit, anchor) {
+  if (hit.gap) {
+    return 'removed';
+  }
+  if (hit.isUnsure) {
+    return 'unsure';
+  }
+  return isSaidAsCommented(hit, anchor) ? '' : 'changed';
 }
 
 function blockOf(box, piece) {
@@ -198,7 +238,7 @@ function pointInContents(box, piece, near) {
 }
 
 export function besideWords(range) {
-  const line = lastLineRect(range);
+  const line = asShown(lyingOf({ range }), lastLineRect(range));
   const middle = line.top + line.height / 2;
   return {
     x: line.right + BESIDE_WORDS.x,
@@ -208,6 +248,10 @@ export function besideWords(range) {
 }
 
 function pointOf(hit, anchor) {
+  if (hit.gap) {
+    const { frame, ...held } = pointInGap(hit);
+    return { ...held, held, lying: amongContentsOf(frame) };
+  }
   if (hit.range) {
     return { ...besideWords(hit.range), lying: lyingOf(hit) };
   }

@@ -4,9 +4,7 @@ package snapshot
 import (
 	"bytes"
 	"cmp"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -43,6 +41,7 @@ type Result struct {
 const (
 	srcAttr  = "src"
 	hrefAttr = "href"
+	linkTag  = "link"
 	cssType  = "text/css"
 	oggType  = "audio/ogg"
 )
@@ -53,7 +52,7 @@ var inlinable = map[string][]string{
 	"video":  {srcAttr, "poster"},
 	"audio":  {srcAttr},
 	"script": {srcAttr},
-	"link":   {hrefAttr},
+	linkTag:  {hrefAttr},
 	"input":  {srcAttr},
 	"image":  {hrefAttr, "xlink:href"},
 }
@@ -94,9 +93,8 @@ func Build(file string) (Result, error) {
 	if len(out) > maxTotalBytes {
 		return Result{}, ErrTooBig
 	}
-	sum := sha256.Sum256(out)
 	return Result{
-		HTML: out, Checksum: hex.EncodeToString(sum[:]), Bytes: len(out),
+		HTML: out, Checksum: Checksum(out), Bytes: len(out),
 		Inlined: nonNil(b.inlined), Skipped: nonNil(b.skipped), Secrets: nonNil(b.secrets),
 	}, nil
 }
@@ -158,7 +156,7 @@ func (b *builder) token(tokens *html.Tokenizer, kind html.TokenType, inStyle boo
 
 func (b *builder) inlineTag(token *html.Token) (bool, error) {
 	attrs := inlinable[token.Data]
-	if token.Data == "link" && !isInlinableLink(token) {
+	if token.Data == linkTag && !isInlinableLink(token) {
 		attrs = nil
 	}
 	changed := false
@@ -223,15 +221,18 @@ func addOnce(list []string, item string) []string {
 	return append(list, item)
 }
 
+const stylesheetRel = "stylesheet"
+
+var inlinableRels = []string{stylesheetRel, "icon", "apple-touch-icon"}
+
 func isInlinableLink(token *html.Token) bool {
+	return slices.ContainsFunc(inlinableRels, func(rel string) bool { return hasRel(token, rel) })
+}
+
+func hasRel(token *html.Token, rel string) bool {
 	for _, attr := range token.Attr {
-		if attr.Key != "rel" {
-			continue
-		}
-		for rel := range strings.FieldsSeq(strings.ToLower(attr.Val)) {
-			if rel == "stylesheet" || rel == "icon" || rel == "apple-touch-icon" {
-				return true
-			}
+		if attr.Key == "rel" && slices.Contains(strings.Fields(strings.ToLower(attr.Val)), rel) {
+			return true
 		}
 	}
 	return false
@@ -381,7 +382,7 @@ func IsHidden(rel string) bool {
 }
 
 var mediaTypes = map[string]string{
-	".html": "text/html", ".htm": "text/html", ".css": cssType, ".js": "text/javascript", ".mjs": "text/javascript",
+	".html": htmlType, ".htm": htmlType, ".css": cssType, ".js": "text/javascript", ".mjs": "text/javascript",
 	".json": "application/json", ".txt": "text/plain", ".csv": "text/csv", ".pdf": "application/pdf",
 	".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 	".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif", ".ico": "image/x-icon",

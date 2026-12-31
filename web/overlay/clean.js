@@ -37,6 +37,9 @@ function cleanNear(near) {
   return across && down && Object.keys(piece).length > 0 ? { piece, across, down } : undefined;
 }
 
+const cleanMemory = (memory) =>
+  memory && typeof memory === 'object' && Array.isArray(memory.pieces) ? memory : undefined;
+
 export function cleanAnchor(anchor) {
   if (!anchor || typeof anchor !== 'object') {
     return null;
@@ -47,10 +50,20 @@ export function cleanAnchor(anchor) {
     y: fraction(anchor.y),
     opens: cleanOpens(anchor.opens),
     near: cleanNear(anchor.near),
+    memory: cleanMemory(anchor.memory),
   });
 }
 
 export const cleanIds = (ids) => new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []);
+
+// What a pin is marked with to tell about its thing.
+const SPOT_MARKS = new Set(['removed', 'changed', 'unsure']);
+
+// cleanMarks maps each thread whose pin the page marks to its mark.
+export function cleanMarks(marks) {
+  const entries = marks && typeof marks === 'object' ? Object.entries(marks) : [];
+  return new Map(entries.filter(([, mark]) => SPOT_MARKS.has(mark)));
+}
 
 // cleanPoints maps each thread the page placed to its point, and each one it looked for and couldn't place to null.
 export function cleanPoints(points, missing) {

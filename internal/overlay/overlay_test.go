@@ -2,9 +2,7 @@ package overlay
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"maps"
@@ -210,7 +208,7 @@ func TestTheProbeTagKeepsHostileWordsAsText(t *testing.T) {
 	t.Parallel()
 	for _, word := range hostileWords {
 		page := InjectProbe([]byte("<body><p>x</p></body>"),
-			Probe{PageID: word, ShellOrigins: []string{word, "http://ok"}, Written: word})
+			Probe{PageID: word, ShellOrigins: []string{word, "http://ok"}, Written: word, Source: word})
 		tags := tagsOf(t, page)
 		if !slices.Equal(namesOf(tags), []string{"body", "p", "script"}) {
 			t.Errorf("%q made the page's tags %v", word, namesOf(tags))
@@ -219,7 +217,7 @@ func TestTheProbeTagKeepsHostileWordsAsText(t *testing.T) {
 		script := tagNamed(t, tags, "script")
 		wantScript := map[string]string{
 			"type": "module", "src": "/_fusen/probe.js", "data-fusen-probe": word, "data-fusen-shell": word + " http://ok",
-			"data-fusen-file": fmt.Sprintf("%x", sha256.Sum256([]byte("<body><p>x</p></body>"))), "data-fusen-written": word,
+			"data-fusen-file": word, "data-fusen-written": word,
 		}
 		if !maps.Equal(script.attrs, wantScript) {
 			t.Errorf("%q made the probe's script %v", word, script.attrs)
