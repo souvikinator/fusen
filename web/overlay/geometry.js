@@ -82,12 +82,15 @@ export const cardRoom = (scroll, view, clear) => ({
   view: { left: scroll.x, right: scroll.x + view.width, top: scroll.y, bottom: scroll.y + view.height },
 });
 
+// Whether any of a pin's height is in this stretch of the page. A pin stands above its point.
+export const isSeenDown = (pin, top, bottom) => pin.y - PIN_SIZE < bottom && pin.y > top;
+
 // roomBeside is the room a card is fitted into beside its pin: the room in the window while the pin is in the window.
 // Along a direction the pin has scrolled out in, there is no limit, so the card stays beside the pin and the two are
 // still together when the pin is scrolled back.
 function roomBeside(pin, room) {
   const isInAcross = pin.x < room.view.right && pin.x + PIN_SIZE > room.view.left;
-  const isInDown = pin.y - PIN_SIZE < room.view.bottom && pin.y > room.view.top;
+  const isInDown = isSeenDown(pin, room.view.top, room.view.bottom);
   return {
     left: isInAcross ? room.left : -Infinity,
     right: isInAcross ? room.right : Infinity,

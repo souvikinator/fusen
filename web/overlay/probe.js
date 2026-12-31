@@ -13,6 +13,7 @@ import {
   writtenBy,
 } from './changes.js';
 import { followPage } from './follow.js';
+import { isSeenDown } from './geometry.js';
 import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
 import { controlOf, opensFor, watchOpen } from './opens.js';
 import { areaAround, linesOf, photoOf, sizesOf } from './photo.js';
@@ -70,6 +71,8 @@ const state = {
   changes: [],
   edited: null,
   position: -1,
+  // Where the page was when it was loaded again with a pin held, until the threads are heard and it can be looked for.
+  left: null,
   isUpdate: false,
   published: null,
   unpublished: null,
@@ -455,8 +458,22 @@ function learnFrom(picture) {
   return picture;
 }
 
+// The pin of the comment whose box is open, if it is seen in the window, and how far down the page it is.
+function heldPin() {
+  const id = subjectOfBox();
+  const pin = seenPoints().find((point) => point.id === id);
+  return pin && isSeenDown(pin, scrollY, scrollY + innerHeight) ? { id, down: pin.y } : null;
+}
+
+// The scroll as it was, moved by as far as the held pin moved down the page, so that pin stands where it stood in the
+// window. A pin that isn't found holds nothing.
+function scrollBack({ x, y, held }) {
+  const pin = held && seenPoints().find((point) => point.id === held.id);
+  scrollTo(x, pin ? y + pin.y - held.down : y);
+}
+
 function loadAgain({ isEdited }) {
-  storage?.setItem(SCROLL_KEY, JSON.stringify([scrollX, scrollY]));
+  storage?.setItem(SCROLL_KEY, JSON.stringify({ x: scrollX, y: scrollY, held: heldPin() }));
   rememberPage(PAGE_ID, storage, { ...takePicture(), file: FILE, isEdited });
   location.reload();
 }
@@ -478,11 +495,13 @@ function restoreScroll() {
     return;
   }
   storage.removeItem(SCROLL_KEY);
-  const scrollBack = () => scrollTo(...JSON.parse(saved));
+  const left = JSON.parse(saved);
+  state.left = left.held ? left : null;
+  // The pin may be found before everything is in or after, so the page is scrolled back at both moments.
   if (document.readyState === 'complete') {
-    scrollBack();
+    scrollBack(left);
   } else {
-    addEventListener('load', scrollBack, { once: true });
+    addEventListener('load', () => scrollBack(left), { once: true });
   }
 }
 
@@ -555,6 +574,11 @@ const handlers = {
     know(state.threads);
     state.sent = null;
     findSpots();
+    // Before the points go out, so the shell hears no view that is about to change.
+    if (state.left) {
+      scrollBack(state.left);
+      state.left = null;
+    }
     sendPoints();
     following.wake();
   },

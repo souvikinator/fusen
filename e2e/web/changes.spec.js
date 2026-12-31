@@ -288,3 +288,53 @@ test('a very big page shows what changed too, one part or every one', async ({ s
   site.write('export.html', bigTable('Export of May', 'monospace'));
   await expect(pill).toContainText(`${CELLS} changes`);
 });
+
+const planWith = (...added) => `<!doctype html><title>Plan</title>
+<style>body{font:16px/1.6 system-ui;margin:40px}.gap{height:900px}.added{height:300px}</style>
+<h1>Plan</h1><div class="gap"></div>${added.map((text) => `<p class="added">${text}</p>`).join('')}
+<p id="step">Move the readers over.</p><div class="gap"></div><p>The end.</p>`;
+const ADDED = ['First, copy the rows.', 'Then count them.', 'Only then go on.'];
+
+async function planPage(site) {
+  site.write('plan.html', planWith());
+  const review = await site.open('plan.html');
+  await review.post({ body: 'When?', anchor: { selector: '#step' } });
+  await expect(review.pins).toHaveCount(1);
+  await review.frame.locator('html').evaluate((html) => html.scrollTo(0, 650));
+  await expect.poll(review.scrolledTo).toBe(650);
+  return review;
+}
+
+async function editAbove(site, review) {
+  site.write('plan.html', planWith(...ADDED));
+  await expect(review.frame.getByText('Only then go on.')).toBeAttached();
+}
+
+test('an open comment stays where it was in the window when the page is edited above it', async ({ site }) => {
+  const review = await planPage(site);
+  await review.pin(1).click();
+  await expect(review.card).toBeVisible();
+  // The middle of a pin, which an open one growing doesn't move.
+  const heightOfPin = async () => {
+    const pin = await review.pin(1).boundingBox();
+    return pin && pin.y + pin.height / 2;
+  };
+  const before = await heightOfPin();
+
+  await editAbove(site, review);
+
+  const moved = async () => {
+    const now = await heightOfPin();
+    return now === null ? null : Math.abs(now - before);
+  };
+  await expect.poll(moved, 'the pin is where it was in the window').toBeLessThanOrEqual(1);
+  await expect(review.card).toBeInViewport({ ratio: 1 });
+  expect(await review.scrolledTo(), 'the page scrolled by what came above').toBeGreaterThan(650 + 3 * 300);
+});
+
+test('with no comment open, an edit keeps the scroll number', async ({ site }) => {
+  const review = await planPage(site);
+  await editAbove(site, review);
+  await expect(review.pins).toHaveCount(1);
+  await expect.poll(review.scrolledTo).toBe(650);
+});

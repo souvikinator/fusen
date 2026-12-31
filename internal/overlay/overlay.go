@@ -106,7 +106,7 @@ var moduleName = regexp.MustCompile(`^[a-z-]+\.js$`)
 
 // What the probe loads, by the folder it is in: its own modules, and the library that draws a photo.
 var probeFiles = map[string][]string{
-	"overlay": {"probe.js", "anchors.js", "blocks.js", "changes.js", "diff.js", "theme.js", "styles.js", "tokens.js", "colors.js", "views.js", "keys.js", "reveal.js", "opens.js", "boxes.js", "spots.js", "sight.js", "follow.js", "motion.js", "reading.js", "again.js", "limits.js", "photo.js"},
+	"overlay": {"probe.js", "anchors.js", "blocks.js", "changes.js", "diff.js", "theme.js", "styles.js", "tokens.js", "colors.js", "views.js", "keys.js", "reveal.js", "opens.js", "boxes.js", "spots.js", "sight.js", "follow.js", "motion.js", "reading.js", "again.js", "limits.js", "photo.js", "geometry.js"},
 	"vendor":  {"snapdom.js"},
 }
 
