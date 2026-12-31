@@ -211,36 +211,43 @@ function onlyThingIn(drawing) {
   return new XMLSerializer().serializeToString(picture);
 }
 
-async function drawn(drawing, { width, height }) {
-  const picture = new Image(width, height);
-  picture.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawing)}`;
+const sizeOf = ({ vbW, vbH }) => ({ width: Math.ceil(vbW), height: Math.ceil(vbH) });
+const asPicture = (drawing) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(drawing)}`;
+
+// A part of a drawing, painted by the browser itself at a scale. The library that makes the drawing can paint it too,
+// but leaves a frame of its own in the page for seconds, and nothing may be in the page that is not the page's.
+async function painted(url, { whole, part, scale, paper }) {
+  const picture = new Image();
+  picture.src = url;
   await picture.decode();
-  const canvas = new OffscreenCanvas(width, height);
-  const paper = canvas.getContext('2d', { willReadFrequently: true });
-  paper.drawImage(picture, 0, 0, width, height);
-  return paper.getImageData(0, 0, width, height);
+  const canvas = new OffscreenCanvas(Math.round(part.width * scale), Math.round(part.height * scale));
+  const brush = canvas.getContext('2d', { willReadFrequently: true });
+  if (paper) {
+    brush.fillStyle = paper;
+    brush.fillRect(0, 0, canvas.width, canvas.height);
+  }
+  brush.setTransform(scale, 0, 0, scale, -part.x * scale, -part.y * scale);
+  brush.drawImage(picture, 0, 0, whole.width, whole.height);
+  return canvas;
 }
 
 // Where the marked copy stands in the copy. It is drawn the way the photo is, alone, and looked for in the picture.
 async function patchIn({ url, meta }, copy) {
-  const drawing = url.slice(url.indexOf(',') + 1);
-  const alone = onlyThingIn(decodeURIComponent(drawing));
+  const drawing = decodeURIComponent(url.slice(url.indexOf(',') + 1));
+  const alone = onlyThingIn(drawing);
   if (!alone) {
     return null;
   }
-  const pixels = await drawn(alone, { width: Math.ceil(meta.vbW), height: Math.ceil(meta.vbH) });
+  const whole = sizeOf(meta);
+  const canvas = await painted(asPicture(alone), { whole, part: { x: 0, y: 0, ...whole }, scale: 1 });
+  const pixels = canvas.getContext('2d').getImageData(0, 0, whole.width, whole.height);
   return patchOf(pixels, { x: meta.contentX, y: meta.contentY }, copy);
 }
 
-const encoded = (canvas, type) =>
-  new Promise((resolve) => {
-    canvas.toBlob(resolve, type, QUALITY);
-  });
-
 // A browser that can't make WebP answers with another type.
 async function imageOf(canvas) {
-  const webp = await encoded(canvas, 'image/webp');
-  return webp.type === 'image/webp' ? webp : encoded(canvas, 'image/jpeg');
+  const webp = await canvas.convertToBlob({ type: 'image/webp', quality: QUALITY });
+  return webp.type === 'image/webp' ? webp : canvas.convertToBlob({ type: 'image/jpeg', quality: QUALITY });
 }
 
 // A photo of the page around a thing, taken by drawing the page's own elements again inside the browser. What is drawn
@@ -264,11 +271,12 @@ export async function photoOf({ element, area, pin, boxes, isThing, marks }) {
   const real = { thing: moved(boxes.thing, back), ...(lines && { lines }) };
   const placed = boxesInCopy(patch, { corner, boxes: real, isThing });
   const cut = areaAround(placed.thing, { x: pin.x + back.x, y: pin.y + back.y }, { screen: sizes.screen, page: clip });
-  const canvas = await capture.toCanvas({
+  const { meta } = capture;
+  const canvas = await painted(capture.url, {
+    whole: sizeOf(meta),
+    part: { ...cut, x: cut.x + meta.contentX, y: cut.y + meta.contentY },
     scale: Math.min(SHARPEST, WIDEST / cut.width),
-    dpr: 1,
-    backgroundColor: PAPER,
-    crop: cut,
+    paper: PAPER,
   });
   const image = await imageOf(canvas);
   const size = { width: Math.round(cut.width), height: Math.round(cut.height) };
