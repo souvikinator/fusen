@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found - {{ site.Title }}</title>
+<link rel="icon" href="{{ "logo.svg" | relURL }}" type="image/svg+xml">
+<link rel="icon" href="{{ "favicon.png" | relURL }}" sizes="any">
+{{ partial "tokens.html" . }}
+<link rel="stylesheet" href="{{ "site.css" | relURL }}">
+</head>
+<body>
+<main>
+  {{ partial "lost.html" (slice
+    (dict "href" ("" | relURL) "label" "Open the demo")
+    (dict "href" (partial "on-website.html" "") "label" "What is fusen?")) }}
+</main>
+</body>
+</html>

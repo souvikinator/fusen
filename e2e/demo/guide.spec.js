@@ -26,7 +26,7 @@ function serve(route) {
   const file = path.join(BUILT, pathname.endsWith('/') ? `${pathname}index.html` : pathname);
   return fs.existsSync(file)
     ? route.fulfill({ contentType: TYPES[path.extname(file)], body: fs.readFileSync(file) })
-    : route.fulfill({ status: 404 });
+    : route.fulfill({ status: 404, contentType: TYPES['.html'], body: fs.readFileSync(path.join(BUILT, '404.html')) });
 }
 
 async function open(page) {
@@ -96,4 +96,12 @@ test('on a phone the guide starts folded and makes way for the toolbar', async (
   await expect(guide).toBeVisible();
   await page.getByRole('button', { name: 'Comment (C)' }).click();
   await expect(guide).toBeHidden();
+});
+
+test('a wrong address says so and leads back to the demo', async ({ page }) => {
+  await page.route(`${DEMO}/**`, serve);
+  await page.goto(`${DEMO}/old/link/`);
+  await expect(page.getByRole('heading', { name: "This page isn't here." })).toBeVisible();
+  await page.getByRole('link', { name: 'Open the demo' }).click();
+  await expect(page.locator('.guide .count')).toHaveText('0 of 4');
 });

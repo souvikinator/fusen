@@ -1,6 +1,6 @@
 # The demo is a website of its own, built with the docs site's settings and these on top: see `make demo`.
 publishDir = '../demo/public'
-disableKinds = ['taxonomy', 'term', 'RSS', 'section', 'page', 'sitemap', '404']
+disableKinds = ['taxonomy', 'term', 'RSS', 'section', 'page', 'sitemap']
 
 [[module.mounts]]
 source = '../demo/content'
