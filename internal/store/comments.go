@@ -122,6 +122,7 @@ func (s *Store) AddComment(pageID string, input NewComment) (Comment, error) {
 			GuestID:   input.GuestID,
 			Withdrawn: input.Withdrawn,
 			Source:    input.Source,
+			AheadOf:   d.copyWithout(pageID, input.Source),
 			CreatedAt: d.writtenAt(input.CreatedAt),
 		}
 		if input.Ask {

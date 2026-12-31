@@ -313,6 +313,17 @@ const asMine = (thread, viewer) => ({
 // A comment written ahead of a copy has no pin on that copy or an older one: the link has to show a newer one first.
 const aheadOn = ({ aheadOf }, version) => aheadOf >= version && { isAhead: true };
 
+// An answer's photo shows its change, so it waits for a copy that has it. A first message's is all that says what it
+// is about, so it stays.
+const withoutPhoto = ({ photo: _photo, ...message }) => message;
+
+const answerOn = (reply, version) => (aheadOn(reply, version) ? withoutPhoto(reply) : reply);
+
+const answersOn = (thread, version) => ({
+  ...thread,
+  replies: thread.replies.map((reply) => answerOn(reply, version)),
+});
+
 export function merge(threads, inbox) {
   const merged = threads.map((thread) => ({ ...thread, replies: [...(thread.replies ?? [])] }));
   for (const entry of inbox) {
@@ -477,11 +488,11 @@ const forGuest = (thread, viewer, version) => ({
 
 export const forViewer = (threads, viewer, isOwner, version) =>
   isOwner
-    ? threads.map((thread) => ({ ...asMine(thread, viewer), ...aheadOn(thread, version) }))
+    ? threads.map((thread) => ({ ...asMine(answersOn(thread, version), viewer), ...aheadOn(thread, version) }))
     : threads
         .map((thread) => sharedPart(thread))
         .filter(Boolean)
-        .map((thread) => forGuest(thread, viewer, version));
+        .map((thread) => forGuest(answersOn(thread, version), viewer, version));
 
 // A place counts on a link only when it was taken on the state of the copy the link shows. What is kept here can be of
 // another: the copy changes under a comment that waits, and fusen's lists are of its newest copy, which a link that

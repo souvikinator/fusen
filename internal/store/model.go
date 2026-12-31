@@ -165,8 +165,8 @@ type Comment struct {
 	Photo *Photo `json:"photo,omitempty"`
 	// Source is the state of the page's source an answer of the agent's was written on: its photo is of that state.
 	Source string `json:"source,omitempty"`
-	// AheadOf is on a thread's first comment: the number of the published copy it was written ahead of, on a state of the
-	// page that copy does not have.
+	// AheadOf is the number of the published copy a message was written ahead of, on a state of the page that copy does
+	// not have. It is on a thread's first comment and on the agent's answers.
 	AheadOf int `json:"aheadOf,omitempty"`
 }
 

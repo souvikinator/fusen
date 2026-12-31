@@ -42,15 +42,24 @@ func (s *Store) keepNewPlace(d *state, comment *Comment, place *NewPlace) error 
 	if place == nil {
 		return nil
 	}
-	latest := d.latestVersion(comment.PageID)
-	if latest != nil && latest.Source != place.Source {
-		if comment.GuestID != "" {
-			return nil
-		}
-		comment.AheadOf = latest.Number
+	ahead := d.copyWithout(comment.PageID, place.Source)
+	if ahead != 0 && comment.GuestID != "" {
+		return nil
 	}
+	comment.AheadOf = ahead
 	memories := map[string]json.RawMessage{comment.ID: place.Memory}
 	return s.keepPlaces(d, comment.PageID, place.Source, place.Reading, memories)
+}
+
+// copyWithout is the number of the page's published copy if that copy does not have this state of the page's source: a
+// message written on the state is ahead of it. It is 0 when the copy has the state, there is no copy, or the message
+// names no state.
+func (d *state) copyWithout(pageID, source string) int {
+	latest := d.latestVersion(pageID)
+	if source == "" || latest == nil || latest.Source == source {
+		return 0
+	}
+	return latest.Number
 }
 
 // A page without places has no set, as in its file.

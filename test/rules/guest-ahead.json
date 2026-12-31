@@ -1,0 +1,117 @@
+[
+  {
+    "name": "an answer that is ahead of no copy keeps its photo",
+    "copy": 2,
+    "thread": {
+      "id": "c_1",
+      "author": "user",
+      "photo": {
+        "id": "first"
+      },
+      "replies": [
+        {
+          "id": "c_2",
+          "parentId": "c_1",
+          "author": "agent",
+          "photo": {
+            "id": "after"
+          }
+        }
+      ]
+    },
+    "expect": ["first", "after"]
+  },
+  {
+    "name": "an answer ahead of an older copy than this one keeps its photo",
+    "copy": 2,
+    "thread": {
+      "id": "c_1",
+      "author": "user",
+      "photo": {
+        "id": "first"
+      },
+      "replies": [
+        {
+          "id": "c_2",
+          "parentId": "c_1",
+          "author": "agent",
+          "photo": {
+            "id": "after"
+          },
+          "aheadOf": 1
+        }
+      ]
+    },
+    "expect": ["first", "after"]
+  },
+  {
+    "name": "an answer ahead of this copy loses its photo",
+    "copy": 2,
+    "thread": {
+      "id": "c_1",
+      "author": "user",
+      "photo": {
+        "id": "first"
+      },
+      "replies": [
+        {
+          "id": "c_2",
+          "parentId": "c_1",
+          "author": "agent",
+          "photo": {
+            "id": "after"
+          },
+          "aheadOf": 2
+        }
+      ]
+    },
+    "expect": ["first"]
+  },
+  {
+    "name": "an answer ahead of a newer copy loses its photo",
+    "copy": 2,
+    "thread": {
+      "id": "c_1",
+      "author": "user",
+      "photo": {
+        "id": "first"
+      },
+      "replies": [
+        {
+          "id": "c_2",
+          "parentId": "c_1",
+          "author": "agent",
+          "photo": {
+            "id": "after"
+          },
+          "aheadOf": 3
+        }
+      ]
+    },
+    "expect": ["first"]
+  },
+  {
+    "name": "a first message ahead of this copy keeps its photo",
+    "copy": 2,
+    "thread": {
+      "id": "c_1",
+      "author": "user",
+      "photo": {
+        "id": "first"
+      },
+      "aheadOf": 2,
+      "replies": [
+        {
+          "id": "c_2",
+          "parentId": "c_1",
+          "author": "agent",
+          "photo": {
+            "id": "after"
+          },
+          "aheadOf": 2
+        }
+      ]
+    },
+    "expect": ["first"]
+  }
+]

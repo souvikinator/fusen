@@ -284,7 +284,7 @@ func TestAGuestGetsExactlyTheSharedFields(t *testing.T) {
 	t.Parallel()
 	at := store.Now()
 	everything := store.Comment{
-		ID: "c_1", PageID: "p_1", ParentID: "c_0", Author: store.AuthorGuest, Body: "x", Anchor: json.RawMessage(`{}`),
+		ID: "c_1", PageID: "p_1", Author: store.AuthorGuest, Body: "x", Anchor: json.RawMessage(`{}`),
 		Status: store.CommentResolved, Private: true, AskID: "c_0", GuestName: "Ana", GuestID: "g1", Withdrawn: true,
 		HandoffID: "h_1", HandedAt: &at, CreatedAt: at, SentAt: &at, DeliveredAt: &at, UnansweredAt: &at, ResolvedAt: &at,
 		Photo: &store.Photo{}, AheadOf: 1,
@@ -576,6 +576,28 @@ func TestIdleBucketsAreForgotten(t *testing.T) {
 	limiter.allow(start.Add(limiterWindow), writeBuckets("p_2", "dee", limits)...)
 	if len(limiter.windows) != 2 {
 		t.Errorf("%d buckets a minute later, want only the latest writer's and their page's", len(limiter.windows))
+	}
+}
+
+func TestAnAnswersPhotoMatchesTheSharedCases(t *testing.T) {
+	t.Parallel()
+	type aheadCase struct {
+		Name   string       `json:"name"`
+		Copy   int          `json:"copy"`
+		Thread store.Thread `json:"thread"`
+		Expect []string     `json:"expect"`
+	}
+	for _, c := range loadCases[aheadCase](t, "guest-ahead.json") {
+		got := []string{}
+		for _, message := range c.Thread.Messages() {
+			photo := asGuest(message, "g1", c.Copy).Photo
+			if photo != nil {
+				got = append(got, photo.ID)
+			}
+		}
+		if !slices.Equal(got, c.Expect) {
+			t.Errorf("%s: photos %v, want %v", c.Name, got, c.Expect)
+		}
 	}
 }
 

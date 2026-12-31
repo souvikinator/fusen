@@ -48,11 +48,18 @@ func (s *Server) guestPhoto(w http.ResponseWriter, r *http.Request) {
 		fail(s.log, w, r, err)
 		return
 	}
-	isNamed := func(message store.Comment) bool {
+	version, ok := s.store.LatestVersion(share.PageID)
+	if !ok {
+		fail(s.log, w, r, store.ErrNoVersion)
+		return
+	}
+	isNamed := func(message guestComment) bool {
 		return message.Photo != nil && message.Photo.ID == r.PathValue("photo")
 	}
-	threads := s.sharedThreads(share.PageID, false)
-	if !slices.ContainsFunc(threads, func(thread store.Thread) bool { return slices.ContainsFunc(thread.Messages(), isNamed) }) {
+	threads := s.guestThreads(share.PageID, s.guestID(r), version.Number)
+	if !slices.ContainsFunc(threads, func(thread guestThread) bool {
+		return isNamed(thread.guestComment) || slices.ContainsFunc(thread.Replies, isNamed)
+	}) {
 		fail(s.log, w, r, store.ErrNoPhoto)
 		return
 	}

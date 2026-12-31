@@ -158,6 +158,32 @@ func TestANewCommentsPlaceOnAnotherStateThanTheCopys(t *testing.T) {
 	}
 }
 
+func TestAnAnswerOnAStateTheCopyDoesNotHaveIsAheadOfIt(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		published string
+		source    string
+		ahead     int
+	}{
+		"nothing published":              {source: "two"},
+		"the copy's state":               {published: "two", source: "two"},
+		"a state the copy does not have": {published: "one", source: "two", ahead: 1},
+		"a page that could not be read":  {published: "one"},
+	} {
+		s, _ := newStore(t)
+		page := mustOpenPage(t, s, "/x/a.html")
+		root := mustComment(t, s, page.ID, NewComment{Body: "root"})
+		if c.published != "" {
+			mustAddVersion(t, s, page.ID, c.published)
+		}
+		answer := mustComment(t, s, page.ID, NewComment{Body: name, ParentID: root.ID, Author: AuthorAgent, Source: c.source})
+		saved, exists := s.Comment(answer.ID)
+		if !exists || saved.AheadOf != c.ahead {
+			t.Errorf("%s: ahead of %d, want %d", name, saved.AheadOf, c.ahead)
+		}
+	}
+}
+
 func TestDeletingAThreadDropsItsPlaces(t *testing.T) {
 	t.Parallel()
 	s, _ := newStore(t)

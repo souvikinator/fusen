@@ -211,6 +211,13 @@ func asGuest(comment store.Comment, viewer string, copyNumber int) guestComment 
 	if comment.Status == store.CommentResolved {
 		status = store.CommentResolved
 	}
+	isAhead := comment.AheadOf != 0 && comment.AheadOf >= copyNumber
+	photo := comment.Photo
+	// An answer's photo shows its change, which this copy doesn't have. A first message's is all that says what it is
+	// about, so it stays.
+	if isAhead && comment.IsReply() {
+		photo = nil
+	}
 	return guestComment{
 		ID:         comment.ID,
 		PageID:     comment.PageID,
@@ -224,8 +231,8 @@ func asGuest(comment store.Comment, viewer string, copyNumber int) guestComment 
 		CreatedAt:  comment.CreatedAt,
 		ResolvedAt: comment.ResolvedAt,
 		Mine:       viewer != "" && comment.GuestID == viewer,
-		Photo:      comment.Photo,
-		IsAhead:    comment.AheadOf != 0 && comment.AheadOf >= copyNumber,
+		Photo:      photo,
+		IsAhead:    isAhead,
 	}
 }
 

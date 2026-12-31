@@ -776,6 +776,7 @@ func idOf(data []byte) string {
 var (
 	webp      = []byte("RIFF\x04\x00\x00\x00WEBPVP8 ")
 	otherWebp = []byte("RIFF\x04\x00\x00\x00WEBPVP8L")
+	afterWebp = []byte("RIFF\x04\x00\x00\x00WEBPVP8X")
 )
 
 func photoOf(image []byte) map[string]any {
@@ -816,6 +817,10 @@ func listsAndFiles(t *testing.T, client *Client, base string) {
 	owner := store.Thread{
 		ID: "c_00000001", PageID: "p_3", Author: store.AuthorUser, Body: "public", CreatedAt: store.Now(), AheadOf: 1,
 		Photo: &store.Photo{ID: idOf(webp), Width: 10, Height: 10},
+		Replies: []store.Comment{{
+			ID: "c_00000003", PageID: "p_3", ParentID: "c_00000001", Author: store.AuthorAgent, Body: "done",
+			CreatedAt: store.Now(), AheadOf: 1, Photo: &store.Photo{ID: idOf(afterWebp), Width: 10, Height: 10},
+		}},
 	}
 	private := store.Thread{ID: "c_00000002", PageID: "p_3", Author: store.AuthorUser, Body: "private", Private: true, CreatedAt: store.Now()}
 	places := map[string]store.Place{
@@ -843,9 +848,11 @@ func listsAndFiles(t *testing.T, client *Client, base string) {
 	if err == nil {
 		t.Fatal("a page was taken without the photo it names")
 	}
-	err = client.PutBlob(ctx, "p_3", BlobPhotos, idOf(webp), webp)
-	if err != nil {
-		t.Fatal(err)
+	for _, image := range [][]byte{webp, afterWebp} {
+		err = client.PutBlob(ctx, "p_3", BlobPhotos, idOf(image), image)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	err = client.Put(ctx, page)
 	if err != nil {
@@ -912,7 +919,7 @@ func guestFiles(t *testing.T, ana *visitor, reading, secret []byte) {
 	if status != http.StatusOK || body != string(webp) || header.Get("Content-Type") != "image/webp" {
 		t.Errorf("a photo: %d %v %q", status, header, body)
 	}
-	for _, path := range []string{"api/readings/" + idOf(secret), "api/readings/" + idOf(webp), "api/photos/" + idOf(reading)} {
+	for _, path := range []string{"api/readings/" + idOf(secret), "api/readings/" + idOf(webp), "api/photos/" + idOf(reading), "api/photos/" + idOf(afterWebp)} {
 		status = ana.status("GET", path, nil)
 		if status != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", path, status)
