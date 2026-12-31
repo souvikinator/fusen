@@ -69,8 +69,9 @@ doc-shots:
 	go build -trimpath -ldflags "$$(scripts/ldflags.sh $(or $(VERSION),dev))" -o dist/fusen-shots ./cmd/fusen
 	node scripts/doc-shots.mjs dist/fusen-shots
 
+# Previews stay in memory, away from the folders that get deployed.
 docs:
-	HUGO_PARAMS_DEMO="$(or $(FUSEN_DEMO_URL),http://localhost:1314/)" hugo server --source site
+	HUGO_PARAMS_DEMO="$(or $(FUSEN_DEMO_URL),http://localhost:1314/)" hugo server --renderToMemory --source site
 
 # GA_MEASUREMENT_ID is the website's Google Analytics ID, handed to Hugo as its own setting. Without one
 # the pages carry no analytics code. Only this build takes it: `make docs` previews without it.
@@ -88,7 +89,7 @@ docs-deploy: docs-build
 DEMO := --source site --config hugo.toml,../demo/hugo.toml
 
 demo:
-	HUGO_PARAMS_HOME="$(or $(FUSEN_SITE_URL),http://localhost:1313/)" hugo server --port 1314 $(DEMO)
+	HUGO_PARAMS_HOME="$(or $(FUSEN_SITE_URL),http://localhost:1313/)" hugo server --renderToMemory --port 1314 $(DEMO)
 
 demo-build:
 	$(if $(FUSEN_SITE_URL),,$(error set FUSEN_SITE_URL to the docs site's address))
