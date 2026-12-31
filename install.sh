@@ -1,5 +1,6 @@
 #!/bin/sh
 # curl -fsSL https://getfusen.dev/install.sh | sh
+# curl -fsSL https://getfusen.dev/install.sh | sh -s -- claude   (connects that agent without asking)
 # Env: FUSEN_INSTALL_DIR (default ~/.local/bin), FUSEN_UPDATE_URL (release server).
 set -eu
 
@@ -86,5 +87,9 @@ case ":$PATH:" in
 esac
 
 echo
-echo "Next, connect your agent:"
-echo "  fusen install claude   # or codex, opencode, pi, omp, hermes, all"
+# Piped in from curl, this script is what stdin holds. So fusen gets the terminal itself, if there is one, to ask on.
+input=/dev/null
+if (: </dev/tty) 2>/dev/null; then
+  input=/dev/tty
+fi
+"$dir/fusen" install "$@" <"$input"

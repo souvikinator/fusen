@@ -9,6 +9,8 @@ description: "Use fusen with Hermes Agent: a plugin starts a new turn with your 
 
 ## Connect
 
+[Installing fusen](../getting-started/) connects Hermes when you say yes. To connect by hand:
+
 ```bash
 fusen install hermes
 ```

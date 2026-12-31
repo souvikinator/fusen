@@ -11,6 +11,8 @@ description: "Use fusen with Pi and oh-my-pi: an extension starts a new turn wit
 
 ## Connect
 
+[Installing fusen](../getting-started/) connects Pi and oh-my-pi when you say yes. To connect by hand:
+
 ```bash
 fusen install pi    # or: fusen install omp
 ```

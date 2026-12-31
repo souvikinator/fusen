@@ -113,6 +113,15 @@ func exactly(count int) cobra.PositionalArgs {
 	}
 }
 
+func atMost(count int) cobra.PositionalArgs {
+	return func(_ *cobra.Command, args []string) error {
+		if len(args) > count {
+			return errUsage
+		}
+		return nil
+	}
+}
+
 func idArg(pattern *regexp.Regexp) cobra.PositionalArgs {
 	return func(_ *cobra.Command, args []string) error {
 		if len(args) != 1 || !pattern.MatchString(args[0]) {
@@ -143,7 +152,7 @@ func newRoot(ctx context.Context, a *app) *cobra.Command {
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return fmt.Errorf("%w: %w", errUsage, err) })
 	root.AddCommand(
 		openCmd(ctx, a), replyCmd(ctx, a), listCmd(ctx, a), commentsCmd(ctx, a), sharesCmd(ctx, a),
-		connectCmd(ctx, a), disconnectCmd(ctx, a), viewerCmd(a), installCmd(a), doctorCmd(ctx, a),
+		connectCmd(ctx, a), disconnectCmd(ctx, a), viewerCmd(a), installCmd(ctx, a), doctorCmd(ctx, a),
 		serveCmd(ctx, a), stopCmd(ctx, a), versionCmd(a), updateCmd(ctx, a), hookCmd(ctx, a),
 	)
 	return root

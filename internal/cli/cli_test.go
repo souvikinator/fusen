@@ -465,7 +465,7 @@ func mustListen(t *testing.T, port string) net.Listener {
 func TestUsageMistakes(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
-	for _, args := range [][]string{{"reply"}, {"reply", "not-an-id", "x"}, {"open"}, {"install", "vim"}, {"nope"}} {
+	for _, args := range [][]string{{"reply"}, {"reply", "not-an-id", "x"}, {"open"}, {"install", "vim"}, {"install", "claude", "codex"}, {"nope"}} {
 		got := w.run("", args...)
 		if got.code != 1 {
 			t.Errorf("%v: %+v", args, got)
@@ -601,7 +601,7 @@ func TestInstallAllSkipsAgentsThatAreNotHere(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := w.run("", "install", "all")
-	if got.code != 0 || !strings.Contains(got.out, "Claude Code:\n") || !strings.Contains(got.out, "Codex: not found, skipped") {
+	if got.code != 0 || !strings.Contains(got.out, "Found: Claude Code.\n") || strings.Contains(got.out, "Codex") {
 		t.Fatalf("install all: %+v", got)
 	}
 	_, err = os.Stat(filepath.Join(w.home, ".codex"))

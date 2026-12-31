@@ -25,6 +25,18 @@ spot and comment on it.
 
 When you're happy with an answer, you close the thread. Only you can.
 
+## With your team
+
+<ol class="flow">
+<li><b>You share a link</b>on your wifi or your own Cloudflare</li>
+<li><b>Your team comments</b>with no account and no fusen</li>
+<li><b>You ask the agent</b>in their thread, and it fixes the file</li>
+<li><b>You publish the update</b>and the page changes for everyone</li>
+</ol>
+
+Only you can ask the agent. What other people write reaches it only when you ask in their thread.
+See the ways to [share a page](../sharing/), or a whole [review with others](../collaborate/).
+
 ## Why fusen
 
 - **It uses your own agent.** [Claude Code](../claude-code/), [Codex](../codex/),
@@ -32,7 +44,6 @@ When you're happy with an answer, you close the thread. Only you can.
   file.
 - **Comments stay where you put them.** So does each reply.
 - **All your pages are in one place.** Press <kbd>P</kbd> to [jump to any of them](../pages/).
-- **Other people can join.** [Share a page](../sharing/) and [they comment too](../collaborate/).
 - **It works on your phone.** [Open a page on your phone](../phone/), wherever you are.
 - **It runs on your laptop.** One program, no account. Pages are kept away from your comments and
   your agent: see [Security](../security/).

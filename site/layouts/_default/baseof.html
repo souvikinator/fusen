@@ -2,6 +2,7 @@
 <html lang="en">
 <head>{{ partial "head.html" . }}</head>
 <body>
+  {{ partial "icons.html" . }}
   {{ partial "top.html" . }}
   <div class="frame layout">
     <nav class="side" id="side" aria-label="Docs">
@@ -24,6 +25,10 @@
     </aside>
   </div>
   {{ partial "foot.html" . }}
+  <template id="copy-button">
+    <button class="copy" type="button" aria-label="Copy"><svg class="ic" aria-hidden="true"><use href="#copy" /></svg></button>
+  </template>
+  <script type="module" src="{{ "docs.js" | relURL }}"></script>
   <script>
     const menu = document.querySelector('.menu');
     menu?.addEventListener('click', () => {

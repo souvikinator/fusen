@@ -207,7 +207,7 @@ func (u *updater) confirm(ctx context.Context, exe, to string, yes bool) (bool, 
 	if !u.a.interactive() {
 		return false, fmt.Errorf("%w: say --yes to update without asking", errNotAsking)
 	}
-	return u.ask.confirm(ctx, "Update fusen to "+to+"?")
+	return u.ask.confirm(ctx, "Update fusen to "+to+"?", false)
 }
 
 func (u *updater) lead(ctx context.Context, release update.Release, dir string) error {

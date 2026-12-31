@@ -286,7 +286,7 @@ func (c *connector) confirm(ctx context.Context, conn *cloudflare.Connection, ye
 	if !c.a.interactive() {
 		return false, fmt.Errorf("%w: say --yes to deploy without asking", errNotAsking)
 	}
-	return c.ask.confirm(ctx, fmt.Sprintf("Deploy %q to %s?", conn.Name, conn.AccountName))
+	return c.ask.confirm(ctx, fmt.Sprintf("Deploy %q to %s?", conn.Name, conn.AccountName), false)
 }
 
 func (c *connector) waitForWorker(ctx context.Context, conn *cloudflare.Connection) error {
