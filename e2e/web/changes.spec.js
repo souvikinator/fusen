@@ -295,8 +295,39 @@ const planWith = (...added) => `<!doctype html><title>Plan</title>
 <p id="step">Move the readers over.</p><div class="gap"></div><p>The end.</p>`;
 const ADDED = ['First, copy the rows.', 'Then count them.', 'Only then go on.'];
 
-async function planPage(site) {
-  site.write('plan.html', planWith());
+// Keeps what fusen tells the framed page. What it holds as the page reloads is what it was told by then, so a test edits
+// the file only after that.
+const listenInPage = (review) =>
+  review.frame.locator('html').evaluate((html) => {
+    const win = html.ownerDocument.defaultView;
+    win.heard = [];
+    win.addEventListener('message', ({ data }) => {
+      win.heard.push(data);
+    });
+  });
+const untilPageHeardOfOpening = (review) =>
+  expect
+    .poll(async () => {
+      const heard = await review.frame.locator('html').evaluate((html) => html.ownerDocument.defaultView.heard);
+      return heard.some(({ fusen, id }) => fusen === 'open' && Boolean(id));
+    })
+    .toBe(true);
+
+// The middle of a pin, which an open one growing doesn't move.
+const heightOfPin = async (pin) => {
+  const box = await pin.boundingBox();
+  return box && box.y + box.height / 2;
+};
+const expectStillAt = (pin, before) =>
+  expect
+    .poll(async () => {
+      const now = await heightOfPin(pin);
+      return now === null ? null : Math.abs(now - before);
+    }, 'the pin is where it was in the window')
+    .toBeLessThanOrEqual(1);
+
+async function planPage(site, tail = '') {
+  site.write('plan.html', planWith() + tail);
   const review = await site.open('plan.html');
   await review.post({ body: 'When?', anchor: { selector: '#step' } });
   await expect(review.pins).toHaveCount(1);
@@ -305,31 +336,51 @@ async function planPage(site) {
   return review;
 }
 
-async function editAbove(site, review) {
-  site.write('plan.html', planWith(...ADDED));
+async function editAbove(site, review, tail = '') {
+  site.write('plan.html', planWith(...ADDED) + tail);
   await expect(review.frame.getByText('Only then go on.')).toBeAttached();
 }
 
 test('an open comment stays where it was in the window when the page is edited above it', async ({ site }) => {
   const review = await planPage(site);
+  await listenInPage(review);
   await review.pin(1).click();
   await expect(review.card).toBeVisible();
-  // The middle of a pin, which an open one growing doesn't move.
-  const heightOfPin = async () => {
-    const pin = await review.pin(1).boundingBox();
-    return pin && pin.y + pin.height / 2;
-  };
-  const before = await heightOfPin();
+  await untilPageHeardOfOpening(review);
+  const before = await heightOfPin(review.pin(1));
 
   await editAbove(site, review);
 
-  const moved = async () => {
-    const now = await heightOfPin();
-    return now === null ? null : Math.abs(now - before);
-  };
-  await expect.poll(moved, 'the pin is where it was in the window').toBeLessThanOrEqual(1);
+  await expectStillAt(review.pin(1), before);
   await expect(review.card).toBeInViewport({ ratio: 1 });
   expect(await review.scrolledTo(), 'the page scrolled by what came above').toBeGreaterThan(650 + 3 * 300);
+});
+
+test('an open comment stays put on a page that finishes loading late', async ({ site, page }) => {
+  const picture = '<img src="slow.svg" width="10" height="10" alt="">';
+  site.write('slow.svg', '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
+  let gate = Promise.resolve();
+  await page.route('**/slow.svg', async (route) => {
+    await gate;
+    await route.continue();
+  });
+  const review = await planPage(site, picture);
+  await listenInPage(review);
+  await review.pin(1).click();
+  await untilPageHeardOfOpening(review);
+  const before = await heightOfPin(review.pin(1));
+  const held = Promise.withResolvers();
+  gate = held.promise;
+
+  await editAbove(site, review, picture);
+  await expectStillAt(review.pin(1), before);
+  held.resolve();
+
+  const readiness = () => review.frame.locator('html').evaluate((html) => html.ownerDocument.readyState);
+  await expect.poll(readiness).toBe('complete');
+  // Chrome restores a scroll once everything is in. Nothing says it won't any more, so this gives it a while.
+  await page.waitForTimeout(1000);
+  await expectStillAt(review.pin(1), before);
 });
 
 test('with no comment open, an edit keeps the scroll number', async ({ site }) => {
