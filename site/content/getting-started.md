@@ -17,8 +17,8 @@ Paste this into your coding agent:
 
 It installs fusen and connects itself. It shows you what will change and asks first.
 
-> Added the [plugin or skill](../plugin/) already? Then your agent offers to install fusen when it
-> writes a page.
+> Added the [plugin or skill](../plugin/) already? You still need this step once: the plugin only teaches
+> your agent how to use fusen.
 
 ## Manual installation
 

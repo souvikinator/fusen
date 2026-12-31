@@ -38,7 +38,9 @@ GitHub release.
 
 The plugin has the same version. Before a release, set it in `plugins/fusen/plugin.json` and run
 `make plugin-packages`. If the plugin's text changed since the last release, publish it after the
-release too:
+release too. The plugin's README names one release with its
+checksums. An older one still works, because `fusen update` brings it up to date, so raise it when you
+publish the plugin again.
 
 - **Pi**: `npm publish dist/pi-fusen`.
 - **Hermes**: open a pull request on `NousResearch/hermes-agent` that sets `sha` and `version` in

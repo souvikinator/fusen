@@ -26,6 +26,18 @@ finds your agent and asks before it connects it. Then start a new session.
 
 Connecting adds the hooks that bring your questions back to the agent. This plugin has no hooks of its own.
 
+To install a fixed version and check it yourself, download the file for your computer from
+[v0.1.8](https://github.com/souvikinator/fusen/releases/tag/v0.1.8) and compare its SHA-256:
+
+| File                              | SHA-256                                                            |
+| --------------------------------- | ------------------------------------------------------------------ |
+| `fusen_0.1.8_darwin_arm64.tar.gz` | `31664ec3303e31b4e458abd88019bd9bd0b2f8c4160a5e14524901cee3651d92` |
+| `fusen_0.1.8_darwin_amd64.tar.gz` | `855c2cafdb27bf2dce2276836fee96e8dff9a89411c8d440d269c446689d2ebc` |
+| `fusen_0.1.8_linux_arm64.tar.gz`  | `55866b128affdc51e14ac14cf335be1003c97834c05eeea9e224e986d67e44e2` |
+| `fusen_0.1.8_linux_amd64.tar.gz`  | `4d75ff18ac81a5b3567b9e7ae06adcf922b7ed45637760ab4a99413a900d141a` |
+
+Unpack it, move `fusen` to a folder on your `PATH`, and run `fusen install`.
+
 ## Try it
 
 - "Write up yesterday's checkout outage as rca.html and open it with fusen."
@@ -51,10 +63,8 @@ Connecting adds the hooks that bring your questions back to the agent. This plug
 
 ## Good to know
 
-- The skill has your agent run one program, fusen: `fusen open`, `reply`, `list`, `comments` and `doctor`. If fusen is
-  missing, the agent asks you first. On a yes it runs fusen's install script,
-  `curl -fsSL https://getfusen.dev/install.sh | sh`, which downloads fusen and connects that agent. It downloads
-  nothing else.
+- The skill has your agent run one program, fusen: `fusen open`, `reply`, `list`, `comments` and `doctor`. It downloads
+  nothing. If fusen is missing, the agent gives you the link above and leaves the installing to you.
 - The first `fusen open` starts fusen in the background on your computer. It keeps running, so comments can arrive, until
   you run `fusen stop`. It shows the page and the files beside it from your disk.
 - fusen asks GitHub for a new version a few times a day. It only looks: you update with
