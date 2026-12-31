@@ -92,12 +92,12 @@ function placesIn(root, tree) {
 
 const allIn = (root) => [root.body, ...root.body.querySelectorAll('*')];
 
-// Tells the elements the page's file has from those added to it. A page without scripts of its own has no tree: its
-// file has what is in it now, as it has just loaded. What comes later is somebody else's, like a helper of a browser
-// extension, and no part of the page. A page it frames is a file of its own.
+// Tells the elements the page's file has from those added to it. Its root is always its own. A page without scripts of
+// its own has no tree: its file has what is in it now, as it has just loaded. What comes later is somebody else's, like
+// a helper of a browser extension, and no part of the page. A page it frames is a file of its own.
 export function writtenBy(root, tree) {
-  const own = tree.length === 0 ? allIn(root) : partsOf(root.body, tree).map(({ element }) => element);
-  const written = new Set(own);
+  const inBody = tree.length === 0 ? allIn(root) : partsOf(root.body, tree).map(({ element }) => element);
+  const written = new Set([root.documentElement, ...inBody]);
   return (element) => element.ownerDocument !== root || written.has(element);
 }
 

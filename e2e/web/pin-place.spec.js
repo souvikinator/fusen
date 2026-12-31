@@ -162,29 +162,36 @@ function addHelper(body, look) {
 
 const dropHelper = (body) => body.querySelector('#helper').remove();
 
-test('a pin in the margin stays there when something that is not the page’s comes into it and leaves it', async ({
-  site,
-  page,
-}) => {
-  const { review, pins } = await openPage(site, page, REPORT);
-  const body = review.frame.locator('body');
-  const intro = await pins.boxOf('#intro');
-  const [before, during] = [
-    { x: 10, y: intro.y + 10 },
-    { x: 14, y: intro.y + 40 },
-  ];
+const WITH_A_SCRIPT = `${REPORT}<script>document.title = 'Orders this week';</script>`;
 
-  await pins.commentAt(before, 'Before the helper came');
-  await body.evaluate(addHelper, HELPER);
-  await pins.commentAt(during, 'While the helper was there');
-  await pins.expectPinAt(1, () => before);
-  await pins.expectPinAt(2, () => during);
+for (const [kind, html] of [
+  ['without scripts', REPORT],
+  ['with a script', WITH_A_SCRIPT],
+]) {
+  test(`a pin in the margin of a page ${kind} stays there when something not the page’s comes and goes`, async ({
+    site,
+    page,
+  }) => {
+    const { review, pins } = await openPage(site, page, html);
+    const body = review.frame.locator('body');
+    const intro = await pins.boxOf('#intro');
+    const [before, during] = [
+      { x: 10, y: intro.y + 10 },
+      { x: 14, y: intro.y + 40 },
+    ];
 
-  await body.evaluate(dropHelper);
-  await review.open();
-  await pins.expectPinAt(1, () => before);
-  await pins.expectPinAt(2, () => during);
-});
+    await pins.commentAt(before, 'Before the helper came');
+    await body.evaluate(addHelper, HELPER);
+    await pins.commentAt(during, 'While the helper was there');
+    await pins.expectPinAt(1, () => before);
+    await pins.expectPinAt(2, () => during);
+
+    await body.evaluate(dropHelper);
+    await review.open();
+    await pins.expectPinAt(1, () => before);
+    await pins.expectPinAt(2, () => during);
+  });
+}
 
 test('a click on a picture or a shape keeps its place on it', async ({ site, page }) => {
   const { review, pins } = await openPage(site, page, PICTURES);

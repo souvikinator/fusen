@@ -15,6 +15,7 @@ function pageOf(...children) {
   const within = (element) => [element, ...element.children.flatMap((child) => within(child))];
   const body = own({ children });
   root.body = Object.assign(body, { querySelectorAll: () => within(body).slice(1) });
+  root.documentElement = { ownerDocument: root, children: [body] };
   return root;
 }
 
@@ -38,6 +39,12 @@ test('a page with scripts has the elements in the places its file names', () => 
   const isWritten = writtenBy(page, [0, 1, [1, 2, [0, 3]]]);
   const told = [page.body, drawn, intro, word].map((element) => isWritten(element));
   assert.deepEqual(told, [true, false, true, true]);
+});
+
+test('the root of a page is its own, with scripts or without', () => {
+  const page = pageOf(part());
+  assert.equal(writtenBy(page, [])(page.documentElement), true);
+  assert.equal(writtenBy(page, [0, 1])(page.documentElement), true);
 });
 
 test('what a framed page holds is that page’s own', () => {
