@@ -77,6 +77,11 @@ const STEPS = [
       );
     `);
   },
+  (sql) => {
+    // Earlier releases kept what a sync said of pages they no longer had.
+    sql.exec('DELETE FROM people WHERE page_id NOT IN (SELECT id FROM pages)');
+    sql.exec('DELETE FROM agents WHERE page_id NOT IN (SELECT id FROM pages)');
+  },
 ];
 
 export function migrate(sql, steps = STEPS) {

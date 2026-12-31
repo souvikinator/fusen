@@ -260,6 +260,10 @@ func TestWorkerOnWrangler(t *testing.T) {
 	}
 
 	answer = phoneLink(t, client, answer, ana, ben)
+	left := say(t, ana, "left before the link ended", "")
+	if ana.status("PUT", "api/comments/"+left+"/photo", photoOf(otherWebp)) != http.StatusOK {
+		t.Error("its photo was refused")
+	}
 
 	_, err = client.Sync(ctx, &SyncRequest{Instance: answer.Instance, Ack: answer.Rev, Threads: nothing, Limits: config.Limits{TabsPerPage: 2, CommentsPerMinute: 2}})
 	if err != nil {
@@ -293,6 +297,7 @@ func TestWorkerOnWrangler(t *testing.T) {
 	if err == nil {
 		t.Errorf("a tab on an expired page should be closed, got %q", message)
 	}
+	expiredKeepsWhatWaits(t, client, answer, left)
 	err = client.Delete(ctx, "p_1")
 	if err != nil {
 		t.Fatal(err)
@@ -304,6 +309,119 @@ func TestWorkerOnWrangler(t *testing.T) {
 	message, err = receiveOrClose(dial(t, SocketURL(ana.link)+"api/socket", base))
 	if err == nil {
 		t.Errorf("a socket on a deleted page should be closed, got %q", message)
+	}
+	alarmCleansUp(t, client, base)
+}
+
+// expiredKeepsWhatWaits checks an expired page with a comment fusen has not taken: fusen still gets it, and the page
+// can't be extended or opened on a phone.
+func expiredKeepsWhatWaits(t *testing.T, client *Client, answer SyncResponse, waiting string) {
+	t.Helper()
+	ctx := context.Background()
+	got, err := client.Sync(ctx, &SyncRequest{Instance: answer.Instance, Ack: answer.Rev})
+	if err != nil || !slices.ContainsFunc(got.Entries, func(entry Entry) bool { return entry.ID == waiting }) {
+		t.Errorf("a comment left before the link ended: %+v %v", got, err)
+	}
+	photo, err := client.Blob(ctx, "p_1", BlobPhotos, idOf(otherWebp))
+	if err != nil || !bytes.Equal(photo, otherWebp) {
+		t.Errorf("its photo: %q %v", photo, err)
+	}
+	later := time.Now().Add(time.Hour)
+	err = client.SetExpiry(ctx, "p_1", &later)
+	if err == nil {
+		t.Error("an expired page was extended")
+	}
+	err = client.SetPhone(ctx, "p_1", strings.Repeat("a", 64))
+	if err == nil {
+		t.Error("an expired page was opened on a phone")
+	}
+}
+
+// alarmCleansUp ends a link and syncs nothing: only the Worker's alarm can empty the page. A comment still on its way
+// then is refused.
+func alarmCleansUp(t *testing.T, client *Client, base string) {
+	t.Helper()
+	ctx := context.Background()
+	token := strings.Repeat("a", 43)
+	err := client.PutBlob(ctx, "p_4", BlobPhotos, idOf(webp), webp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = client.Put(ctx, &Page{
+		ID: "p_4", Token: token, Title: "Plan", Version: 1, Shell: []byte("<html><body>shell</body></html>"),
+		Content: []byte("<body></body>"), ShellPolicy: "default-src 'self'", ContentPolicy: "sandbox",
+		Threads: []store.Thread{{
+			ID: "c_00000001", PageID: "p_4", Author: store.AuthorUser, Body: "public", CreatedAt: store.Now(),
+			Photo: &store.Photo{ID: idOf(webp), Width: 10, Height: 10},
+		}},
+		Places: map[string]store.Place{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ana := &visitor{t: t, link: base + "/s/" + token + "/"}
+	ana.do("GET", "", nil, nil)
+	finish := slowComment(t, ana)
+	ana.view()
+
+	past := time.Now().Add(-time.Minute)
+	err = client.SetExpiry(ctx, "p_4", &past)
+	if err != nil {
+		t.Fatal(err)
+	}
+	isEmptied := func() bool {
+		there, failed := client.Blobs(ctx, "p_4")
+		return failed == nil && len(there.Photos) == 0
+	}
+	if !eventually(isEmptied) {
+		t.Fatal("the alarm did not empty an expired page")
+	}
+	gone := ana.status("GET", "", nil)
+	if gone != http.StatusGone {
+		t.Errorf("an expired link with nothing waiting: %d, want 410", gone)
+	}
+	status := finish()
+	got, err := client.Sync(ctx, &SyncRequest{})
+	if err != nil || status == http.StatusOK || slices.ContainsFunc(got.Entries, func(entry Entry) bool { return entry.PageID == "p_4" }) {
+		t.Errorf("a comment that arrived after the link ended: %d %+v %v", status, got, err)
+	}
+}
+
+// slowComment starts a comment and holds its body back until finish is called, which returns the answer's status.
+func slowComment(t *testing.T, who *visitor) (finish func() int) {
+	t.Helper()
+	body, send := io.Pipe()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, who.link+"api/comments", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Fusen", "1")
+	req.Header.Set("Cookie", who.cookie)
+	answered := make(chan int, 1)
+	go func() {
+		resp, failed := http.DefaultClient.Do(req)
+		if failed != nil {
+			t.Error(failed)
+			answered <- 0
+			return
+		}
+		_ = resp.Body.Close()
+		answered <- resp.StatusCode
+	}()
+	_, err = send.Write([]byte(`{"body":`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() int {
+		_, err := send.Write([]byte(`"too late"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = send.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return <-answered
 	}
 }
 

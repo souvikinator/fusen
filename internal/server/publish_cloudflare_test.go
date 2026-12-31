@@ -21,6 +21,7 @@ import (
 
 	"github.com/souvikinator/fusen/internal/cloudflare"
 	"github.com/souvikinator/fusen/internal/config"
+	"github.com/souvikinator/fusen/internal/people"
 	"github.com/souvikinator/fusen/internal/sessions"
 	"github.com/souvikinator/fusen/internal/store"
 )
@@ -32,16 +33,18 @@ type fakeWorker struct {
 	url      string
 	instance int64
 
-	mu        sync.Mutex
-	pages     map[string]fakePage
-	expiry    map[string]any
-	phones    map[string]string
-	deleted   []string
-	inbox     []cloudflare.Entry
-	acks      []int64
-	pushed    map[string][]store.Thread
-	agents    map[string]cloudflare.Agent
-	limits    config.Limits
+	mu      sync.Mutex
+	pages   map[string]fakePage
+	expiry  map[string]any
+	phones  map[string]string
+	deleted []string
+	inbox   []cloudflare.Entry
+	acks    []int64
+	pushed  map[string][]store.Thread
+	agents  map[string]cloudflare.Agent
+	limits  config.Limits
+	// asked is the last sync's request.
+	asked     cloudflare.SyncRequest
 	sockets   []*websocket.Conn
 	failSyncs int
 	// midSync, when set, runs once, while the next sync is on its way.
@@ -214,7 +217,7 @@ func (f *fakeWorker) sync(w http.ResponseWriter, r *http.Request) {
 	if req.Instance != f.instance {
 		req.Ack = 0
 	}
-	f.acks, f.limits = append(f.acks, req.Ack), req.Limits
+	f.acks, f.limits, f.asked = append(f.acks, req.Ack), req.Limits, req
 	answer := cloudflare.SyncResponse{Instance: f.instance, Entries: []cloudflare.Entry{}, Rev: req.Ack, Pages: []string{}}
 	for pageID, threads := range req.Threads {
 		if pageID == f.lacking || !f.hasBlobs(pageID, threads, req.Places[pageID]) {
@@ -765,6 +768,49 @@ func TestADisconnectedPlaceDoesntHoldThePublish(t *testing.T) {
 	status, out = h.publish(id)
 	if status != http.StatusOK || out.Version.Number != 2 || len(out.Missed) != 0 {
 		t.Errorf("publishing after turning the link off: %d %+v", status, out)
+	}
+}
+
+func TestAnExpiredPageIsAskedForItsWaitingCommentsForThirtyDays(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	worker := newFakeWorker(t)
+	worker.connect(h.server)
+	id := h.open("plan.html", "<p>x</p>")
+	h.publish(id, targetCloudflare)
+	record, _ := h.server.store.CloudflareOf(id)
+	syncAfter := func(sinceExpiry time.Duration, commentID string) bool {
+		t.Helper()
+		record.ExpiresAt = &store.Time{Time: time.Now().Add(-sinceExpiry)}
+		err := h.server.store.SetCloudflare(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		worker.write(entryFor(id, commentID))
+		// As if it had told that someone was here and nothing of the agent, so there is news of both.
+		h.server.cloudSync.mu.Lock()
+		delete(h.server.cloudSync.toldAgents, id)
+		h.server.cloudSync.toldPeople[id] = []people.Person{people.Owner(people.AtLaptop)}
+		h.server.cloudSync.mu.Unlock()
+		err = h.server.cloudSync.sync(context.Background(), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, isTaken := h.server.store.Comment(commentID)
+		return isTaken
+	}
+
+	if !syncAfter(30*24*time.Hour-time.Minute, "c_0000000a") {
+		t.Error("a comment left before the link ended was not taken within 30 days")
+	}
+	worker.seen(func() {
+		asked := worker.asked
+		if len(asked.Threads) != 0 || len(asked.People) != 0 || len(asked.Agents) != 0 {
+			t.Errorf("sent for an ended page: lists %v, people %v, agents %v", asked.Threads, asked.People, asked.Agents)
+		}
+	})
+	if syncAfter(30*24*time.Hour, "c_0000000b") {
+		t.Error("the Worker was still asked for the page after 30 days")
 	}
 }
 

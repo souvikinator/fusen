@@ -11,6 +11,7 @@ export default {
   "photoSide": 8192,
   "photoLines": 200,
   "photoShowsRunes": 16,
+  "waitingDays": 30,
   "page": {
     "commentsPerMinute": 120,
     "commentsPerPage": 2000,

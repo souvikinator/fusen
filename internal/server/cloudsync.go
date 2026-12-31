@@ -15,14 +15,14 @@ import (
 	"github.com/souvikinator/fusen/internal/config"
 	"github.com/souvikinator/fusen/internal/people"
 	"github.com/souvikinator/fusen/internal/store"
+	"github.com/souvikinator/fusen/web"
 )
 
 const (
-	retryAfter      = time.Second
-	retryMax        = 5 * time.Minute
-	lookAgain       = 5 * time.Minute
-	syncSettle      = time.Second
-	syncAfterExpiry = 24 * time.Hour
+	retryAfter = time.Second
+	retryMax   = 5 * time.Minute
+	lookAgain  = 5 * time.Minute
+	syncSettle = time.Second
 )
 
 var errLackingFiles = errors.New("the Worker lacks files of some pages, so it did not take their lists")
@@ -249,8 +249,9 @@ func (c *cloudSync) isGone(pageID string) bool {
 
 func (s *Server) pagesToSync(now time.Time, conn *cloudflare.Connection) []string {
 	var pages []string
+	waiting := time.Duration(web.Limits().WaitingDays) * 24 * time.Hour
 	for _, record := range s.store.CloudflarePages() {
-		if onWorker(&record, conn) && (record.ExpiresAt == nil || now.Before(record.ExpiresAt.Add(syncAfterExpiry))) {
+		if onWorker(&record, conn) && (record.ExpiresAt == nil || now.Before(record.ExpiresAt.Add(waiting))) {
 			pages = append(pages, record.PageID)
 		}
 	}
@@ -362,7 +363,13 @@ func (c *cloudSync) news(pages []string, limits config.Limits) (*cloudflare.Sync
 		People: map[string][]people.Person{}, Agents: map[string]cloudflare.Agent{}, Limits: limits,
 	}
 	sums := map[string][sha256.Size]byte{}
+	now := time.Now()
 	for _, pageID := range pages {
+		// The Worker takes nothing for an ended page. It is synced only for the comments left before.
+		record, ok := c.s.store.CloudflareOf(pageID)
+		if ok && isExpired(record.ExpiresAt, now) {
+			continue
+		}
 		here := c.s.peopleHere(pageID)
 		if !slices.Equal(here, c.toldPeople[pageID]) {
 			req.People[pageID] = here

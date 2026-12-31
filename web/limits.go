@@ -53,6 +53,9 @@ type SharedLimits struct {
 	PhotoSide       int `json:"photoSide"`
 	PhotoLines      int `json:"photoLines"`
 	PhotoShowsRunes int `json:"photoShowsRunes"`
+	// WaitingDays is how long after a link expires the laptop still asks the Worker for the comments left before,
+	// and the Worker keeps them.
+	WaitingDays int `json:"waitingDays"`
 }
 
 // Limits is SharedLimits, read once from the embedded limits.js.

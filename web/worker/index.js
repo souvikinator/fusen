@@ -22,11 +22,9 @@ import {
   askOf,
   BLOB_BYTES,
   blobId,
-  cleanAgent,
   cleanAnchor,
   cleanBody,
   cleanName,
-  cleanPeople,
   find,
   firstMessage,
   guestDeletion,
@@ -63,6 +61,19 @@ import {
   WITHDRAWN,
   writeBuckets,
 } from './rules.js';
+import {
+  blobIds,
+  cleanUp,
+  deletePage,
+  dropUnnamedBlobs,
+  hasBlobs,
+  inboxOf,
+  isLive,
+  keepPlaces,
+  nextDue,
+  placesOf,
+  takeNews,
+} from './pages.js';
 import { migrate } from './schema.js';
 
 const PART_BYTES = 1 << 20;
@@ -172,8 +183,9 @@ export class Pages extends DurableObject {
         return this.setExpiry(id, await readJson(request, LIMITS.ownerRequestBytes));
       }
       case 'DELETE /_owner/pages/:id': {
-        this.storage.transactionSync(() => this.deleteRows(id));
+        this.storage.transactionSync(() => deletePage(this.sql, id));
         this.closeLink(id);
+        await this.schedule();
         return json(200, { deleted: id });
       }
       case 'PUT /_owner/pages/:id/phone': {
@@ -187,7 +199,9 @@ export class Pages extends DurableObject {
         return json(200, { deleted: id });
       }
       case 'POST /_owner/sync': {
-        return json(200, this.sync(await readJson(request, LIMITS.ownerRequestBytes)));
+        const answer = this.sync(await readJson(request, LIMITS.ownerRequestBytes));
+        await this.schedule();
+        return json(200, answer);
       }
       default: {
         return this.ownerBlobs(request, url.pathname);
@@ -203,7 +217,7 @@ export class Pages extends DurableObject {
     const [, pageId, kind, id] = route;
     switch (`${request.method} ${kind ? 'one' : 'all'}`) {
       case 'GET all': {
-        return json(200, this.blobIds(pageId));
+        return json(200, blobIds(this.sql, pageId));
       }
       case 'GET one': {
         const data = this.blob(pageId, kind, id);
@@ -232,72 +246,6 @@ export class Pages extends DurableObject {
     return row?.data;
   }
 
-  blobIds(pageId) {
-    const ids = { readings: [], photos: [] };
-    for (const { kind, id } of this.rows('SELECT kind, id FROM blobs WHERE page_id = ?', pageId)) {
-      ids[kind].push(id);
-    }
-    return ids;
-  }
-
-  // A page's lists are taken only when every blob they name is here, so nobody is told of one they can't get.
-  hasBlobs(pageId, threads, places) {
-    const kept = this.blobIds(pageId);
-    const named = namedBlobs(messagesIn(threads), Object.values(places));
-    return Object.entries(named).every(([kind, ids]) => ids.every((id) => kept[kind].includes(id)));
-  }
-
-  // Call inside a transaction, once the page's threads are stored.
-  keepPlaces(pageId, places) {
-    this.sql.exec('DELETE FROM places WHERE page_id = ?', pageId);
-    for (const [commentId, place] of Object.entries(places)) {
-      this.sql.exec(
-        'INSERT INTO places (page_id, comment_id, place) VALUES (?, ?, ?)',
-        pageId,
-        commentId,
-        JSON.stringify(place),
-      );
-    }
-  }
-
-  placesKept(pageId) {
-    const rows = this.rows('SELECT comment_id, place FROM places WHERE page_id = ?', pageId);
-    return Object.fromEntries(rows.map((row) => [row.comment_id, JSON.parse(row.place)]));
-  }
-
-  dropUnnamedBlobs(pageId) {
-    const [page] = this.rows('SELECT threads FROM pages WHERE id = ?', pageId);
-    const entries = this.inbox(pageId);
-    const named = namedBlobs(
-      [...messagesIn(page ? JSON.parse(page.threads) : []), ...entries],
-      [...Object.values(this.placesKept(pageId)), ...entries.flatMap((entry) => entry.place ?? [])],
-    );
-    const kept = Object.entries(this.blobIds(pageId));
-    const unnamed = kept.flatMap(([kind, ids]) =>
-      ids.filter((id) => !named[kind].includes(id)).map((id) => [kind, id]),
-    );
-    for (const [kind, id] of unnamed) {
-      this.sql.exec('DELETE FROM blobs WHERE page_id = ? AND kind = ? AND id = ?', pageId, kind, id);
-    }
-  }
-
-  // Call inside a transaction. False when a blob they name is missing: then nothing of them is taken.
-  takeLists(pageId, threads, places) {
-    if (!this.hasBlobs(pageId, threads, places)) {
-      return false;
-    }
-    const updated = this.sql.exec(
-      'UPDATE pages SET threads = ?, revision = revision + 1 WHERE id = ?',
-      JSON.stringify(threads),
-      pageId,
-    );
-    if (updated.rowsWritten > 0) {
-      this.keepPlaces(pageId, places);
-    }
-    this.dropUnnamedBlobs(pageId);
-    return true;
-  }
-
   async putPage(pageId, form) {
     const meta = pageMeta(form.get('meta'));
     const expiresAt = expiryOf(meta.expiresAt);
@@ -308,7 +256,7 @@ export class Pages extends DurableObject {
       if (owner && owner.id !== pageId) {
         throw new HttpError(409, 'another page has this link');
       }
-      if (!this.hasBlobs(pageId, meta.threads, meta.places)) {
+      if (!hasBlobs(this.sql, pageId, meta.threads, meta.places)) {
         throw new HttpError(409, 'the page names a file the Worker does not have');
       }
       this.sql.exec(
@@ -330,12 +278,13 @@ export class Pages extends DurableObject {
         JSON.stringify(meta.threads),
         meta.source,
       );
-      this.keepPlaces(pageId, meta.places);
-      this.dropUnnamedBlobs(pageId);
+      keepPlaces(this.sql, pageId, meta.places);
+      dropUnnamedBlobs(this.sql, pageId);
       this.sql.exec('DELETE FROM files WHERE page_id = ?', pageId);
       this.putFile(pageId, 'shell', shell);
       this.putFile(pageId, 'content', content);
     });
+    await this.schedule();
     this.tellGuests(pageId, 'reload');
     return json(200, { published: pageId });
   }
@@ -348,12 +297,14 @@ export class Pages extends DurableObject {
     }
   }
 
-  setExpiry(pageId, { expiresAt }) {
-    const at = expiryOf(expiresAt);
-    const updated = this.sql.exec('UPDATE pages SET expires_at = ? WHERE id = ?', at, pageId);
-    if (updated.rowsWritten === 0) {
+  async setExpiry(pageId, { expiresAt }) {
+    // An expired page has no copy to extend: only publishing brings the link back.
+    if (!isLive(this.sql, pageId, Date.now())) {
       return json(404, { error: 'no such page' });
     }
+    const at = expiryOf(expiresAt);
+    this.sql.exec('UPDATE pages SET expires_at = ? WHERE id = ?', at, pageId);
+    await this.schedule();
     if (at !== null && at <= Date.now()) {
       this.closeLink(pageId);
     }
@@ -364,7 +315,7 @@ export class Pages extends DurableObject {
     if (!/^[\da-f]{64}$/.test(codeHash ?? '')) {
       return json(400, { error: 'bad code' });
     }
-    if (this.rows('SELECT id FROM pages WHERE id = ?', pageId).length === 0) {
+    if (!isLive(this.sql, pageId, Date.now())) {
       return json(404, { error: 'no such page' });
     }
     const [before] = this.rows('SELECT device FROM phones WHERE page_id = ?', pageId);
@@ -382,52 +333,29 @@ export class Pages extends DurableObject {
     return json(200, { phone: pageId });
   }
 
-  deleteRows(pageId) {
-    this.sql.exec('DELETE FROM pages WHERE id = ?', pageId);
-    this.sql.exec('DELETE FROM files WHERE page_id = ?', pageId);
-    this.sql.exec('DELETE FROM inbox WHERE page_id = ?', pageId);
-    this.sql.exec('DELETE FROM phones WHERE page_id = ?', pageId);
-    this.sql.exec('DELETE FROM replaced_phones WHERE page_id = ?', pageId);
-    this.sql.exec('DELETE FROM people WHERE page_id = ?', pageId);
-    this.sql.exec('DELETE FROM agents WHERE page_id = ?', pageId);
-    this.sql.exec('DELETE FROM blobs WHERE page_id = ?', pageId);
-    this.sql.exec('DELETE FROM places WHERE page_id = ?', pageId);
-  }
-
   sync({ instance, ack, threads, places, people, agents, limits }) {
     const self = this.number('instance');
     const acknowledged = instance === self ? Number(ack) || 0 : 0;
-    const changed = Object.entries(threads ?? {});
-    const moved = Object.entries(people ?? {}).map(([pageId, list]) => [pageId, cleanPeople(list)]);
-    const turned = Object.entries(agents ?? {}).map(([pageId, agent]) => [pageId, cleanAgent(agent)]);
-    let expired = [];
-    const taken = [];
-    const missing = [];
+    let news;
+    let ended = [];
     this.storage.transactionSync(() => {
       this.sql.exec('DELETE FROM inbox WHERE rev <= ?', acknowledged);
       this.saveLimits(limits);
-      for (const [pageId, list] of changed) {
-        (this.takeLists(pageId, list, places[pageId]) ? taken : missing).push(pageId);
-      }
-      for (const [pageId, list] of moved) {
-        this.sql.exec('INSERT OR REPLACE INTO people (page_id, list) VALUES (?, ?)', pageId, JSON.stringify(list));
-      }
-      for (const [pageId, agent] of turned) {
-        this.sql.exec('INSERT OR REPLACE INTO agents (page_id, agent) VALUES (?, ?)', pageId, JSON.stringify(agent));
-      }
-      expired = this.purgeExpired();
+      const now = Date.now();
+      news = takeNews(this.sql, { threads, places, people, agents }, now);
+      ended = cleanUp(this.sql, now);
     });
-    for (const pageId of taken) {
+    for (const pageId of news.taken) {
       this.tellGuests(pageId, 'threads');
     }
-    for (const [pageId] of moved) {
+    for (const pageId of news.moved) {
       this.tellGuests(pageId, 'people');
     }
-    for (const [pageId] of turned) {
+    for (const pageId of news.turned) {
       this.tellPhone(pageId, 'agent');
     }
-    for (const { id } of expired) {
-      this.closeLink(id);
+    for (const pageId of ended) {
+      this.closeLink(pageId);
     }
     const waiting = this.rows('SELECT entry FROM inbox ORDER BY first_rev');
     this.sql.exec(`INSERT OR REPLACE INTO numbers (name, value) VALUES ('handed', ?)`, this.number('rev'));
@@ -436,7 +364,7 @@ export class Pages extends DurableObject {
       instance: self,
       entries: waiting.map((row) => JSON.parse(row.entry)),
       rev: this.number('rev'),
-      missing,
+      missing: news.missing,
       pages,
       people: Object.fromEntries(pages.map((id) => [id, this.peopleHere(id)]).filter(([, list]) => list.length > 0)),
     };
@@ -484,15 +412,18 @@ export class Pages extends DurableObject {
     }
   }
 
-  purgeExpired() {
-    const expired = this.rows(
-      'SELECT id FROM pages WHERE expires_at < ? AND id NOT IN (SELECT page_id FROM inbox)',
-      Date.now(),
-    );
-    for (const { id } of expired) {
-      this.deleteRows(id);
+  // The one alarm, for the next thing due. Call whenever that moment can have changed.
+  schedule() {
+    const at = nextDue(this.sql);
+    return at === null ? this.storage.deleteAlarm() : this.storage.setAlarm(at);
+  }
+
+  async alarm() {
+    const ended = this.storage.transactionSync(() => cleanUp(this.sql, Date.now()));
+    for (const pageId of ended) {
+      this.closeLink(pageId);
     }
-    return expired;
+    await this.schedule();
   }
 
   limits() {
@@ -769,19 +700,14 @@ export class Pages extends DurableObject {
     });
   }
 
-  inbox(pageId) {
-    const rows = this.rows('SELECT entry FROM inbox WHERE page_id = ? ORDER BY first_rev', pageId);
-    return rows.map((row) => JSON.parse(row.entry));
-  }
-
   threads(page) {
-    return merge(JSON.parse(page.threads), this.inbox(page.id));
+    return merge(JSON.parse(page.threads), inboxOf(this.sql, page.id));
   }
 
   // What this viewer sees of the page: the view and the files it may be given both go by it.
   shownTo(page, viewer) {
-    const inbox = this.inbox(page.id);
-    const lists = { threads: merge(JSON.parse(page.threads), inbox), places: this.placesKept(page.id), inbox };
+    const inbox = inboxOf(this.sql, page.id);
+    const lists = { threads: merge(JSON.parse(page.threads), inbox), places: placesOf(this.sql, page.id), inbox };
     const copy = { version: page.version, source: page.source };
     return viewOf(lists, { viewer, isOwner: this.isOwner(page, viewer), ...copy });
   }
@@ -837,6 +763,8 @@ export class Pages extends DurableObject {
 
   add(writer, input, sent) {
     const { page, viewer, threads, isOwner } = writer;
+    // Asked again after the waiting: the link may have ended meanwhile, and nothing is stored for an ended one.
+    this.pageAt(page.token);
     mayAdd(threads, isOwner ? null : viewer, this.limits());
     const { isAsked, isPrivate } = askOf(input, isOwner);
     const body = cleanBody(input.body);
@@ -874,7 +802,8 @@ export class Pages extends DurableObject {
   async putPhoto({ page, viewer }, commentId, input) {
     const { image, facts } = photoSent(input);
     const id = await blobId(image);
-    // Read here, after the waiting: another photo may have come meanwhile.
+    // Read here, after the waiting: another photo may have come meanwhile, or the link may have ended.
+    this.pageAt(page.token);
     const threads = this.threads(page);
     const target = photoTarget(threads, commentId, viewer).id;
     this.keepBlob(page.id, 'photos', id, image);
