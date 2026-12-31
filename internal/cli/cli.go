@@ -14,6 +14,7 @@ import (
 	"github.com/souvikinator/fusen/internal/client"
 	"github.com/souvikinator/fusen/internal/config"
 	"github.com/souvikinator/fusen/internal/login"
+	"github.com/souvikinator/fusen/internal/update"
 )
 
 // Env is everything a command touches outside itself.
@@ -62,7 +63,11 @@ func (a *app) printf(format string, args ...any) {
 	_, _ = fmt.Fprintf(a.env.Stdout, format, args...)
 }
 
-const failOpenKey = "failOpen"
+const (
+	failOpenKey = "failOpen"
+	// noUpdateLineKey marks a command whose output something else reads, or that says by itself that a release is out.
+	noUpdateLineKey = "noUpdateLine"
+)
 
 const rootLong = "fusen: comment on agent-made HTML; comments go back to the same agent session."
 
@@ -171,10 +176,31 @@ func Run(ctx context.Context, args []string, env Env) int {
 	root := newRoot(ctx, a)
 	root.SetArgs(append([]string{}, args...))
 	cmd, err := root.ExecuteContextC(ctx)
+	code := 0
 	if err != nil {
-		return a.fail(cmd, err)
+		code = a.fail(cmd, err)
 	}
-	return 0
+	a.sayUpdate(cmd)
+	return code
+}
+
+// sayUpdate says nothing after a command that ended before its config was loaded.
+func (a *app) sayUpdate(cmd *cobra.Command) {
+	if !a.cfg.CheckUpdates || isMarked(cmd, noUpdateLineKey) {
+		return
+	}
+	latest, err := update.Cache{File: a.cfg.UpdateFile()}.Known()
+	if err != nil {
+		_, _ = fmt.Fprintf(a.env.Stderr, "fusen: look for a newer release: %v\n", err)
+		return
+	}
+	if update.IsNewer(latest, a.env.Version) {
+		_, _ = fmt.Fprintf(a.env.Stderr, "%s. Agents: tell the user once, and run it with --yes only if they agree.\n", releaseIsOut(latest))
+	}
+}
+
+func releaseIsOut(version string) string {
+	return fmt.Sprintf("fusen %s is out: run `fusen update`", version)
 }
 
 func (a *app) fail(cmd *cobra.Command, err error) int {
@@ -187,7 +213,7 @@ func (a *app) fail(cmd *cobra.Command, err error) int {
 		_, _ = fmt.Fprintf(a.env.Stderr, "usage: %s\n", usageOf(cmd))
 	}
 	_, closed := errors.AsType[failClosedError](err)
-	if failsOpen(cmd) && !closed {
+	if isMarked(cmd, failOpenKey) && !closed {
 		return 0
 	}
 	return 1
@@ -206,9 +232,17 @@ func usageOf(cmd *cobra.Command) string {
 	return strings.Join(lines, "\n       ")
 }
 
-func failsOpen(cmd *cobra.Command) bool {
+func marks(keys ...string) map[string]string {
+	marked := make(map[string]string, len(keys))
+	for _, key := range keys {
+		marked[key] = key
+	}
+	return marked
+}
+
+func isMarked(cmd *cobra.Command, key string) bool {
 	for c := cmd; c != nil; c = c.Parent() {
-		if c.Annotations[failOpenKey] != "" {
+		if c.Annotations[key] != "" {
 			return true
 		}
 	}

@@ -454,7 +454,7 @@ export function UnpublishedPill({ count, version, isBusy, hasMarks, onNext, onPu
   return html`
     <div class="pill">
       ${hasMarks ? html`<button class="pill-main" data-tip="Jump to the next change" onClick=${onNext}>${text}</button>` : html`<span class="pill-main">${text}</span>`}
-      <button class="btn ink sm" disabled=${isBusy} onClick=${onPublish}>${isBusy ? 'Publishing…' : 'Publish'}</button>
+      <button key="publish" class="btn ink sm" disabled=${isBusy} onClick=${onPublish}>${isBusy ? 'Publishing…' : 'Publish'}</button>
     </div>
   `;
 }

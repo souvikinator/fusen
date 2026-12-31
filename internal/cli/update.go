@@ -93,9 +93,10 @@ func (e *stepError) Unwrap() error { return e.err }
 func updateCmd(ctx context.Context, a *app) *cobra.Command {
 	var yes, finish bool
 	cmd := &cobra.Command{
-		Use:   "update",
-		Short: "Update fusen, its agent hooks and your Worker to the latest release",
-		Args:  exactly(0),
+		Use:         "update",
+		Short:       "Update fusen, its agent hooks and your Worker to the latest release",
+		Args:        exactly(0),
+		Annotations: marks(noUpdateLineKey),
 		RunE: func(*cobra.Command, []string) error {
 			u := newUpdater(a)
 			if finish {

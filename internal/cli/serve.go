@@ -16,10 +16,11 @@ import (
 
 func serveCmd(ctx context.Context, a *app) *cobra.Command {
 	return a.configured(&cobra.Command{
-		Use:   "serve",
-		Short: "Run fusen in the foreground",
-		Args:  exactly(0),
-		RunE:  func(_ *cobra.Command, _ []string) error { return runServe(ctx, a) },
+		Use:         "serve",
+		Short:       "Run fusen in the foreground",
+		Args:        exactly(0),
+		Annotations: marks(noUpdateLineKey),
+		RunE:        func(_ *cobra.Command, _ []string) error { return runServe(ctx, a) },
 	})
 }
 

@@ -362,7 +362,7 @@ func runStop(ctx context.Context, a *app, stop func(context.Context) (int, error
 }
 
 func versionCmd(a *app) *cobra.Command {
-	return &cobra.Command{
+	return a.configured(&cobra.Command{
 		Use:   "version",
 		Short: "Print the version",
 		Args:  exactly(0),
@@ -370,5 +370,5 @@ func versionCmd(a *app) *cobra.Command {
 			a.printf("fusen %s\n", a.env.Version)
 			return nil
 		},
-	}
+	})
 }
