@@ -320,8 +320,7 @@
 
 .intro {
   position: relative;
-  max-width: 1104px;
-  margin: 0 auto;
+  margin: 0;
   overflow: hidden;
   aspect-ratio: 16 / 9;
   border-radius: 16px;
