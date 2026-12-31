@@ -54,8 +54,8 @@ npx skills add souvikinator/fusen -g
 ## What happens next
 
 Start a new session and ask your agent for a page. The plugin only teaches the agent how to use fusen;
-fusen itself is a separate program. So the first time, the agent gives you the page's path and asks
-whether it should install fusen. It installs nothing without your yes.
+fusen itself is a separate program. So the first time, the agent gives you the page's path and a link
+to [Get started](../getting-started/). It doesn't install fusen on its own.
 
 Once fusen is connected, pages open in your browser and your comments go back to the agent. You can
 keep the plugin: every comment still arrives once. If you added the skill in Pi or oh-my-pi, they may warn

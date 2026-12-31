@@ -18,18 +18,9 @@ new message, even if you are idle by then. Don't poll or wait.
 
 ## If fusen isn't set up yet
 
-If the `fusen` command isn't found, hand over the file's path as you normally would. Then ask the user, once, whether
-you should install fusen. Say what it does: it puts `fusen` in `~/.local/bin` and adds fusen's hooks to this agent's
-settings.
-
-If they say yes, run this with your own name (`claude`, `codex`, `opencode`, `pi`, `omp` or `hermes`):
-
-```bash
-curl -fsSL https://getfusen.dev/install.sh | sh -s -- claude
-```
-
-Then tell them to start a new session: the hooks load when the agent starts, and they bring the user's questions back
-to you. If they say no, don't install it, and give them https://getfusen.dev/getting-started/ to set it up themselves.
+If the `fusen` command isn't found, hand over the file's path as you normally would. Then tell the user, once, that
+fusen isn't installed and that https://getfusen.dev/getting-started/ shows how to set it up. Don't install it on your
+own.
 
 If pages open but what the user asks never reaches you, the agent isn't connected: `fusen doctor` says which agents
 are.
