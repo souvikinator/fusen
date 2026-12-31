@@ -691,14 +691,15 @@ const spotsOf = ({ points = {}, gone = [], away = [], marks = {} } = {}) => ({
   marks: new Map(Object.entries(marks)),
 });
 
+// A note that says something broke or changed, and one that only says where the comment is.
+const warning = (words) => ({ words, isWarning: true });
+const quiet = (words) => ({ words, isWarning: false });
+
 test('a thread written ahead of the copy says so, whatever the page tells of its spot', () => {
   const ahead = { id: 'c_1', anchor: { selector: '#p' }, isAhead: true };
   const spots = spotsOf({ points: { c_1: null }, gone: ['c_1'] });
-  assert.equal(spotNote(ahead, spots).text, 'On a newer version of this page');
+  assert.deepEqual(spotNote(ahead, spots), quiet('On a newer version of this page'));
   assert.equal(spotChange(ahead, spotsOf()), 'On a newer version of this page', 'it is never looked for');
-  assert.equal(spotNote(ahead, spots).isWarning, false, 'nothing broke');
-  const gone = { id: 'c_2', anchor: ahead.anchor };
-  assert.equal(spotNote(gone, spotsOf({ points: { c_2: null }, gone: ['c_2'] })).isWarning, true);
 });
 
 test('a spot that the page can’t find is told apart from one that is hidden on it', () => {
@@ -708,32 +709,33 @@ test('a spot that the page can’t find is told apart from one that is hidden on
   const lost = spotsOf({ points: { c_1: null }, gone: ['c_1'] });
   const hidden = spotsOf({ points: { c_1: null } });
   for (const onSpot of [onText, onElement]) {
-    assert.equal(spotNote(onSpot, lost).text, 'Can’t find this part on the page anymore');
+    assert.deepEqual(spotNote(onSpot, lost), warning('Can’t find this part on the page anymore'));
     assert.equal(spotChange(onSpot, lost), 'Can’t find this part on the page anymore');
-    assert.equal(spotNote(onSpot, hidden).text, 'Its spot isn’t on the page now');
+    assert.deepEqual(spotNote(onSpot, hidden), quiet('Its spot isn’t on the page now'));
     assert.equal(spotChange(onSpot, hidden), '', 'the list says nothing about a spot that is only out of sight');
   }
-  assert.equal(spotNote(onText, spotsOf()).text, '', 'not looked for yet');
-  assert.equal(spotNote(onText, spotsOf({ points: { c_1: { x: 1, y: 2 } } })).text, '');
-  assert.equal(spotNote(onPage, lost).text, '', 'a comment on the page as a whole has no spot');
+  assert.equal(spotNote(onText, spotsOf()), null, 'not looked for yet');
+  assert.equal(spotNote(onText, spotsOf({ points: { c_1: { x: 1, y: 2 } } })), null);
+  assert.equal(spotNote(onPage, lost), null, 'a comment on the page as a whole has no spot');
   assert.equal(spotChange(onPage, lost), '');
 });
 
 test('a spot on another screen, and one that changed, say so whether or not they are in sight', () => {
   const onText = { id: 'c_1', anchor: { quote: 'The new retry line' } };
   const away = spotsOf({ points: { c_1: null }, away: ['c_1'] });
-  assert.equal(spotNote(onText, away).text, 'On another screen of this page');
+  assert.deepEqual(spotNote(onText, away), quiet('On another screen of this page'));
   assert.equal(spotChange(onText, away), 'On another screen of this page');
   const notes = {
     removed: 'This part was changed or removed',
     changed: 'This part changed since the comment',
     unsure: 'Another copy of this part was added or removed, so it may be about the one beside it',
   };
-  for (const [mark, note] of Object.entries(notes)) {
+  for (const [mark, words] of Object.entries(notes)) {
     const placed = spotsOf({ points: { c_1: { x: 1, y: 2 } }, marks: { c_1: mark } });
-    assert.equal(spotNote(onText, placed).text, note);
-    assert.equal(spotChange(onText, placed), note);
-    assert.equal(spotNote(onText, spotsOf({ points: { c_1: null }, marks: { c_1: mark } })).text, note, 'out of sight');
+    assert.deepEqual(spotNote(onText, placed), warning(words));
+    assert.equal(spotChange(onText, placed), words);
+    const outOfSight = spotsOf({ points: { c_1: null }, marks: { c_1: mark } });
+    assert.deepEqual(spotNote(onText, outOfSight), warning(words), 'out of sight');
   }
   assert.equal(spotChange({ id: 'c_2', anchor: onText.anchor }, away), '', 'another comment');
 });

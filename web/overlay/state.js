@@ -170,16 +170,20 @@ export function threadState(thread, { agentState, viewer }) {
 // page or gone from it. This is a page that placed every thread, or wasn't asked yet.
 export const NO_SPOTS = { points: {}, marks: new Map(), away: new Set(), gone: new Set(), isMoving: false };
 
-// What the comment layer says about a spot that isn't as it was when the comment was made.
+// What the comment layer says about a spot that isn't as it was when the comment was made. It warns when the spot broke
+// or changed, not when it only says where the comment is.
 const SPOT_NOTES = {
-  ahead: 'On a newer version of this page',
-  gone: 'Can’t find this part on the page anymore',
-  away: 'On another screen of this page',
-  removed: 'This part was changed or removed',
-  changed: 'This part changed since the comment',
-  unsure: 'Another copy of this part was added or removed, so it may be about the one beside it',
+  ahead: { words: 'On a newer version of this page', isWarning: false },
+  gone: { words: 'Can’t find this part on the page anymore', isWarning: true },
+  away: { words: 'On another screen of this page', isWarning: false },
+  removed: { words: 'This part was changed or removed', isWarning: true },
+  changed: { words: 'This part changed since the comment', isWarning: true },
+  unsure: {
+    words: 'Another copy of this part was added or removed, so it may be about the one beside it',
+    isWarning: true,
+  },
 };
-const SPOT_HIDDEN = 'Its spot isn’t on the page now';
+const SPOT_HIDDEN = { words: 'Its spot isn’t on the page now', isWarning: false };
 
 // A comment on the page as a whole has no spot to lose.
 const hasSpot = (thread) => Boolean(thread.anchor?.quote || thread.anchor?.selector);
@@ -199,15 +203,12 @@ function spotState(thread, { gone, away, marks }) {
 }
 
 // What the list says about a comment whose spot isn't as it was when the comment was made.
-export const spotChange = (thread, spots) => SPOT_NOTES[spotState(thread, spots)] ?? '';
+export const spotChange = (thread, spots) => SPOT_NOTES[spotState(thread, spots)]?.words ?? '';
 
-// What an open thread says about its spot: how it changed, or that the page can't place it now. It is a warning, unless
-// the thread is only ahead of the copy: nothing is wrong then.
+// The note an open thread has about its spot, if any: how it changed, or that the page can't place it now.
 export function spotNote(thread, spots) {
-  const change = spotChange(thread, spots);
   const isHidden = hasSpot(thread) && spots.points[thread.id] === null;
-  const text = change === '' && isHidden ? SPOT_HIDDEN : change;
-  return { text, isWarning: spotState(thread, spots) !== 'ahead' };
+  return SPOT_NOTES[spotState(thread, spots)] ?? (isHidden ? SPOT_HIDDEN : null);
 }
 
 // Whether the agent's turn ended without answering the thread's last ask, so the owner may ask again.
