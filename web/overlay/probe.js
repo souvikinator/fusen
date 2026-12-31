@@ -467,13 +467,14 @@ function heldPin() {
 
 // The scroll as it was, moved by as far as the held pin moved down the page, so that pin stands where it stood in the
 // window. A pin that isn't found holds nothing.
-function scrollBack({ x, y, held }) {
+function scrollBack([x, y, held]) {
   const pin = held && seenPoints().find((point) => point.id === held.id);
   scrollTo(x, pin ? y + pin.y - held.down : y);
 }
 
 function loadAgain({ isEdited }) {
-  storage?.setItem(SCROLL_KEY, JSON.stringify({ x: scrollX, y: scrollY, held: heldPin() }));
+  // An array with the held pin third: after an update, one version of fusen reads what the other saved.
+  storage?.setItem(SCROLL_KEY, JSON.stringify([scrollX, scrollY, heldPin()]));
   rememberPage(PAGE_ID, storage, { ...takePicture(), file: FILE, isEdited });
   location.reload();
 }
@@ -496,7 +497,7 @@ function restoreScroll() {
   }
   storage.removeItem(SCROLL_KEY);
   const left = JSON.parse(saved);
-  state.left = left.held ? left : null;
+  state.left = left[2] ? left : null;
   // The pin may be found before everything is in or after, so the page is scrolled back at both moments.
   if (document.readyState === 'complete') {
     scrollBack(left);

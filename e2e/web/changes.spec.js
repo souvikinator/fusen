@@ -338,3 +338,17 @@ test('with no comment open, an edit keeps the scroll number', async ({ site }) =
   await expect(review.pins).toHaveCount(1);
   await expect.poll(review.scrolledTo).toBe(650);
 });
+
+test('a scroll saved by the version before an update is still honoured', async ({ site }) => {
+  const review = await planPage(site);
+  const root = review.frame.locator('html');
+  // What an older probe leaves behind as it loads the page again. Chrome's own restoring is switched off, which would
+  // otherwise have the last word here, so that only fusen's is seen.
+  await root.evaluate((html, key) => {
+    html.ownerDocument.defaultView.history.scrollRestoration = 'manual';
+    html.ownerDocument.defaultView.sessionStorage.setItem(key, '[0,650]');
+    html.scrollTo(0, 0);
+    html.ownerDocument.defaultView.location.reload();
+  }, `fusen:scroll:${review.pageId}`);
+  await expect.poll(review.scrolledTo).toBe(650);
+});
