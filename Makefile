@@ -73,8 +73,8 @@ doc-shots:
 docs:
 	HUGO_PARAMS_DEMO="$(or $(FUSEN_DEMO_URL),http://localhost:1314/)" hugo server --renderToMemory --source site
 
-# GA_MEASUREMENT_ID is the website's Google Analytics ID, handed to Hugo as its own setting. Without one
-# the pages carry no analytics code. Only this build takes it: `make docs` previews without it.
+# GA_MEASUREMENT_ID is the website's Google Analytics ID, handed to Hugo as its own setting. Without one the pages
+# carry no analytics code. Only this build and the demo's take it: `make docs` and `make demo` preview without it.
 docs-build:
 	$(if $(FUSEN_SITE_URL),,$(error set FUSEN_SITE_URL to the docs site's address))
 	$(if $(FUSEN_DEMO_URL),,$(error set FUSEN_DEMO_URL to the demo's address))
@@ -94,7 +94,7 @@ demo:
 demo-build:
 	$(if $(FUSEN_SITE_URL),,$(error set FUSEN_SITE_URL to the docs site's address))
 	$(if $(FUSEN_DEMO_URL),,$(error set FUSEN_DEMO_URL to the demo's address))
-	HUGO_PARAMS_HOME="$(FUSEN_SITE_URL)" hugo --minify $(DEMO) --cleanDestinationDir --baseURL "$(FUSEN_DEMO_URL)"
+	HUGO_PARAMS_HOME="$(FUSEN_SITE_URL)" HUGO_SERVICES_GOOGLEANALYTICS_ID="$(GA_MEASUREMENT_ID)" hugo --minify $(DEMO) --cleanDestinationDir --baseURL "$(FUSEN_DEMO_URL)"
 
 demo-deploy: demo-build
 	$(if $(CLOUDFLARE_DEMO_PROJECT),,$(error set CLOUDFLARE_DEMO_PROJECT to the Pages project's name))

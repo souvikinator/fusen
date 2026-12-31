@@ -1,2 +1,1 @@
-{{- /* The demo is a website of its own, so it is given this one's address as "home". */ -}}
-Read {{ with site.Params.home }}{{ . }}agent-setup/{{ else }}{{ "agent-setup/" | absURL }}{{ end }} and install fusen for me. Show me what it will change first.
+Read {{ partial "on-website.html" "agent-setup/" }} and install fusen for me. Show me what it will change first.

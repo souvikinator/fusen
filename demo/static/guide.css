@@ -241,6 +241,15 @@ body {
   display: none;
 }
 
+.guide footer a {
+  color: inherit;
+}
+
+/* Away from the toolbar at the bottom and the guide on the right. */
+.visit-notice {
+  inset: 16px auto auto 16px;
+}
+
 .guide footer {
   padding: 0 16px 14px;
   color: var(--muted);
@@ -292,6 +301,10 @@ body {
 
   .guide {
     width: auto;
+  }
+
+  .visit-notice {
+    inset: 64px 10px auto;
   }
 
   .folded button {

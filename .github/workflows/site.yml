@@ -45,6 +45,7 @@ jobs:
       # Before the website, which links to it.
       - name: Build and deploy the demo
         env:
+          GA_MEASUREMENT_ID: ${{ secrets.GA_MEASUREMENT_ID }}
           CLOUDFLARE_DEMO_PROJECT: ${{ vars.CLOUDFLARE_DEMO_PROJECT }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

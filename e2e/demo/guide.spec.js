@@ -17,6 +17,10 @@ const TYPES = {
   '.mp4': 'video/mp4',
 };
 
+// What the page tells visits.js, which is only in a build that counts visits.
+const KEEP_WHAT_IS_SAID = `globalThis.said = [];
+  document.addEventListener('visitor-did', ({ detail }) => said.push(detail));`;
+
 function serve(route) {
   const { pathname } = new URL(route.request().url());
   const file = path.join(BUILT, pathname.endsWith('/') ? `${pathname}index.html` : pathname);
@@ -36,6 +40,7 @@ async function open(page) {
     }
   });
   await page.route(`${DEMO}/**`, serve);
+  await page.addInitScript({ content: KEEP_WHAT_IS_SAID });
   await page.goto(DEMO);
   return { problems, report: page.frameLocator('#fusen-page') };
 }
@@ -68,6 +73,8 @@ test('a visitor drops a pin, asks, sees the edit and meets a teammate', async ({
 
   await expect(page.locator('.guide').getByRole('button', { name: 'Copy prompt for your agent' })).toBeVisible();
   await expect(page.locator('.guide').getByRole('link', { name: 'Star on GitHub' })).toBeVisible();
+  const said = await page.evaluate(() => globalThis.said);
+  expect(said).toEqual(['demo_pin', 'demo_ask', 'demo_read_answer', 'demo_share']);
   expect(problems).toEqual([]);
 });
 

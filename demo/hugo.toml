@@ -21,7 +21,7 @@ target = 'static'
 [[module.mounts]]
 source = 'static'
 target = 'static'
-files = ['site.css', 'copy.js', 'favicon.png', 'apple-touch-icon.png', 'fonts/**']
+files = ['site.css', 'copy.js', 'say.js', 'visits.js', 'favicon.png', 'apple-touch-icon.png', 'fonts/**']
 
 [[module.mounts]]
 source = '../web'

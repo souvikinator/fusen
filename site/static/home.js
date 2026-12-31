@@ -2,6 +2,7 @@ import { html, render } from '/_fusen/vendor/htm-preact.js';
 import { wireCopy } from './copy.js';
 import { SCENES, stillOf } from './demo/scenes.js';
 import { SmallStage, Stage } from './demo/stage.js';
+import { say } from './say.js';
 
 const isStill = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const scenes = isStill ? SCENES.map((scene) => stillOf(scene)) : SCENES;
@@ -131,11 +132,6 @@ function playSmallStages() {
   }
 }
 
-// Tells visits.js what the visitor did. It decides whether that is counted.
-function say(what) {
-  document.dispatchEvent(new CustomEvent('visitor-did', { detail: what }));
-}
-
 // How long the agents row stays on each agent before it moves to the next.
 const REST_FOR = 2600;
 // A scroll position comes in fractions of a pixel, so the row counts as being on an agent from a pixel away.
@@ -239,7 +235,7 @@ function wireAgentPicker(setup) {
   const line = command.querySelector('.line');
   const note = setup.querySelector(':scope .after p');
   const chips = [...setup.querySelectorAll('.chip')];
-  const forAny = { command: command.dataset.copy, note: note.textContent };
+  const forAny = { command: command.dataset.copy, counts: command.dataset.counts, note: note.textContent };
   const picked = document.createElement('i');
 
   const pick = (agent) => {
@@ -249,6 +245,7 @@ function wireAgentPicker(setup) {
     picked.textContent = agent ? ` -s -- ${agent.dataset.agent}` : '';
     line.replaceChildren(forAny.command, picked);
     command.dataset.copy = line.textContent;
+    command.dataset.counts = agent ? `${forAny.counts}_${agent.dataset.agent}` : forAny.counts;
     note.textContent = agent ? agent.dataset.next : forAny.note;
   };
   for (const chip of chips) {

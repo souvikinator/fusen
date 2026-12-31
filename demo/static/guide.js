@@ -1,4 +1,5 @@
 import { wireCopy } from './copy.js';
+import { say } from './say.js';
 import { standIn } from './standin/api.js';
 
 const [PINNED, ASKED, READ, SHARED] = [0, 1, 2, 3];
@@ -23,7 +24,8 @@ class Guide {
     }
     this.#panel.querySelector('.fold').addEventListener('click', () => this.fold(true));
     this.#pill.querySelector('button').addEventListener('click', () => this.fold(false));
-    wireCopy(this.#panel.querySelector('[data-copy]'));
+    const prompt = this.#panel.querySelector('[data-copy]');
+    wireCopy(prompt, () => say(prompt.dataset.counts));
   }
 
   #next() {
@@ -71,6 +73,7 @@ class Guide {
 
   finish(position) {
     this.#done.add(position);
+    say(this.#steps[position].dataset.counts);
     this.#draw();
     setTimeout(() => this.#show(this.#next()), MOVES_ON_AFTER);
   }
