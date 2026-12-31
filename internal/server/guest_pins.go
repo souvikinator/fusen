@@ -1,0 +1,67 @@
+package server
+
+import (
+	"maps"
+	"net/http"
+	"slices"
+
+	"github.com/souvikinator/fusen/internal/store"
+)
+
+// guestPlaces are the copy's places of the threads a guest sees: all a guest is told about where the pins are.
+func (s *Server) guestPlaces(pageID string) map[string]store.Place {
+	all, seen := s.store.CopyPlaces(pageID), map[string]store.Place{}
+	for _, thread := range s.sharedThreads(pageID, false) {
+		place, has := all[thread.ID]
+		if has {
+			seen[thread.ID] = place
+		}
+	}
+	return seen
+}
+
+// guestReading serves a reading a guest was told of. Any other holds the text of threads or of states of the page that
+// are not for them.
+func (s *Server) guestReading(w http.ResponseWriter, r *http.Request) {
+	share, err := s.share(r)
+	if err != nil {
+		fail(s.log, w, r, err)
+		return
+	}
+	places := slices.Collect(maps.Values(s.guestPlaces(share.PageID)))
+	if !slices.ContainsFunc(places, func(place store.Place) bool { return place.Reading == r.PathValue("reading") }) {
+		fail(s.log, w, r, store.ErrNoReading)
+		return
+	}
+	s.sendReading(w, r, share.PageID)
+}
+
+// guestPhoto serves a photo that a message the guest sees has.
+func (s *Server) guestPhoto(w http.ResponseWriter, r *http.Request) {
+	share, err := s.share(r)
+	if err != nil {
+		fail(s.log, w, r, err)
+		return
+	}
+	isNamed := func(message store.Comment) bool {
+		return message.Photo != nil && message.Photo.ID == r.PathValue("photo")
+	}
+	threads := s.sharedThreads(share.PageID, false)
+	if !slices.ContainsFunc(threads, func(thread store.Thread) bool { return slices.ContainsFunc(thread.Messages(), isNamed) }) {
+		fail(s.log, w, r, store.ErrNoPhoto)
+		return
+	}
+	s.sendPhoto(w, r, share.PageID)
+}
+
+// guestPutPhoto keeps the photo of a thread a guest opened, taken by the guest's tab. It is not charged to the rate
+// limits: a photo only follows a comment that was.
+func (s *Server) guestPutPhoto(r *http.Request) (any, error) {
+	share, viewer, err := s.guestWriter(r)
+	if err != nil {
+		return nil, err
+	}
+	return keepPhoto(r, func(photo store.NewPhoto) error {
+		return s.store.SetPhotoBy(share.PageID, viewer, r.PathValue("comment"), photo)
+	})
+}

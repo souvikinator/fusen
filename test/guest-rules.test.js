@@ -110,10 +110,9 @@ test('a guest sees what they see on the wifi link', () => {
 });
 
 test('a guest gets exactly the shared fields', () => {
-  assert.deepEqual(
-    [...GUEST_FIELDS].toSorted(byName),
-    [...guestFields].filter((field) => field !== 'mine').toSorted(byName),
-  );
+  // isAhead is worked out for the copy a link shows, not copied from a comment, and the Worker doesn't tell it yet.
+  const copied = guestFields.filter((field) => field !== 'isAhead');
+  assert.deepEqual([...GUEST_FIELDS].toSorted(byName), copied.filter((field) => field !== 'mine').toSorted(byName));
   const at = '2026-12-03T10:00:00.000Z';
   const everything = {
     id: 'c_1',
@@ -134,10 +133,11 @@ test('a guest gets exactly the shared fields', () => {
     deliveredAt: at,
     unansweredAt: at,
     resolvedAt: at,
+    photo: { id: 'f' },
     replies: [{ id: 'c_2', author: 'user', createdAt: at }],
   };
   const [seen] = forViewer([everything], 'g1', false);
-  assert.deepEqual(Object.keys(seen).toSorted(byName), [...guestFields, 'replies'].toSorted(byName));
+  assert.deepEqual(Object.keys(seen).toSorted(byName), [...copied, 'replies'].toSorted(byName));
 });
 
 test('a guest may reply only to what they see, like on the wifi link', () => {

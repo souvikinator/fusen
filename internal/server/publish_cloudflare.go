@@ -214,7 +214,15 @@ func timeOf(at *store.Time) *time.Time {
 
 func (s *Server) workerThreads(pageID string) []store.Thread {
 	record, ok := s.store.CloudflareOf(pageID)
-	return s.sharedThreads(pageID, ok && record.Phone != "")
+	threads := s.sharedThreads(pageID, ok && record.Phone != "")
+	// The Worker can't serve photos yet.
+	for i := range threads {
+		threads[i].Photo = nil
+		for j := range threads[i].Replies {
+			threads[i].Replies[j].Photo = nil
+		}
+	}
+	return threads
 }
 
 func (s *Server) workerAgent(pageID string) cloudflare.Agent {

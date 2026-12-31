@@ -21,19 +21,43 @@ var (
 	errBadReading = errorf(http.StatusBadRequest, "a reading must be an array")
 )
 
-// newPlace checks the place a tab sent with a comment, and its reading.
+// placeSent is the place that came with a new comment, if one did.
+func placeSent(req *commentRequest) (place *store.NewPlace, err error) {
+	if req.Place != nil || !isAbsent(req.Reading) {
+		place, err = newPlace(req.Place, req.Reading)
+	}
+	return place, err
+}
+
+// newPlace checks the place a tab sent with a comment, and its reading. Their shape is the overlay's to check, where a
+// place is taken in: it may come from anyone on a link.
 func newPlace(place *placeRequest, reading json.RawMessage) (*store.NewPlace, error) {
 	if place == nil || isAbsent(reading) {
 		return nil, errHalfPlace
 	}
-	if place.Source == "" || !isObject(place.Memory) {
+	if place.Source == "" {
 		return nil, errBadPlace
 	}
-	err := checkReading(reading)
+	err := checkMemory(place.Memory)
+	if err != nil {
+		return nil, err
+	}
+	err = checkReading(reading)
 	if err != nil {
 		return nil, err
 	}
 	return &store.NewPlace{Source: place.Source, Memory: place.Memory, Reading: reading}, nil
+}
+
+// checkMemory checks how a thing is remembered as far as a server can: that it is an object, and not too long to keep.
+func checkMemory(memory json.RawMessage) error {
+	if len(memory) > web.Limits().PlaceKilobytes*1024 {
+		return errorf(http.StatusRequestEntityTooLarge, "the place is too long")
+	}
+	if !isObject(memory) {
+		return errBadPlace
+	}
+	return nil
 }
 
 func isObject(raw json.RawMessage) bool {
@@ -72,8 +96,9 @@ func (s *Server) putPlaces(r *http.Request) (any, error) {
 		return nil, err
 	}
 	for _, memory := range req.Memories {
-		if !isObject(memory) {
-			return nil, errBadPlace
+		err = checkMemory(memory)
+		if err != nil {
+			return nil, err
 		}
 	}
 	page, err := s.pageOr404(r)
@@ -101,7 +126,11 @@ func (s *Server) serveReading(w http.ResponseWriter, r *http.Request) {
 		fail(s.log, w, r, err)
 		return
 	}
-	data, err := s.store.ReadReading(page.ID, r.PathValue("reading"))
+	s.sendReading(w, r, page.ID)
+}
+
+func (s *Server) sendReading(w http.ResponseWriter, r *http.Request, pageID string) {
+	data, err := s.store.ReadReading(pageID, r.PathValue("reading"))
 	if err != nil {
 		fail(s.log, w, r, err)
 		return

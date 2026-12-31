@@ -76,6 +76,44 @@ func TestOnlyAFirstMessageAndTheAgentsAnswersTakeOnePhoto(t *testing.T) {
 	}
 }
 
+func TestALinkAttachesAPhotoOnlyToItsOwnFirstMessage(t *testing.T) {
+	t.Parallel()
+	s, _ := newStore(t)
+	page := mustOpenPage(t, s, "/x/a.html")
+	elsewhere := mustOpenPage(t, s, "/x/b.html")
+	mine := mustComment(t, s, page.ID, NewComment{Body: "mine", Author: AuthorGuest, GuestID: "g"})
+	theirs := mustComment(t, s, page.ID, NewComment{Body: "theirs", Author: AuthorGuest, GuestID: "h"})
+	owners := mustComment(t, s, page.ID, NewComment{Body: "owner's"})
+	reply := mustComment(t, s, page.ID, NewComment{Body: "reply", ParentID: mine.ID, Author: AuthorGuest, GuestID: "g"})
+
+	for name, c := range map[string]struct {
+		pageID, commentID string
+	}{
+		"someone else's":  {page.ID, theirs.ID},
+		"the owner's":     {page.ID, owners.ID},
+		"a reply":         {page.ID, reply.ID},
+		"another page":    {elsewhere.ID, mine.ID},
+		"no such comment": {page.ID, "c_gone"},
+	} {
+		err := s.SetPhotoBy(c.pageID, "g", c.commentID, photoOf("other"))
+		if !errors.Is(err, ErrNoComment) {
+			t.Errorf("%s: %v, want %v", name, err, ErrNoComment)
+		}
+	}
+	err := s.SetPhotoBy(page.ID, "g", mine.ID, photoOf("one"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.SetPhotoBy(page.ID, "g", mine.ID, photoOf("two"))
+	if !errors.Is(err, ErrPhotoTaken) {
+		t.Errorf("a second photo: %v", err)
+	}
+	kept, _ := s.Comment(mine.ID)
+	if kept.Photo == nil {
+		t.Error("no photo was kept")
+	}
+}
+
 func TestAPhotoBlobIsSavedOnceAndDroppedWhenNoCommentHasIt(t *testing.T) {
 	t.Parallel()
 	s, home := newStore(t)

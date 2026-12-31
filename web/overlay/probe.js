@@ -1,4 +1,4 @@
-import { commentedBy, pointInGap, remember, rememberedAfter } from './again.js';
+import { commentedBy, pointInGap, remember, rememberedAfter, thingFrom } from './again.js';
 import { anchorFromSelection, elementOfHit, textIndex } from './anchors.js';
 import {
   changed,
@@ -130,12 +130,9 @@ const readings = new Map();
 const isPosted = (thread) => thread.status !== 'draft' && Boolean(thread.anchor);
 
 // A comment that is being written has its reading with it: it isn't saved yet.
-const piecesOf = (thread) => (thread.status === 'draft' ? thread.reading : readings.get(thread.place.reading));
+const piecesOf = (thread) => (thread.status === 'draft' ? thread.reading : readings.get(thread.place?.reading));
 
-const thingOf = (thread) =>
-  thread.place
-    ? { place: thread.place, old: readingFrom(piecesOf(thread)), element: null }
-    : { place: null, old: null, element: null };
+const thingOf = (thread) => thingFrom(thread.place, piecesOf(thread));
 
 // A comment that is being written is known by its thing as it was at the click.
 const knownOf = (thread) => known.get(thread.id) ?? thingOf(thread);

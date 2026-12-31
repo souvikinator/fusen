@@ -93,14 +93,20 @@ func TestAReplyHasNoPlace(t *testing.T) {
 	}
 }
 
-func TestAVersionCopiesTheLivePlacesAndSurvivesARestart(t *testing.T) {
+func TestAVersionCopiesThePlacesTakenOnItsStateAndSurvivesARestart(t *testing.T) {
 	t.Parallel()
 	s, home := newStore(t)
 	page := mustOpenPage(t, s, "/x/a.html")
-	comment := mustComment(t, s, page.ID, NewComment{Body: "x", Place: placeOn("one", aReading)})
+	older := mustComment(t, s, page.ID, NewComment{Body: "older", Place: placeOn("one", aReading)})
+	newer := mustComment(t, s, page.ID, NewComment{Body: "newer", Place: placeOn("two", aReading)})
+	ofTwo := s.PlacesOn(page.ID, "two")
+	if len(ofTwo) != 1 || ofTwo[newer.ID].Source != "two" {
+		t.Errorf("places on two = %+v", ofTwo)
+	}
 	version := mustAddVersion(t, s, page.ID, "two")
-	if version.Source != "two" || s.CopyPlaces(page.ID)[comment.ID].Source != "one" {
-		t.Fatalf("version = %+v, copy = %+v", version, s.CopyPlaces(page.ID))
+	copied := s.CopyPlaces(page.ID)
+	if version.Source != "two" || len(copied) != 1 || copied[newer.ID].Source != "two" || s.Places(page.ID)[older.ID].Source != "one" {
+		t.Fatalf("version = %+v, copy = %+v", version, copied)
 	}
 	before := snapshot(t, s)
 	reopened, err := Open(home, nil)
@@ -110,6 +116,45 @@ func TestAVersionCopiesTheLivePlacesAndSurvivesARestart(t *testing.T) {
 	after := snapshot(t, reopened)
 	if after != before {
 		t.Errorf("after a restart the data is\n%s\nbut was\n%s", after, before)
+	}
+	mustAddVersion(t, reopened, page.ID, "three")
+	if len(reopened.CopyPlaces(page.ID)) != 0 {
+		t.Errorf("a copy of a state nothing was placed on has %+v", reopened.CopyPlaces(page.ID))
+	}
+}
+
+func TestANewCommentsPlaceOnAnotherStateThanTheCopys(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		published string
+		guestID   string
+		ahead     int
+		isKept    bool
+		isCopied  bool
+	}{
+		"laptop, nothing published":  {isKept: true},
+		"link, nothing published":    {guestID: "g", isKept: true},
+		"laptop, the copy's state":   {published: "two", isKept: true, isCopied: true},
+		"link, the copy's state":     {published: "two", guestID: "g", isKept: true, isCopied: true},
+		"laptop, ahead of the copy":  {published: "one", ahead: 1, isKept: true},
+		"link, a tab on an old copy": {published: "one", guestID: "g"},
+	} {
+		s, _ := newStore(t)
+		page := mustOpenPage(t, s, "/x/a.html")
+		if c.published != "" {
+			mustAddVersion(t, s, page.ID, c.published)
+		}
+		input := NewComment{Body: name, GuestID: c.guestID, Place: placeOn("two", aReading)}
+		if c.guestID != "" {
+			input.Author = AuthorGuest
+		}
+		comment := mustComment(t, s, page.ID, input)
+		_, isKept := s.Places(page.ID)[comment.ID]
+		_, isCopied := s.CopyPlaces(page.ID)[comment.ID]
+		saved, exists := s.Comment(comment.ID)
+		if !exists || saved.AheadOf != c.ahead || isKept != c.isKept || isCopied != c.isCopied {
+			t.Errorf("%s: kept %v, copied %v, comment %+v", name, isKept, isCopied, saved)
+		}
 	}
 }
 

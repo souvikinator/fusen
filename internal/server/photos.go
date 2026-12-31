@@ -62,6 +62,13 @@ func checkPhoto(photo *store.NewPhoto) error {
 
 // putPhoto keeps the photo the owner's tab took for a message.
 func (s *Server) putPhoto(r *http.Request) (any, error) {
+	return keepPhoto(r, func(photo store.NewPhoto) error {
+		return s.store.SetPhoto(r.PathValue("page"), r.PathValue("comment"), photo)
+	})
+}
+
+// keepPhoto checks the photo a tab sent and keeps it with keep.
+func keepPhoto(r *http.Request, keep func(store.NewPhoto) error) (any, error) {
 	var photo store.NewPhoto
 	err := decode(r, &photo)
 	if err != nil {
@@ -71,7 +78,7 @@ func (s *Server) putPhoto(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = s.store.SetPhoto(r.PathValue("page"), r.PathValue("comment"), photo)
+	err = keep(photo)
 	if errors.Is(err, store.ErrPhotoTaken) {
 		return nil, errTaken
 	}
@@ -88,7 +95,11 @@ func (s *Server) servePhoto(w http.ResponseWriter, r *http.Request) {
 		fail(s.log, w, r, err)
 		return
 	}
-	image, err := s.store.ReadPhoto(page.ID, r.PathValue("photo"))
+	s.sendPhoto(w, r, page.ID)
+}
+
+func (s *Server) sendPhoto(w http.ResponseWriter, r *http.Request, pageID string) {
+	image, err := s.store.ReadPhoto(pageID, r.PathValue("photo"))
 	if err != nil {
 		fail(s.log, w, r, err)
 		return

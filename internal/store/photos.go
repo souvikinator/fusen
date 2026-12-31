@@ -17,10 +17,19 @@ func (c *Comment) takesPhoto() bool { return !c.Withdrawn && (!c.IsReply() || c.
 
 // SetPhoto keeps a photo on a message of the page that takes one and has none yet.
 func (s *Store) SetPhoto(pageID, commentID string, photo NewPhoto) error {
+	return s.attachPhoto(pageID, commentID, photo, func(*Comment) bool { return true })
+}
+
+// SetPhotoBy keeps the photo of a thread's first message for whoever wrote that message through a link.
+func (s *Store) SetPhotoBy(pageID, guestID, commentID string, photo NewPhoto) error {
+	return s.attachPhoto(pageID, commentID, photo, func(c *Comment) bool { return !c.IsReply() && c.GuestID == guestID })
+}
+
+func (s *Store) attachPhoto(pageID, commentID string, photo NewPhoto, may func(*Comment) bool) error {
 	return s.write(func(d *state) ([]string, error) {
 		comment := d.Comments[commentID]
 		switch {
-		case comment == nil || comment.PageID != pageID:
+		case comment == nil || comment.PageID != pageID || !may(comment):
 			return nil, ErrNoComment
 		case !comment.takesPhoto():
 			return nil, ErrNoPhotoHere

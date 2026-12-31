@@ -4,17 +4,20 @@ import {
   commentedBy,
   isAsRemembered,
   isInSameGroup,
+  isMemory,
   isSameScreen,
   isStillItsScreen,
   isTelling,
   onlyAlike,
+  remember,
   rememberedAfter,
   sameWords,
   saysTheSame,
   surroundingsOf,
   tellingAfterEdit,
+  thingFrom,
 } from '../web/overlay/again.js';
-import { asReading, placeIn, readingFrom } from '../web/overlay/reading.js';
+import { asReading, isReading, placeIn, readingFrom } from '../web/overlay/reading.js';
 
 const pieceOf = (words, isDrawn) => ({ key: words.replaceAll(/\s+/g, ''), isBlank: false, isDrawn, words });
 const drawn = (...texts) => texts.map((words) => pieceOf(words, true));
@@ -202,7 +205,7 @@ test('a wordless thing says its name', () => {
 test('selected words that run past the thing they start in are found among their equals', () => {
   const before = drawn('Rent', THING, 'Travel', THING, 'Trains');
   const old = asReading(before);
-  const selected = { ...at(old), own: 'Totalcost', quote: 'costTra', start: old.text.indexOf('costTra'), groups: [] };
+  const selected = { ...at(old), quote: 'costTra', start: old.text.indexOf('costTra'), groups: [] };
   const lookIn = (pieces) => {
     const now = asReading(pieces);
     return sameWords(selected, old, now, surroundingsOf(selected, old, now));
@@ -219,7 +222,7 @@ test('selected words that another sentence says too are found in their own sente
     ['Results', 'Second place went to the cache.'],
   ];
   const old = asReading(written(...cost, ...slow, ...cache));
-  const selected = { from: 3, to: 4, own: old.pieces[3].key, quote: 'Second', start: old.starts[3], groups: [] };
+  const selected = { from: 3, to: 4, quote: 'Second', start: old.starts[3], groups: [] };
   const lookIn = (...texts) => {
     const now = asReading(written(...texts));
     return sameWords(selected, old, now, surroundingsOf(selected, old, now));
@@ -322,4 +325,162 @@ test('what people commented on includes what it said before it was remembered ag
   assert.deepEqual(commentedBy([comment]), new Set(['Sum', 'Totalcost']));
   const next = rememberedAfter(comment, { source: 'two', memory: { from: 0, to: 1, was: [] }, pieces: [] });
   assert.deepEqual([next.source, next.memory.was], ['two', ['Sum', 'Totalcost']]);
+});
+
+test('a thing that said too much before to be saved is not remembered again', () => {
+  const comment = commentOn(THING, drawn('Rent', THING));
+  comment.place.memory.was = ['a'.repeat(64 * 1024)];
+  assert.equal(rememberedAfter(comment, { source: 'two', memory: { from: 0, to: 1, was: [] }, pieces: [] }), null);
+});
+
+// A page of paragraphs, with no more of the browser than remembering a thing on it takes.
+Object.assign(globalThis, { Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 }, NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4 } });
+
+const BOX = { left: 0, top: 0, width: 100, height: 20, right: 100, bottom: 20 };
+
+function elementOfNodes(localName, childNodes) {
+  const element = {
+    nodeType: 1,
+    localName,
+    childNodes,
+    parentElement: null,
+    contains: (other) => other === element || childNodes.some((node) => node.nodeType === 1 && node.contains(other)),
+    closest: () => null,
+    getAttribute: () => null,
+    getBoundingClientRect: () => BOX,
+    getClientRects: () => [BOX],
+    checkVisibility: () => true,
+  };
+  for (const node of childNodes) {
+    node.parentElement = element;
+  }
+  return element;
+}
+
+const within = (element) => (element.childNodes ?? []).flatMap((node) => [node, ...within(node)]);
+
+// Text nodes come only when they are asked for.
+function createTreeWalker(root, what) {
+  const nodes = within(root).filter((node) => node.nodeType === 1 || what & NodeFilter.SHOW_TEXT);
+  return { nextNode: () => nodes.shift() ?? null };
+}
+
+function pageSaying(...texts) {
+  const paragraphs = texts.map((data) => elementOfNodes('p', [{ nodeType: 3, data, nextSibling: null }]));
+  const body = elementOfNodes('body', paragraphs);
+  body.ownerDocument = { body, createTreeWalker };
+  for (const paragraph of paragraphs) {
+    paragraph.ownerDocument = body.ownerDocument;
+  }
+  return { index: { doc: body.ownerDocument }, paragraphs };
+}
+
+const PAGE = { file: 'one', isWritten: () => true };
+const rememberOn = ({ index }, hit) => remember(hit, { x: 10, y: 10 }, index, PAGE);
+
+function remembered() {
+  const page = pageSaying('Rent', 'Food and drinks', 'Travel');
+  const { memory, pieces } = structuredClone(rememberOn(page, { element: page.paragraphs[1] }));
+  return { memory, pieces };
+}
+
+test('a memory that is taken on a thing, or on selected words of it, is a memory', () => {
+  const { memory, pieces } = remembered();
+  assert.equal(isMemory(memory, pieces), true);
+  assert.equal('own' in memory, false, 'the reading has the words already');
+  const page = pageSaying('Rent', 'Food and drinks', 'Travel');
+  const [node] = page.paragraphs[1].childNodes;
+  const range = {
+    commonAncestorContainer: page.paragraphs[1],
+    startContainer: node,
+    startOffset: 2,
+    intersectsNode: () => true,
+    toString: () => 'od and',
+  };
+  const selected = structuredClone(rememberOn(page, { range }));
+  assert.equal(selected.memory.quote, 'odand');
+  assert.equal(isMemory(selected.memory, selected.pieces), true);
+});
+
+test('a memory that is too long to be saved is not taken', () => {
+  const page = pageSaying('word '.repeat(20_000));
+  assert.equal(rememberOn(page, { element: page.paragraphs[0] }), null);
+});
+
+const isDamaged = (change) => {
+  const { memory, pieces } = remembered();
+  return !isMemory({ ...memory, ...change }, pieces);
+};
+
+test('a memory with a field of another type is none', () => {
+  const changes = [
+    { box: 1 },
+    { from: '1' },
+    { to: 1.5 },
+    { words: null },
+    { quote: 1 },
+    { quote: '' },
+    { start: '4' },
+    { layer: -1 },
+    { ups: 'none' },
+    { ups: [null] },
+    { groups: {} },
+    { groups: [[0]] },
+    { groups: [['0', 1]] },
+    { was: null },
+    { was: [1] },
+    { x: null },
+    { isBesideBefore: 1 },
+  ];
+  for (const change of changes) {
+    assert.equal(isDamaged(change), true, JSON.stringify(change));
+  }
+});
+
+test('a memory that points outside its reading is none', () => {
+  const changes = [
+    { from: -1 },
+    { to: 4 },
+    { from: 2 },
+    { start: 0 },
+    { start: 99 },
+    { quote: 'Travel' },
+    { quote: 'Food', start: 0 },
+    { ups: [] },
+    { ups: [0, 0] },
+    { groups: [[0, 4]] },
+    { groups: [[2, 1]] },
+  ];
+  for (const change of changes) {
+    assert.equal(isDamaged(change), true, JSON.stringify(change));
+  }
+});
+
+test('a memory that misses a field is none', () => {
+  const { memory, pieces } = remembered();
+  for (const field of Object.keys(memory)) {
+    const rest = Object.fromEntries(Object.entries(memory).filter(([name]) => name !== field));
+    assert.equal(isMemory(rest, pieces), false, field);
+  }
+  assert.equal(isMemory(null, pieces), false);
+});
+
+test('a reading is a list of a key and two yes or no', () => {
+  assert.equal(isReading([['Rent', false, true]]), true);
+  assert.equal(isReading([]), true);
+  for (const value of [null, {}, 'Rent', [null], [['Rent', false]], [[1, false, true]], [['Rent', 0, true]]]) {
+    assert.equal(isReading(value), false, JSON.stringify(value));
+  }
+});
+
+test('a saved place without a reading or a memory counts as no place', () => {
+  const { memory, pieces } = remembered();
+  const place = { source: 'one', memory };
+  assert.equal(thingFrom(place, pieces).place, place);
+  assert.equal(thingFrom(place, pieces).old, readingFrom(pieces));
+  const none = { place: null, old: null, element: null };
+  assert.deepEqual(thingFrom(null, pieces), none);
+  assert.deepEqual(thingFrom(place, null), none);
+  assert.deepEqual(thingFrom(place, [['Rent']]), none);
+  assert.deepEqual(thingFrom({ source: 'one', memory: { from: 0 } }, pieces), none);
 });

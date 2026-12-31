@@ -313,12 +313,9 @@ func (s *Server) addComment(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var place *store.NewPlace
-	if req.Place != nil || !isAbsent(req.Reading) {
-		place, err = newPlace(req.Place, req.Reading)
-		if err != nil {
-			return nil, err
-		}
+	place, err := placeSent(&req)
+	if err != nil {
+		return nil, err
 	}
 	comment, err := s.store.AddComment(page.ID, store.NewComment{
 		Body: text, Anchor: nullIfEmpty(req.Anchor), ParentID: req.ParentID, Author: store.AuthorUser,

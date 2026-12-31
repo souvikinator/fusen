@@ -47,6 +47,9 @@ func (s *Server) guestHandler() http.Handler {
 	mux.HandleFunc("GET /s/{token}/api/socket", s.guestSocket)
 	handle("POST /s/{token}/api/comments", s.guestComment)
 	handle("DELETE /s/{token}/api/comments/{comment}", s.guestDelete)
+	mux.HandleFunc("GET /s/{token}/api/readings/{reading}", s.guestReading)
+	mux.HandleFunc("GET /s/{token}/api/photos/{photo}", s.guestPhoto)
+	handle("PUT /s/{token}/api/comments/{comment}/photo", s.guestPutPhoto)
 	return guestOnly(mux)
 }
 
@@ -192,6 +195,8 @@ type guestComment struct {
 	CreatedAt  store.Time          `json:"createdAt"`
 	ResolvedAt *store.Time         `json:"resolvedAt,omitempty"`
 	Mine       bool                `json:"mine"`
+	Photo      *store.Photo        `json:"photo,omitempty"`
+	IsAhead    bool                `json:"isAhead,omitempty"`
 }
 
 type guestThread struct {
@@ -200,7 +205,8 @@ type guestThread struct {
 	Replies []guestComment `json:"replies"`
 }
 
-func asGuest(comment store.Comment, viewer string) guestComment {
+// asGuest is comment as viewer gets it on a link to the copy of this number.
+func asGuest(comment store.Comment, viewer string, copyNumber int) guestComment {
 	status := store.CommentPosted
 	if comment.Status == store.CommentResolved {
 		status = store.CommentResolved
@@ -218,6 +224,8 @@ func asGuest(comment store.Comment, viewer string) guestComment {
 		CreatedAt:  comment.CreatedAt,
 		ResolvedAt: comment.ResolvedAt,
 		Mine:       viewer != "" && comment.GuestID == viewer,
+		Photo:      comment.Photo,
+		IsAhead:    comment.AheadOf != 0 && comment.AheadOf == copyNumber,
 	}
 }
 
@@ -248,18 +256,20 @@ func (s *Server) sharedThreads(pageID string, withPrivate bool) []store.Thread {
 
 func forPublic(comment store.Comment) store.Comment {
 	comment.HandoffID, comment.HandedAt = "", nil
-	// Photos stay on the laptop, with the state an answer's photo is of.
-	comment.Photo, comment.Source = nil, ""
+	// Nobody on a link is told the state an answer was written on, so no tab there takes its photo.
+	comment.Source = ""
 	return comment
 }
 
-func (s *Server) guestThreads(pageID, viewer string) []guestThread {
+func (s *Server) guestThreads(pageID, viewer string, copyNumber int) []guestThread {
 	public := s.sharedThreads(pageID, false)
 	threads := make([]guestThread, 0, len(public))
 	for _, thread := range public {
-		view := guestThread{guestComment: asGuest(thread.Comment, viewer), Replies: make([]guestComment, 0, len(thread.Replies))}
+		view := guestThread{
+			guestComment: asGuest(thread.Comment, viewer, copyNumber), Replies: make([]guestComment, 0, len(thread.Replies)),
+		}
 		for _, reply := range thread.Replies {
-			view.Replies = append(view.Replies, asGuest(reply, viewer))
+			view.Replies = append(view.Replies, asGuest(reply, viewer, copyNumber))
 		}
 		threads = append(threads, view)
 	}
@@ -282,7 +292,8 @@ func (s *Server) guestView(r *http.Request) (any, error) {
 	viewer := s.guestID(r)
 	return map[string]any{
 		pageKey:    map[string]any{"id": page.ID, "title": page.Title},
-		"threads":  s.guestThreads(page.ID, viewer),
+		"threads":  s.guestThreads(page.ID, viewer, version.Number),
+		"places":   s.guestPlaces(page.ID),
 		"people":   s.peopleSeen(page.ID, people.KeyOf(viewer)),
 		"agent":    agentView{State: sessions.Offline},
 		versionKey: map[string]any{"number": version.Number, "createdAt": version.CreatedAt},
@@ -352,6 +363,10 @@ func (s *Server) guestComment(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	sent, err := placeSent(&req.commentRequest)
+	if err != nil {
+		return nil, err
+	}
 	limits, err := s.pageLimits()
 	if err != nil {
 		return nil, err
@@ -366,12 +381,13 @@ func (s *Server) guestComment(r *http.Request) (any, error) {
 	}
 	comment, err := s.store.AddComment(share.PageID, store.NewComment{
 		Body: text, Anchor: anchor, ParentID: req.ParentID,
-		Author: store.AuthorGuest, GuestName: guestName(req.Name), GuestID: viewer,
+		Author: store.AuthorGuest, GuestName: guestName(req.Name), GuestID: viewer, Place: sent,
 	})
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{commentKey: asGuest(comment, viewer)}, nil
+	// A comment made through a link is never ahead of the copy.
+	return map[string]any{commentKey: asGuest(comment, viewer, 0)}, nil
 }
 
 type place struct {

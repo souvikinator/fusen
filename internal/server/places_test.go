@@ -154,6 +154,24 @@ func TestPlacesAreTakenOnlyOnTheFilesCurrentSource(t *testing.T) {
 	}
 }
 
+func TestAMemoryTooLongToKeepIsRefusedWhenTakenAgainToo(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	id := h.open("a.html", "<p>Total</p>")
+	current := h.liveSource(id)
+	comment := h.postPlaced(id, current)
+	before := h.places(id)[comment]
+	long := strings.Repeat("a", web.Limits().PlaceKilobytes*1024)
+	body := map[string]any{
+		"source": current, "reading": json.RawMessage(`[["Sum",false,true]]`),
+		"memories": map[string]any{comment: map[string]any{"words": long}},
+	}
+	status := h.browser("PUT", "/api/pages/"+id+"/places", body, nil)
+	if status != http.StatusRequestEntityTooLarge || h.places(id)[comment].Reading != before.Reading {
+		t.Errorf("status = %d, place = %+v", status, h.places(id)[comment])
+	}
+}
+
 func TestAPublishedCopyIsServedWithTheSourceItWasPackedFrom(t *testing.T) {
 	t.Parallel()
 	h := newSharingHarness(t)

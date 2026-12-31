@@ -60,6 +60,16 @@ export function asReading(pieces) {
   };
 }
 
+const isSaved = (item) =>
+  Array.isArray(item) &&
+  item.length === 3 &&
+  typeof item[0] === 'string' &&
+  typeof item[1] === 'boolean' &&
+  typeof item[2] === 'boolean';
+
+// Whether this is a list as readingFrom takes one. A list a guest sent may be anything.
+export const isReading = (pieces) => Array.isArray(pieces) && pieces.every((item) => isSaved(item));
+
 const saved = new WeakMap();
 
 // The reading a saved list of [key, isBlank, isDrawn] stands for. It has no elements: the page it was of is gone.

@@ -46,7 +46,7 @@ function usePins({ numbered, places, ui, frame, flash }) {
   const draftId = draftIdOf(ui);
   const { anchor: draftAnchor, place: draftPlace, reading: draftReading } = ui.composer ?? {};
   const shown = useMemo(
-    () => numbered.filter(({ thread }) => thread.status !== 'resolved' || thread.id === ui.openId),
+    () => numbered.filter(({ thread }) => !thread.isAhead && (thread.status !== 'resolved' || thread.id === ui.openId)),
     [numbered, ui.openId],
   );
   const named = useMemo(
@@ -72,12 +72,12 @@ function usePins({ numbered, places, ui, frame, flash }) {
   return placed.map((pin, index) => ({ ...pin, point: spots[index] }));
 }
 
-// useAsking asks the page for the photos this tab wants, once it has been told about their threads. Only the owner's
-// laptop tab takes them.
+// useAsking asks the page for the photos this tab wants, once it has been told about their threads. On a link that is
+// only the first photo of a thread the tab posted itself: answers come there without the state they were written on.
 function useAsking({ frame, shown, readings }) {
   const { post, photos, isReady, loads } = frame;
   useEffect(() => {
-    if (IS_ON_LINK || !isReady || !readings) {
+    if (!isReady || !readings) {
       return;
     }
     const threads = shown.map(({ thread }) => thread);
@@ -147,15 +147,17 @@ function useRevealOnPhone(isPhone, id, y, reveal) {
   }, [isPhone, id, y, reveal]);
 }
 
-// openOf is the open thread beside its pin, or, when the page looked for it and couldn't place it, with no point: it
-// opens all the same, and moves to its pin if its spot comes back.
+// openOf is the open thread beside its pin, or, when the page has no place for it, with no point: it opens all the same,
+// and moves to its pin if its spot comes back. The page has none for a thread it looked for and couldn't place, nor for
+// one that is ahead of the copy, which it is never asked about.
 function openOf({ pins, numbered, openId, points }) {
   const pinned = pins.find(({ thread }) => thread.id === openId);
-  if (pinned || points[openId] !== null) {
+  if (pinned) {
     return pinned;
   }
   const unplaced = numbered.find(({ thread }) => thread.id === openId);
-  return unplaced && { ...unplaced, point: null };
+  const hasNone = points[openId] === null || unplaced?.thread.isAhead;
+  return hasNone && unplaced ? { ...unplaced, point: null } : undefined;
 }
 
 // viewFor is the view a card is placed for: where the page is, or where it will be while it's on its way to the open thread.

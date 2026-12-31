@@ -1,0 +1,54 @@
+[
+  {
+    "name": "a place and its reading",
+    "place": { "source": "one", "memory": { "from": 0 } },
+    "reading": [["Total", false, true]],
+    "expect": { "kept": true }
+  },
+  {
+    "name": "a place without a reading",
+    "place": { "source": "one", "memory": { "from": 0 } },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "a reading without a place",
+    "reading": [["Total", false, true]],
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "a source that is no text",
+    "place": { "source": 1, "memory": {} },
+    "reading": [],
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "an empty source",
+    "place": { "source": "", "memory": {} },
+    "reading": [],
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "a memory that is a list",
+    "place": { "source": "one", "memory": [] },
+    "reading": [],
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "a memory over the limit",
+    "place": { "source": "one", "memory": { "words": { "$repeat": "a", "times": 65536 } } },
+    "reading": [],
+    "expect": { "status": 413 }
+  },
+  {
+    "name": "a reading that is no list",
+    "place": { "source": "one", "memory": {} },
+    "reading": "Total",
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "a reading over the limit",
+    "place": { "source": "one", "memory": {} },
+    "reading": [{ "$repeat": "a", "times": 1048576 }],
+    "expect": { "status": 413 }
+  }
+]

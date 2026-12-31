@@ -35,10 +35,19 @@ func (s *Store) keepPlaces(d *state, pageID, source string, reading []byte, memo
 	return nil
 }
 
-// keepNewPlace keeps the place a new comment came with, if it came with one.
+// keepNewPlace keeps the place a new comment came with, if it came with one. A link shows the copy, so a place of
+// another state that came through one is from a tab on an older copy: the comment is then found by its words. On the
+// laptop, another state means that the comment is ahead of the copy.
 func (s *Store) keepNewPlace(d *state, comment *Comment, place *NewPlace) error {
 	if place == nil {
 		return nil
+	}
+	latest := d.latestVersion(comment.PageID)
+	if latest != nil && latest.Source != place.Source {
+		if comment.GuestID != "" {
+			return nil
+		}
+		comment.AheadOf = latest.Number
 	}
 	memories := map[string]json.RawMessage{comment.ID: place.Memory}
 	return s.keepPlaces(d, comment.PageID, place.Source, place.Reading, memories)
@@ -54,14 +63,33 @@ func (d *state) dropPlace(pageID, commentID string) {
 	}
 }
 
-// publishPlaces makes the places on the page's copy those on the page now.
-func (d *state) publishPlaces(pageID string) {
-	live, has := d.Places[pageID]
-	if !has {
+// placesOn are the places a copy of this state of the page has: those taken on it. A link is told no other, since the
+// reading of another state holds text the copy may not have.
+func (d *state) placesOn(pageID, source string) map[string]Place {
+	places := map[string]Place{}
+	for commentID, place := range d.Places[pageID] {
+		if place.Source == source {
+			places[commentID] = place
+		}
+	}
+	return places
+}
+
+// publishPlaces makes the places on the page's copy those of the state the copy was packed from.
+func (d *state) publishPlaces(pageID, source string) {
+	places := d.placesOn(pageID, source)
+	if len(places) == 0 {
 		delete(d.CopyPlaces, pageID)
 		return
 	}
-	d.CopyPlaces[pageID] = maps.Clone(live)
+	d.CopyPlaces[pageID] = places
+}
+
+// PlacesOn returns the places a copy of this state of the page has, by comment id.
+func (s *Store) PlacesOn(pageID, source string) map[string]Place {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.placesOn(pageID, source)
 }
 
 // SetPlaces keeps the places a tab took again, all in one reading. An id that opens no thread of this page is skipped:

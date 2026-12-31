@@ -304,6 +304,7 @@ export const GUEST_FIELDS = [
   'withdrawn',
   'createdAt',
   'resolvedAt',
+  'photo',
 ];
 
 const guestComment = (comment, viewer) => ({

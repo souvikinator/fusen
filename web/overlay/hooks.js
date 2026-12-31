@@ -105,7 +105,7 @@ export function usePageData({ onNewVersion, onServerBack, onServerVersion, flash
     );
   }, [reload, flash, onNewVersion, onServerBack, onServerVersion, name]);
 
-  // A guest's view has no places.
+  // A link served by the Worker has no places, nor does a page that isn't loaded yet.
   return { ...data, places: data.places ?? NO_PLACES, serverLost, sharingNews, reload };
 }
 

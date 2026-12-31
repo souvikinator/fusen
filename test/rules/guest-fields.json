@@ -10,5 +10,7 @@
   "withdrawn",
   "createdAt",
   "resolvedAt",
-  "mine"
+  "photo",
+  "mine",
+  "isAhead"
 ]

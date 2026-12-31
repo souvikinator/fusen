@@ -3,7 +3,17 @@
 // same order among equals. Nothing is scored.
 import { elementOf, placeOf, queryOrNull } from './anchors.js';
 import limits from './limits.js';
-import { commonElement, isIn, letters, placeIn, rangeIn, readingOf, spanOf } from './reading.js';
+import {
+  commonElement,
+  isIn,
+  isReading,
+  letters,
+  placeIn,
+  rangeIn,
+  readingFrom,
+  readingOf,
+  spanOf,
+} from './reading.js';
 
 const REACH = 5;
 const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
@@ -35,13 +45,23 @@ const placesOfBlanks = (keys, reading) =>
     .filter((from) => keys.every((key, step) => reading.pieces[from + step]?.key === key))
     .map((from) => ({ from, to: from + keys.length }));
 
-const placesOf = ({ own, quote, from, to }, old, reading) =>
-  own === ''
+// What a thing says: the words of its pieces, joined. A thing without words says nothing.
+const ownWordsOf = ({ pieces }, { from, to }) =>
+  pieces
+    .slice(from, to)
+    .filter(({ isBlank }) => !isBlank)
+    .map(({ key }) => key)
+    .join('');
+
+function placesOf(memory, old, reading) {
+  const own = ownWordsOf(old, memory);
+  return own === ''
     ? placesOfBlanks(
-        old.pieces.slice(from, to).map(({ key }) => key),
+        old.pieces.slice(memory.from, memory.to).map(({ key }) => key),
         reading,
       )
-    : placesOfText(quote ?? own, reading, quote !== null);
+    : placesOfText(memory.quote ?? own, reading, memory.quote !== null);
+}
 
 // What is there once in both is the same thing.
 function stayed(old, now, at) {
@@ -92,7 +112,8 @@ function besideCompanion(memory, around, from) {
 
 // Selected words may run on past the stretch they start in, and belong to that one.
 const within = (places, span) => places.filter(({ from }) => isIn(span, from));
-const isSamePlace = (place, memory) => (memory.own === '' ? place.from === memory.from : place.start === memory.start);
+const isSamePlace = (place, memory, isWordless) =>
+  isWordless ? place.from === memory.from : place.start === memory.start;
 
 // The run of text that selected words start in, and how far into it.
 function sentenceAt(reading, start) {
@@ -129,7 +150,8 @@ export function sameWords(memory, old, now, around) {
     return inSentence;
   }
   const [thenNear, thereNear] = around.is ? [within(then, around.was), within(there, around.is)] : [then, there];
-  const rank = thenNear.findIndex((place) => isSamePlace(place, memory));
+  const isWordless = ownWordsOf(old, memory) === '';
+  const rank = thenNear.findIndex((place) => isSamePlace(place, memory, isWordless));
   if (around.is && thenNear.length === thereNear.length) {
     return thereNear[rank];
   }
@@ -144,7 +166,7 @@ export function sameWords(memory, old, now, around) {
 
 // What people commented on is what an agent is asked to change, so it says nothing about the things around it.
 const saidBy = ({ place: { memory }, old }) => [
-  ...(memory.was ?? []),
+  ...memory.was,
   ...old.pieces.slice(memory.from, memory.to).map((piece) => letters(piece)),
 ];
 export const commentedBy = (things) => new Set(things.flatMap((thing) => saidBy(thing)));
@@ -485,6 +507,8 @@ function subjectOf({ element, range }) {
   return { thing: elementOf(letter.node), letter, quote: squash(range.toString()) };
 }
 
+const isWithin = (value, kilobytes) => new TextEncoder().encode(JSON.stringify(value)).length <= kilobytes * 1024;
+
 const sendable = new WeakMap();
 
 // The pieces of a reading as they are saved, or null when they are too much to save. Everything remembered on one reading
@@ -492,8 +516,7 @@ const sendable = new WeakMap();
 function piecesOf(reading) {
   if (!sendable.has(reading)) {
     const pieces = reading.pieces.map(({ key, isBlank, isDrawn }) => [key, isBlank, isDrawn]);
-    const isSmallEnough = new TextEncoder().encode(JSON.stringify(pieces)).length <= limits.readingKilobytes * 1024;
-    sendable.set(reading, isSmallEnough ? pieces : null);
+    sendable.set(reading, isWithin(pieces, limits.readingKilobytes) ? pieces : null);
   }
   return sendable.get(reading);
 }
@@ -509,11 +532,6 @@ export function remember(hit, point, index, { file, isWritten }) {
   if (!span) {
     return null;
   }
-  const text = reading.pieces
-    .slice(span.from, span.to)
-    .filter(({ isBlank }) => !isBlank)
-    .map(({ key }) => key)
-    .join('');
   const start = letter ? quotePlaceIn(reading, letter, quote) : reading.starts[span.from];
   const pieces = piecesOf(reading);
   if (start === null || !pieces) {
@@ -526,7 +544,6 @@ export function remember(hit, point, index, { file, isWritten }) {
     box: box && placeOf(box),
     ...span,
     words: wordsOf(reading.pieces[span.from]),
-    own: text,
     quote,
     start,
     layer: stepsUp(elementOver(reading, span), thing),
@@ -539,12 +556,70 @@ export function remember(hit, point, index, { file, isWritten }) {
       isShown(before.element) &&
       isBeside(before.element.getBoundingClientRect(), thing.getBoundingClientRect()),
   };
-  return { source: file, memory, pieces };
+  return isWithin(memory, limits.placeKilobytes) ? { source: file, memory, pieces } : null;
 }
 
-// A thing that is found again keeps what it said before: next is what it is remembered by from now on.
-export const rememberedAfter = (thing, next) =>
-  thing.place ? { ...next, memory: { ...next.memory, was: [...new Set(saidBy(thing))] } } : next;
+const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
+const isString = (value) => typeof value === 'string';
+const isListOf = (value, isOne) => Array.isArray(value) && value.every((item) => isOne(item));
+const isSpan = (from, to, length) => isCount(from) && isCount(to) && from < to && to <= length;
+
+// A thing starts where its first piece does, and selected words where they stand in it.
+function isStartOfThing({ from, to, quote, start }, { starts, text }) {
+  if (quote === null) {
+    return start === starts[from];
+  }
+  const isInThing = isCount(start) && start >= starts[from] && start < (starts[to] ?? text.length);
+  return isString(quote) && quote !== '' && isInThing && text.startsWith(quote, start);
+}
+
+// What a memory says of the pieces of its reading: its thing, how far above each of them the thing's element is, and the
+// stretches the boxes around the thing hold.
+function isFitting(memory, pieces) {
+  const { from, to, ups, groups } = memory;
+  const isGroup = (group) => isListOf(group, isCount) && group.length === 2 && isSpan(...group, pieces.length);
+  return (
+    isSpan(from, to, pieces.length) &&
+    isStartOfThing(memory, readingFrom(pieces)) &&
+    isListOf(ups, isCount) &&
+    ups.length === to - from &&
+    isListOf(groups, isGroup)
+  );
+}
+
+// Whether this is a memory as remember makes one, of a reading of these pieces. A memory a guest sent may be anything.
+export function isMemory(memory, pieces) {
+  if (!memory || !isFitting(memory, pieces)) {
+    return false;
+  }
+  const { box, words, layer, was, x, isBesideBefore } = memory;
+  return (
+    (box === null || isString(box)) &&
+    isString(words) &&
+    isCount(layer) &&
+    isListOf(was, isString) &&
+    Number.isFinite(x) &&
+    typeof isBesideBefore === 'boolean'
+  );
+}
+
+// A thing as it is known from a saved place. A place without its reading, or with what is no reading or no memory,
+// counts as none: the thing is then found by its words, and remembered anew.
+export function thingFrom(place, pieces) {
+  return place && isReading(pieces) && isMemory(place.memory, pieces)
+    ? { place, old: readingFrom(pieces), element: null }
+    : { place: null, old: null, element: null };
+}
+
+// A thing that is found again keeps what it said before: next is what it is remembered by from now on. A thing that said
+// too much to save that stays as it was remembered.
+export function rememberedAfter(thing, next) {
+  if (!thing.place) {
+    return next;
+  }
+  const memory = { ...next.memory, was: [...new Set(saidBy(thing))] };
+  return isWithin(memory, limits.placeKilobytes) ? { ...next, memory } : null;
+}
 
 const clampTo = (value, low, high) => Math.min(Math.max(value, low), high);
 

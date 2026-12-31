@@ -1,9 +1,11 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -169,6 +171,44 @@ func TestGuestAnchorsMatchTheSharedCases(t *testing.T) {
 	}
 }
 
+func TestAGuestsPlaceMatchesTheSharedCases(t *testing.T) {
+	t.Parallel()
+	type placeCase struct {
+		Name    string    `json:"name"`
+		Place   shorthand `json:"place"`
+		Reading shorthand `json:"reading"`
+		Expect  struct {
+			Status int  `json:"status"`
+			Kept   bool `json:"kept"`
+		} `json:"expect"`
+	}
+	for _, c := range loadCases[placeCase](t, "guest-place.json") {
+		body := map[string]any{}
+		if c.Place.present {
+			body["place"] = c.Place.value
+		}
+		if c.Reading.present {
+			body["reading"] = c.Reading.value
+		}
+		data, err := json.Marshal(body)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		var sent guestCommentRequest
+		var got *store.NewPlace
+		err = decode(httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", bytes.NewReader(data)), &sent)
+		if err == nil {
+			got, err = placeSent(&sent.commentRequest)
+		}
+		switch {
+		case c.Expect.Kept && (err != nil || got == nil):
+			t.Errorf("%s: got %+v %v, want it kept", c.Name, got, err)
+		case !c.Expect.Kept && (err == nil || statusOf(err) != c.Expect.Status):
+			t.Errorf("%s: got %v, want status %d", c.Name, err, c.Expect.Status)
+		}
+	}
+}
+
 type seenComment struct {
 	ID     string `json:"id"`
 	Mine   bool   `json:"mine"`
@@ -182,7 +222,7 @@ type seenThread struct {
 }
 
 func seen(comment store.Comment, viewer string) seenComment {
-	view := asGuest(comment, viewer)
+	view := asGuest(comment, viewer, 0)
 	return seenComment{ID: view.ID, Mine: view.Mine, Status: string(view.Status)}
 }
 
@@ -194,7 +234,7 @@ func loadFields(t *testing.T) []string {
 // guestKeys is the names of the fields a guest gets for comment, as sent.
 func guestKeys(t *testing.T, comment *store.Comment, viewer string) []string {
 	t.Helper()
-	data, err := json.Marshal(asGuest(*comment, viewer))
+	data, err := json.Marshal(asGuest(*comment, viewer, comment.AheadOf))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,6 +253,7 @@ func TestAGuestGetsExactlyTheSharedFields(t *testing.T) {
 		ID: "c_1", PageID: "p_1", ParentID: "c_0", Author: store.AuthorGuest, Body: "x", Anchor: json.RawMessage(`{}`),
 		Status: store.CommentResolved, Private: true, AskID: "c_0", GuestName: "Ana", GuestID: "g1", Withdrawn: true,
 		HandoffID: "h_1", HandedAt: &at, CreatedAt: at, SentAt: &at, DeliveredAt: &at, UnansweredAt: &at, ResolvedAt: &at,
+		Photo: &store.Photo{}, AheadOf: 1,
 	}
 	got := guestKeys(t, &everything, "g1")
 	want := loadFields(t)

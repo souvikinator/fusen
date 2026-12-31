@@ -6,6 +6,7 @@ export default {
   "anchorOpens": { "count": 4, "runes": 1000 },
   "anchorMeasuredFrom": ["piece", "block", "box"],
   "readingKilobytes": 1024,
+  "placeKilobytes": 64,
   "photoKilobytes": 512,
   "photoSide": 8192,
   "photoLines": 200,

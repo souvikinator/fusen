@@ -1,0 +1,226 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"maps"
+	"net/http"
+	"slices"
+	"testing"
+
+	"github.com/souvikinator/fusen/internal/store"
+)
+
+// A linkView is what a link's view says about its threads and their places.
+type linkView struct {
+	Threads []guestThread          `json:"threads"`
+	Places  map[string]store.Place `json:"places"`
+}
+
+func (g *guest) seen() linkView {
+	g.t.Helper()
+	status, data := g.request("GET", "api", nil)
+	if status != http.StatusOK {
+		g.t.Fatalf("guest view: %d %s", status, data)
+	}
+	var view linkView
+	err := json.Unmarshal(data, &view)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	return view
+}
+
+func (v *linkView) ahead() []string {
+	ahead := []string{}
+	for _, thread := range v.Threads {
+		if thread.IsAhead {
+			ahead = append(ahead, thread.ID)
+		}
+	}
+	return ahead
+}
+
+func (v *linkView) placed() []string { return slices.Sorted(maps.Keys(v.Places)) }
+
+// placedOn is a comment with its place on the given state of the page, in a reading of its own.
+func placedOn(source, word string) map[string]any {
+	return map[string]any{
+		"body": word, "place": map[string]any{"source": source, "memory": map[string]any{"from": 0}},
+		"reading": [][]any{{word, false, true}},
+	}
+}
+
+func (h *harness) ownerPosts(pageID string, fields map[string]any) string {
+	h.t.Helper()
+	var out struct {
+		Comment store.Comment `json:"comment"`
+	}
+	status := h.browser("POST", "/api/pages/"+pageID+"/comments", fields, &out)
+	if status != http.StatusOK {
+		h.t.Fatalf("post: %d", status)
+	}
+	return out.Comment.ID
+}
+
+func (g *guest) posts(fields map[string]any) string {
+	g.t.Helper()
+	var out struct {
+		Comment guestComment `json:"comment"`
+	}
+	status := g.post("api/comments", fields, &out)
+	if status != http.StatusOK {
+		g.t.Fatalf("guest post: %d", status)
+	}
+	return out.Comment.ID
+}
+
+// sharedPage is a page shared on the wifi, and someone who opened its link.
+func sharedPage(t *testing.T) (h *sharingHarness, id string, ana *guest) {
+	t.Helper()
+	h = newSharingHarness(t)
+	id = h.open("plan.html", "<p>Total</p>")
+	status, out := h.publish(id, targetWifi)
+	if status != http.StatusOK {
+		t.Fatalf("publish: %d", status)
+	}
+	ana = newGuest(t, out.link())
+	ana.request("GET", "", nil)
+	return h, id, ana
+}
+
+func private(fields map[string]any) map[string]any {
+	fields["ask"], fields["private"] = true, true
+	return fields
+}
+
+func TestALinkHasThePlacesOfItsCopyAndSaysWhatIsAhead(t *testing.T) {
+	t.Parallel()
+	h, id, ana := sharedPage(t)
+	copied := h.liveSource(id)
+	public := h.ownerPosts(id, placedOn(copied, "public"))
+	h.ownerPosts(id, private(placedOn(copied, "secret")))
+	h.write("plan.html", "<p>Total</p><p>New</p>")
+	early := h.ownerPosts(id, placedOn(h.liveSource(id), "early"))
+
+	view := ana.seen()
+	if !slices.Equal(view.placed(), []string{public}) || view.Places[public].Source != copied {
+		t.Errorf("places = %+v", view.Places)
+	}
+	if !slices.Equal(view.ahead(), []string{early}) {
+		t.Errorf("ahead = %v, want %s", view.ahead(), early)
+	}
+
+	status, _ := h.publish(id)
+	view = ana.seen()
+	if status != http.StatusOK || !slices.Equal(view.placed(), []string{early}) || len(view.ahead()) != 0 {
+		t.Errorf("after publishing: %d, places %v, ahead %v", status, view.placed(), view.ahead())
+	}
+}
+
+func TestAGuestsPlaceIsKeptOnlyOnTheCopysState(t *testing.T) {
+	t.Parallel()
+	h, id, ana := sharedPage(t)
+	kept := ana.posts(placedOn(h.liveSource(id), "here"))
+	dropped := ana.posts(placedOn("an older copy", "there"))
+
+	places := h.places(id)
+	view := ana.seen()
+	if len(places) != 1 || places[kept].Source == "" || !slices.Equal(view.placed(), []string{kept}) {
+		t.Errorf("places = %+v, the link's %v", places, view.placed())
+	}
+	saved, exists := h.server.store.Comment(dropped)
+	if !exists || saved.AheadOf != 0 || len(view.Threads) != 2 {
+		t.Errorf("the comment with a stale place: %v %+v", exists, saved)
+	}
+}
+
+func (h *harness) otherPagesPhoto() string {
+	h.t.Helper()
+	other := h.open("other.html", "<p>Other</p>")
+	comment := h.postPlaced(other, "one")
+	h.putPhoto(other, comment, photoBody(append(webpImage, "other"...)))
+	return h.photoOf(other, comment).ID
+}
+
+func TestALinkServesOnlyTheReadingsAndPhotosAGuestMaySee(t *testing.T) {
+	t.Parallel()
+	h, id, ana := sharedPage(t)
+	copied := h.liveSource(id)
+	public := h.ownerPosts(id, placedOn(copied, "public"))
+	secret := h.ownerPosts(id, private(placedOn(copied, "secret")))
+	h.write("plan.html", "<p>Total</p><p>New</p>")
+	early := h.ownerPosts(id, placedOn(h.liveSource(id), "early"))
+	photos := map[string]string{}
+	for _, comment := range []string{public, secret} {
+		h.putPhoto(id, comment, photoBody(append(webpImage, comment...)))
+		photos[comment] = h.photoOf(id, comment).ID
+	}
+	places := h.places(id)
+
+	for name, c := range map[string]struct {
+		path string
+		want int
+	}{
+		"a seen thread's reading":          {"api/readings/" + places[public].Reading, http.StatusOK},
+		"a private thread's reading":       {"api/readings/" + places[secret].Reading, http.StatusNotFound},
+		"a reading only the live page has": {"api/readings/" + places[early].Reading, http.StatusNotFound},
+		"a seen message's photo":           {"api/photos/" + photos[public], http.StatusOK},
+		"a private thread's photo":         {"api/photos/" + photos[secret], http.StatusNotFound},
+		"another page's photo":             {"api/photos/" + h.otherPagesPhoto(), http.StatusNotFound},
+	} {
+		status, data := ana.request("GET", c.path, nil)
+		if status != c.want {
+			t.Errorf("%s: %d %s, want %d", name, status, data, c.want)
+		}
+	}
+}
+
+func TestAGuestAttachesThePhotoOfTheirOwnThreadOnce(t *testing.T) {
+	t.Parallel()
+	h, id, ana := sharedPage(t)
+	bo := newGuest(t, ana.link)
+	bo.request("GET", "", nil)
+	mine := ana.posts(map[string]any{"body": "mine"})
+	reply := ana.posts(map[string]any{"body": "and", "parentId": mine})
+	theirs := bo.posts(map[string]any{"body": "theirs"})
+	owners := h.ownerPosts(id, map[string]any{"body": "owner's"})
+
+	put := func(comment string, body map[string]any) (int, string) {
+		status, data := ana.request("PUT", "api/comments/"+comment+"/photo", body)
+		var out refusal
+		err := json.Unmarshal(data, &out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return status, out.Code
+	}
+	bad := photoBody([]byte("<svg/>"))
+	for _, c := range []struct {
+		name, comment string
+		body          map[string]any
+		want          int
+		code          string
+	}{
+		{"someone else's", theirs, photoBody(webpImage), http.StatusNotFound, ""},
+		{"the owner's", owners, photoBody(webpImage), http.StatusNotFound, ""},
+		{"a reply", reply, photoBody(webpImage), http.StatusNotFound, ""},
+		{"a bad photo", mine, bad, http.StatusBadRequest, ""},
+		{"their own", mine, photoBody(webpImage), http.StatusOK, ""},
+		{"a second time", mine, photoBody(webpImage), http.StatusConflict, codeTaken},
+	} {
+		status, code := put(c.comment, c.body)
+		if status != c.want || code != c.code {
+			t.Errorf("%s: %d %q, want %d %q", c.name, status, code, c.want, c.code)
+		}
+	}
+	photo := h.photoOf(id, mine)
+	seen := bo.seen()
+	if photo == nil || len(seen.Threads) != 3 || seen.Threads[0].Photo == nil || seen.Threads[0].Photo.ID != photo.ID {
+		t.Fatalf("photo = %+v, others see %+v", photo, seen.Threads)
+	}
+	status, data := bo.request("GET", "api/photos/"+photo.ID, nil)
+	if status != http.StatusOK || !bytes.Equal(data, webpImage) {
+		t.Errorf("the photo someone else gets: %d %q", status, data)
+	}
+}
