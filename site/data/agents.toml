@@ -6,6 +6,8 @@ min_version = '2.1.335'
 [[agents]]
 name = 'Codex'
 install = 'codex'
+# What else to do when it is restarted after installing.
+on_restart = "and trust fusen's hooks in /hooks"
 min_version = '0.148'
 
 [[agents]]

@@ -232,6 +232,30 @@ function wireIntro(figure) {
   setPlaying(false);
 }
 
+// Picking an agent puts it at the end of the install command, which then connects that one without asking, and says what
+// to do next. Picking it again takes it back.
+function wireAgentPicker(setup) {
+  const command = setup.querySelector('.run');
+  const line = command.querySelector('.line');
+  const note = setup.querySelector(':scope .after p');
+  const chips = [...setup.querySelectorAll('.chip')];
+  const forAny = { command: command.dataset.copy, note: note.textContent };
+  const picked = document.createElement('i');
+
+  const pick = (agent) => {
+    for (const chip of chips) {
+      chip.setAttribute('aria-pressed', String(chip === agent));
+    }
+    picked.textContent = agent ? ` -s -- ${agent.dataset.agent}` : '';
+    line.replaceChildren(forAny.command, picked);
+    command.dataset.copy = line.textContent;
+    note.textContent = agent ? agent.dataset.next : forAny.note;
+  };
+  for (const chip of chips) {
+    chip.addEventListener('click', () => pick(chip.getAttribute('aria-pressed') === 'true' ? null : chip));
+  }
+}
+
 playTheStory(matchMedia('(min-width: 1000px)'));
 playSmallStages();
 // The carousel comes first: it adds copies of the agents, and their copy buttons work like the others.
@@ -240,3 +264,4 @@ for (const button of document.querySelectorAll('[data-copy]')) {
   wireCopy(button, () => say(button.dataset.counts));
 }
 wireIntro(document.querySelector('.intro'));
+wireAgentPicker(document.querySelector('.setup'));

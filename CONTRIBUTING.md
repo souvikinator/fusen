@@ -16,16 +16,19 @@ make build    # dist/fusen
 
 The docs site's address is never written in the code. Builds take it from `FUSEN_SITE_URL`, in
 your environment or in a `.env` file at the top of the repo (git ignores it). The toolbar's fusen
-mark links to it, and a build without it has no mark. `CLOUDFLARE_PAGES_PROJECT` is only for
-`make docs-deploy`:
+mark links to it, and a build without it has no mark. The demo website's address is `FUSEN_DEMO_URL`,
+which the docs site links to. The two project names are only for `make docs-deploy` and
+`make demo-deploy`:
 
 ```bash
 FUSEN_SITE_URL=https://docs.example/
+FUSEN_DEMO_URL=https://demo.example/
 CLOUDFLARE_PAGES_PROJECT=my-docs
+CLOUDFLARE_DEMO_PROJECT=my-demo
 ```
 
-`make release` and `make docs-build` refuse to run without the address. In GitHub Actions both
-come from repository variables.
+`make release` refuses to run without the docs site's address, and `make docs-build` and
+`make demo-build` without both. In GitHub Actions they come from repository variables.
 
 The website can count its visitors with Google Analytics. The measurement ID is not in the code
 either: `make docs-build` takes it from `GA_MEASUREMENT_ID` the same way, and a build without it has
@@ -61,26 +64,28 @@ run. It needs `tmux`, Chrome and the agents. To run one agent, use
 `npx playwright test -c e2e/playwright.config.js --project=claude-terminal`.
 [Its README](e2e/README.md) has the rest.
 
-`make docs` shows the docs site on your machine. If you change how the page looks, `make doc-shots`
+`make docs` shows the docs site on your machine, and `make demo` the demo, both with Hugo.
+`make e2e-demo` clicks through the demo as it is deployed. If you change how the page looks, `make doc-shots`
 takes the docs' screenshots again.
 
 ## Where things are
 
-| Path               | What it is                                                                               |
-| ------------------ | ---------------------------------------------------------------------------------------- |
-| `cmd/fusen`        | the binary                                                                               |
-| `cmd/release-sign` | makes the release key pair and signs releases                                            |
-| `internal/cli`     | the commands                                                                             |
-| `internal/server`  | the local server: the owner API, guest links, publishing, the Worker sync                |
-| `internal/store`   | pages and comments, one folder per page in `~/.fusen/pages`                              |
-| `internal/agents`  | one driver per coding agent; [its README](internal/agents/README.md) says how to add one |
-| `web/overlay`      | the comment layer in the browser                                                         |
-| `web/worker`       | the Cloudflare Worker that serves shared links                                           |
-| `web/viewer`       | the viewer for pages published as gists                                                  |
-| `site`             | the docs site (Hugo)                                                                     |
-| `e2e`              | end-to-end tests: the page in a browser, and real agents                                 |
-| `test`             | JavaScript tests, and the cases guest rules share                                        |
-| `scripts`          | what the Makefile runs: releases, tools, the docs' screenshots, the Cloudflare test      |
+| Path               | What it is                                                                                                     |
+| ------------------ | -------------------------------------------------------------------------------------------------------------- |
+| `cmd/fusen`        | the binary                                                                                                     |
+| `cmd/release-sign` | makes the release key pair and signs releases                                                                  |
+| `internal/cli`     | the commands                                                                                                   |
+| `internal/server`  | the local server: the owner API, guest links, publishing, the Worker sync                                      |
+| `internal/store`   | pages and comments, one folder per page in `~/.fusen/pages`                                                    |
+| `internal/agents`  | one driver per coding agent; [its README](internal/agents/README.md) says how to add one                       |
+| `web/overlay`      | the comment layer in the browser                                                                               |
+| `web/worker`       | the Cloudflare Worker that serves shared links                                                                 |
+| `web/viewer`       | the viewer for pages published as gists                                                                        |
+| `site`             | the docs site (Hugo)                                                                                           |
+| `demo`             | the demo website: the real comment layer on a made-up report, with a stand-in for fusen's server and the agent |
+| `e2e`              | end-to-end tests: the page in a browser, and real agents                                                       |
+| `test`             | JavaScript tests, and the cases guest rules share                                                              |
+| `scripts`          | what the Makefile runs: releases, tools, the docs' screenshots, the Cloudflare test                            |
 
 ## Rules
 

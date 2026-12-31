@@ -5,7 +5,16 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const FOLDERS = ['web/overlay', 'web/viewer', 'web/worker', 'site/static', 'site/static/demo'];
+const FOLDERS = [
+  'web/overlay',
+  'web/viewer',
+  'web/worker',
+  'site/static',
+  'site/static/demo',
+  'demo/static',
+  'demo/static/report',
+  'demo/static/standin',
+];
 const SINK =
   /\b(?:innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML|srcdoc|createContextualFragment|DOMParser|document\.write(?:ln)?|eval\(|new Function\b|(?:href|src|action|formaction)=\$\{|\.(?:href|src|action|formaction) = )/gi;
 
@@ -13,6 +22,7 @@ const SINK =
 const KNOWN = {
   'web/overlay/host.js': ['innerHTML'], // fusen's own stylesheet, a constant
   'site/static/demo/ui.js': ['innerHTML'], // the same, on the website's demo
+  'demo/static/report/opened.js': ['.src = '], // fusen's own probe, a constant
   'web/viewer/viewer.js': ['srcdoc'], // the gist's page, in a sandbox with no origin
   'web/overlay/components.js': ['href=${'], // a markdown link: http, https or mailto only
   'web/overlay/share.js': ['href=${', '.href = '], // a fixed docs section on fusen's website; the downloaded copy's blob

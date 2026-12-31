@@ -9,14 +9,26 @@
   <section class="hero">
     <div class="hero-grid" aria-hidden="true"></div>
     <svg class="hero-mark" viewBox="0 0 1280 736" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
-      <path transform="translate(-150 -110) scale(38)" d="{{ site.Params.logo }}" />
+      <path transform="translate(500 -90) scale(38)" d="{{ site.Params.logo }}" />
     </svg>
     <div class="frame">
       <h1>Your team and your agent,<br>on the same page.</h1>
       <p class="lede">An agent-agnostic, collaborative comment layer on top of artifacts and HTML reports. You and your
         team point at what should change. Your agent fixes the file.</p>
+      <div class="setup">
+        <div class="chips" role="group" aria-label="Your agent">
+          {{ range hugo.Data.agents.agents }}
+          <button type="button" class="chip" aria-pressed="false" data-agent="{{ .install }}" data-next="Restart {{ .name }}{{ with .on_restart }} {{ . }}{{ end }}, then ask it for a page.">{{ partial (printf "agent-logo/%s.html" .install) . }}{{ .name }}</button>
+          {{ end }}
+        </div>
+        {{ partial "install-line.html" . }}
+        <div class="after">
+          <p>Finds the agents on your computer and asks before it connects them.</p>
+          {{ partial "copy-prompt.html" (dict "class" "quiet") }}
+        </div>
+      </div>
       <div class="hero-do">
-        {{ partial "copy-prompt.html" . }}
+        <a class="ask" href="{{ site.Params.demo }}"><span class="pin" aria-hidden="true">1</span>Try the demo</a>
         {{ partial "star.html" (dict "class" "big" "label" "Star on GitHub") }}
       </div>
     </div>
@@ -231,12 +243,9 @@
       <div>
         <h2>Let your agent install it.</h2>
         <p class="sub">Paste one prompt. Your agent installs fusen, connects itself, and asks you before each change.</p>
-        {{- $command := printf "curl -fsSL %s | sh" ("install.sh" | absURL) }}
         <div class="install">
-          {{ partial "copy-prompt.html" . }}
-          <button class="run" type="button" data-copy="{{ $command }}" data-counts="copy_install_command" aria-label="Copy the install command">
-            <span class="dollar">$</span><span class="line">{{ $command }}</span><svg class="ic" aria-hidden="true"><use href="#copy" /></svg>
-          </button>
+          {{ partial "copy-prompt.html" (dict "class" "ask") }}
+          {{ partial "install-line.html" . }}
         </div>
         <p class="also">Or start with the <a href="{{ "plugin/" | relURL }}">plugin for Claude Code and Codex</a>.</p>
       </div>

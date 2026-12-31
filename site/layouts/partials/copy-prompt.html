@@ -1,5 +1,6 @@
-{{- /* Installing in one click: copies the prompt you paste into your agent. */ -}}
+{{- /* Installing in one click: copies the prompt you paste into your agent. "class" is
+       what it looks like. */ -}}
 {{- $prompt := partial "agent-prompt.html" . | string | strings.TrimSpace -}}
-<button class="ask" type="button" data-copy="{{ $prompt }}" data-counts="copy_prompt" title="{{ $prompt }}">
+<button class="{{ .class }}" type="button" data-copy="{{ $prompt }}" data-counts="copy_prompt" title="{{ $prompt }}">
   <svg class="ic" aria-hidden="true"><use href="#copy" /></svg><span data-label>Copy prompt for your agent</span>
 </button>
