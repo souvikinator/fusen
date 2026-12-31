@@ -1,7 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
 import { FRAME_ORIGIN } from './api.js';
 import { cleanPicture } from './changes.js';
-import { cleanAnchor, cleanBubble, cleanChanges, cleanIds, cleanPoints, distance, point, text } from './clean.js';
+import {
+  cleanAnchor,
+  cleanBubble,
+  cleanChanges,
+  cleanIds,
+  cleanMarks,
+  cleanPoints,
+  distance,
+  point,
+  text,
+} from './clean.js';
 import { clamp } from './geometry.js';
 import { SHORTCUT_KEYS } from './keys.js';
 import { DARKEN } from './styles.js';
@@ -15,8 +25,9 @@ const REMEMBER_PATIENCE_MS = 400;
 
 const STATE_MESSAGES = new Set(['threads', 'open', 'mode', 'theme', 'compare', 'room']);
 
-// Where the page placed each thread, and the threads whose spot was removed from it.
-const NO_SPOTS = { points: {}, gone: new Set(), isMoving: false };
+// Where the page placed each thread, what it marks a pin with, and the threads whose spot is on another screen of the
+// page or gone from it.
+const NO_SPOTS = { points: {}, marks: new Map(), away: new Set(), gone: new Set(), isMoving: false };
 const NO_CHANGES = { count: 0, position: -1, isUpdate: false, unpublished: null };
 
 const tell = (type, data = {}) => frameElement.contentWindow?.postMessage({ fusen: type, ...data }, target);
@@ -36,7 +47,13 @@ const heard = (shell) => ({
   leave: () => shell.become('loading'),
   points: (message) => {
     const points = cleanPoints(message.points, message.missing);
-    shell.setSpots({ points, gone: cleanIds(message.gone), isMoving: message.isMoving === true });
+    shell.setSpots({
+      points,
+      marks: cleanMarks(message.marks),
+      away: cleanIds(message.away),
+      gone: cleanIds(message.gone),
+      isMoving: message.isMoving === true,
+    });
     shell.dispatch({ type: 'draftPlaced', points });
     shell.setReach(distance(message.reach));
     shell.moveTo(point(message.scroll));

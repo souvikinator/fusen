@@ -158,20 +158,37 @@ export function threadState(thread, { agentState, viewer }) {
   }
 }
 
-export const SPOT_GONE = 'Can’t find this part on the page anymore';
+// What the comment layer says about a spot that isn't as it was when the comment was made.
+const SPOT_NOTES = {
+  gone: 'Can’t find this part on the page anymore',
+  away: 'On another screen of this page',
+  removed: 'This part was changed or removed',
+  changed: 'This part changed since the comment',
+  unsure: 'Another copy of this part was added or removed, so it may be about the one beside it',
+};
 const SPOT_HIDDEN = 'Its spot isn’t on the page now';
 
 // A comment on the page as a whole has no spot to lose.
 const hasSpot = (thread) => Boolean(thread.anchor?.quote || thread.anchor?.selector);
 
-export const isSpotGone = (thread, { gone }) => hasSpot(thread) && gone.has(thread.id);
-
-// What an open thread says about its spot when the page looked for it and couldn't place it.
-export function spotNote(thread, spots) {
-  if (isSpotGone(thread, spots)) {
-    return SPOT_GONE;
+function spotState(thread, { gone, away, marks }) {
+  if (!hasSpot(thread)) {
+    return '';
   }
-  return hasSpot(thread) && spots.points[thread.id] === null ? SPOT_HIDDEN : '';
+  if (away.has(thread.id)) {
+    return 'away';
+  }
+  return gone.has(thread.id) ? 'gone' : (marks.get(thread.id) ?? '');
+}
+
+// What the list says about a comment whose spot isn't as it was when the comment was made.
+export const spotChange = (thread, spots) => SPOT_NOTES[spotState(thread, spots)] ?? '';
+
+// What an open thread says about its spot: how it changed, or that the page can't place it now.
+export function spotNote(thread, spots) {
+  const change = spotChange(thread, spots);
+  const isHidden = hasSpot(thread) && spots.points[thread.id] === null;
+  return change === '' && isHidden ? SPOT_HIDDEN : change;
 }
 
 // Whether the agent's turn ended without answering the thread's last ask, so the owner may ask again.

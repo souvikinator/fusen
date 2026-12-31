@@ -147,7 +147,7 @@ function PinLayer({ app, pins, clear, reveal }) {
             thread,
             number,
             point,
-          }) => html`<${Pin} key=${thread.id} thread=${thread} number=${number} point=${point} look=${look}
+          }) => html`<${Pin} key=${thread.id} thread=${thread} number=${number} point=${point} look=${look} mark=${frame.spots.marks.get(thread.id) ?? ''}
             isOpen=${thread.id === ui.openId} isUnread=${isUnread(thread)} isFlashing=${thread.id === ui.flashId}
             onFocus=${() => reveal(thread.id, point.y)} onClick=${() => dispatch({ type: 'togglePopover', id: thread.id })} />`,
         )}

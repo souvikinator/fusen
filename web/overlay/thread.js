@@ -445,13 +445,13 @@ export function Sheet({ open, composer, look, guest, actions, sheet, spotNote, o
   `;
 }
 
-export function Pin({ thread, number, point, look, isOpen, isUnread, isFlashing, onClick, onFocus }) {
+export function Pin({ thread, mark, number, point, look, isOpen, isUnread, isFlashing, onClick, onFocus }) {
   const [isHovered, setIsHovered] = useState(false);
   const latest = messagesOf(thread).at(-1);
   const tone = pinTone(thread, look);
   const isWorking = tone === 'working';
   return html`
-    <button class="pin ${tone} ${isOpen ? 'open' : ''} ${isFlashing ? 'flash' : ''}" style=${placeAt(point.x, point.y)}
+    <button class="pin ${tone} ${mark} ${isOpen ? 'open' : ''} ${isFlashing ? 'flash' : ''}" style=${placeAt(point.x, point.y)}
       aria-label=${`Comment ${number}`}
       onClick=${(event) => {
         event.stopPropagation();

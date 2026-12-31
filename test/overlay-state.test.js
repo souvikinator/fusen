@@ -38,7 +38,6 @@ import {
   placeOf,
   initialUi,
   isSiteOnBar,
-  isSpotGone,
   isUnanswered,
   isUnread,
   laneGroups,
@@ -51,6 +50,7 @@ import {
   pinTone,
   removalNote,
   seenAll,
+  spotChange,
   spotNote,
   threadState,
   updateNews,
@@ -684,22 +684,48 @@ test('a card with no pin sits at the top of the room, in the middle, and may be 
   assert.equal(fitCard({ width: 5000, height: 300 }, ROOM, null).width, ROOM.right - ROOM.left);
 });
 
-test('a spot that was removed from the page is told apart from one that is hidden on it', () => {
+const spotsOf = ({ points = {}, gone = [], away = [], marks = {} } = {}) => ({
+  points,
+  gone: new Set(gone),
+  away: new Set(away),
+  marks: new Map(Object.entries(marks)),
+});
+
+test('a spot that the page can’t find is told apart from one that is hidden on it', () => {
   const onText = { id: 'c_1', anchor: { quote: 'The new retry line' } };
   const onElement = { id: 'c_1', anchor: { selector: '#chart' } };
   const onPage = { id: 'c_1', anchor: null };
-  const removed = { points: { c_1: null }, gone: new Set(['c_1']) };
-  const hidden = { points: { c_1: null }, gone: new Set() };
+  const lost = spotsOf({ points: { c_1: null }, gone: ['c_1'] });
+  const hidden = spotsOf({ points: { c_1: null } });
   for (const onSpot of [onText, onElement]) {
-    assert.equal(isSpotGone(onSpot, removed), true);
-    assert.equal(spotNote(onSpot, removed), 'Can’t find this part on the page anymore');
-    assert.equal(isSpotGone(onSpot, hidden), false);
+    assert.equal(spotNote(onSpot, lost), 'Can’t find this part on the page anymore');
+    assert.equal(spotChange(onSpot, lost), 'Can’t find this part on the page anymore');
     assert.equal(spotNote(onSpot, hidden), 'Its spot isn’t on the page now');
+    assert.equal(spotChange(onSpot, hidden), '', 'the list says nothing about a spot that is only out of sight');
   }
-  assert.equal(spotNote(onText, { points: {}, gone: new Set() }), '', 'not looked for yet');
-  assert.equal(spotNote(onText, { points: { c_1: { x: 1, y: 2 } }, gone: new Set() }), '');
-  assert.equal(isSpotGone(onPage, removed), false, 'a comment on the page as a whole has no spot');
-  assert.equal(spotNote(onPage, removed), '');
+  assert.equal(spotNote(onText, spotsOf()), '', 'not looked for yet');
+  assert.equal(spotNote(onText, spotsOf({ points: { c_1: { x: 1, y: 2 } } })), '');
+  assert.equal(spotNote(onPage, lost), '', 'a comment on the page as a whole has no spot');
+  assert.equal(spotChange(onPage, lost), '');
+});
+
+test('a spot on another screen, and one that changed, say so whether or not they are in sight', () => {
+  const onText = { id: 'c_1', anchor: { quote: 'The new retry line' } };
+  const away = spotsOf({ points: { c_1: null }, away: ['c_1'] });
+  assert.equal(spotNote(onText, away), 'On another screen of this page');
+  assert.equal(spotChange(onText, away), 'On another screen of this page');
+  const notes = {
+    removed: 'This part was changed or removed',
+    changed: 'This part changed since the comment',
+    unsure: 'Another copy of this part was added or removed, so it may be about the one beside it',
+  };
+  for (const [mark, note] of Object.entries(notes)) {
+    const placed = spotsOf({ points: { c_1: { x: 1, y: 2 } }, marks: { c_1: mark } });
+    assert.equal(spotNote(onText, placed), note);
+    assert.equal(spotChange(onText, placed), note);
+    assert.equal(spotNote(onText, spotsOf({ points: { c_1: null }, marks: { c_1: mark } })), note, 'out of sight');
+  }
+  assert.equal(spotChange({ id: 'c_2', anchor: onText.anchor }, away), '', 'another comment');
 });
 
 test("a card sits on the pin's right, level with it, and grows away from it and down", () => {

@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cleanPicture, rememberPage, takeChanges } from '../web/overlay/changes.js';
-import { cleanAnchor, cleanBubble, cleanChanges, cleanIds, cleanPoints, distance } from '../web/overlay/clean.js';
+import {
+  cleanAnchor,
+  cleanBubble,
+  cleanChanges,
+  cleanIds,
+  cleanMarks,
+  cleanPoints,
+  distance,
+} from '../web/overlay/clean.js';
 import { newPositions } from '../web/overlay/diff.js';
 
 test('an anchor keeps only the fields fusen uses, at the sizes it allows', () => {
@@ -130,4 +138,19 @@ test('a pin for a thread called __proto__ is an ordinary pin', () => {
   const points = cleanPoints([{ id: '__proto__', x: 1, y: 2 }]);
   assert.deepEqual(Object.entries(points), [['__proto__', { x: 1, y: 2 }]]);
   assert.equal(Object.getPrototypeOf(points), null);
+});
+
+test('only the marks a pin can have are taken from the page', () => {
+  const marks = cleanMarks({ c_1: 'removed', c_2: 'changed', c_3: 'unsure', c_4: 'open flash', c_5: 7, c_6: '' });
+  assert.deepEqual(
+    [...marks],
+    [
+      ['c_1', 'removed'],
+      ['c_2', 'changed'],
+      ['c_3', 'unsure'],
+    ],
+  );
+  for (const nothing of [undefined, null, 'removed', 7]) {
+    assert.equal(cleanMarks(nothing).size, 0);
+  }
 });
