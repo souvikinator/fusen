@@ -21,6 +21,7 @@ import (
 	"github.com/souvikinator/fusen/internal/safefile"
 	"github.com/souvikinator/fusen/internal/sessions"
 	"github.com/souvikinator/fusen/internal/store"
+	"github.com/souvikinator/fusen/web"
 )
 
 var (
@@ -45,8 +46,6 @@ const (
 	callTimeout   = 20 * time.Second
 	uploadTimeout = 2 * time.Minute
 	maxErrorBytes = 4 << 10
-	// maxBlobBytes is the most Cloudflare keeps in one row.
-	maxBlobBytes = 2 << 20
 )
 
 // Connection is the owner's Worker: where it is, and the secret it knows fusen by.
@@ -330,6 +329,12 @@ func (c *Client) PutBlob(ctx context.Context, pageID, kind, id string, data []by
 	return c.send(ctx, http.MethodPut, blobPath(pageID, kind, id), bytes.NewReader(data), "application/octet-stream", nil)
 }
 
+// blobBytes is the most a blob of this kind may hold. It must match BLOB_BYTES in web/worker/rules.js.
+func blobBytes(kind string) int {
+	limits := web.Limits()
+	return map[string]int{BlobReadings: limits.ReadingKilobytes, BlobPhotos: limits.PhotoKilobytes}[kind] * 1024
+}
+
 // Blob gets a blob of a page from the Worker; ErrNoBlob means it doesn't have it.
 func (c *Client) Blob(ctx context.Context, pageID, kind, id string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, uploadTimeout)
@@ -343,7 +348,9 @@ func (c *Client) Blob(ctx context.Context, pageID, kind, id string) ([]byte, err
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBlobBytes))
+	// One byte past the cap is kept, so the size checks of whoever asked refuse a blob that is too big. Cut to the cap,
+	// it would pass them.
+	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(blobBytes(kind))+1))
 	if err != nil {
 		return nil, fmt.Errorf("%w at %s: %w", ErrWorker, c.conn.Host(), err)
 	}

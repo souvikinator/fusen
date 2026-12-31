@@ -17,6 +17,7 @@ import (
 
 	"github.com/souvikinator/fusen/internal/store"
 	"github.com/souvikinator/fusen/internal/token"
+	"github.com/souvikinator/fusen/web"
 )
 
 func TestConnectionIsSavedForTheOwnerOnly(t *testing.T) {
@@ -262,6 +263,23 @@ func TestBlobsGoUpAndComeDownAsTheyAre(t *testing.T) {
 	}
 	if !slices.Equal(asked, want) {
 		t.Errorf("asked %v", asked)
+	}
+}
+
+func TestNoMoreOfABlobIsReadThanItsKindMayHold(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(make([]byte, 3<<20))
+	}))
+	t.Cleanup(srv.Close)
+	client := NewClient(&Connection{URL: srv.URL, Secret: "s3cret"})
+	for kind, kilobytes := range map[string]int{
+		BlobReadings: web.Limits().ReadingKilobytes, BlobPhotos: web.Limits().PhotoKilobytes,
+	} {
+		data, err := client.Blob(context.Background(), "p_1", kind, "aa")
+		if err != nil || len(data) != kilobytes*1024+1 {
+			t.Errorf("%s: %d bytes %v, want %d", kind, len(data), err, kilobytes*1024+1)
+		}
 	}
 }
 

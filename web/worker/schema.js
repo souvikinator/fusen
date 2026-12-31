@@ -68,7 +68,7 @@ const STEPS = [
         data BLOB NOT NULL,
         PRIMARY KEY (page_id, kind, id)
       );
-      -- Where the pins are on the published copy, one row per comment: a row may not pass 2 MB.
+      -- Where the pins are on the published copy, one row per comment.
       CREATE TABLE IF NOT EXISTS places (
         page_id TEXT NOT NULL,
         comment_id TEXT NOT NULL,
