@@ -355,7 +355,7 @@ function ThreadContent({ thread, number, look, guest, actions, byTap, spotNote, 
   const isNameNeeded = guest !== undefined && !guest.name;
   return html`
     <${ThreadHead} thread=${thread} number=${number} view=${view} actions=${actions} onClose=${onClose} />
-    ${spotNote !== '' && html`<p class="note warn spot-gone">${spotNote}</p>`}
+    ${spotNote.text !== '' && html`<p class="note ${spotNote.isWarning ? 'warn ' : ''}spot-gone">${spotNote.text}</p>`}
     <${QuoteLine} anchor=${thread.anchor} />
     <${Shot} shot=${shot} onBig=${actions.viewBig} />
     <${Messages} thread=${thread} view=${view} removal=${removal} onReveal=${actions.makePublic} />

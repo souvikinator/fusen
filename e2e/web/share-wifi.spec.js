@@ -676,6 +676,10 @@ test('a comment made after an unpublished edit waits for the copy', async ({ sit
   const row = guest.page.getByRole('dialog', { name: 'Comments' }).locator('.citem');
   await expect(row.locator('small')).toHaveText('On a newer version of this page');
   await expect(guest.pins).toHaveCount(0);
+  await row.click();
+  await expect(guest.page.locator('.card .spot-gone'), 'it is news, not something that broke').toHaveClass(
+    'note spot-gone',
+  );
   await guest.page.keyboard.press('Escape');
 
   await sharePanel(page).pill.getByRole('button', { name: 'Publish', exact: true }).click();

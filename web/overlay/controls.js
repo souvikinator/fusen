@@ -79,7 +79,7 @@ function sheetPop(app) {
     key: 'sheet',
     wide: true,
     content: html`<${Sheet} open=${open} composer=${ui.composer} look=${look} guest=${guest} actions=${actions} sheet=${sheet}
-      spotNote=${open === undefined ? '' : spotNote(open.thread, frame.spots)} onClose=${() => dispatch({ type: 'closePopovers' })} />`,
+      spotNote=${open && spotNote(open.thread, frame.spots)} onClose=${() => dispatch({ type: 'closePopovers' })} />`,
   };
 }
 

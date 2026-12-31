@@ -201,11 +201,13 @@ function spotState(thread, { gone, away, marks }) {
 // What the list says about a comment whose spot isn't as it was when the comment was made.
 export const spotChange = (thread, spots) => SPOT_NOTES[spotState(thread, spots)] ?? '';
 
-// What an open thread says about its spot: how it changed, or that the page can't place it now.
+// What an open thread says about its spot: how it changed, or that the page can't place it now. It is a warning, unless
+// the thread is only ahead of the copy: nothing is wrong then.
 export function spotNote(thread, spots) {
   const change = spotChange(thread, spots);
   const isHidden = hasSpot(thread) && spots.points[thread.id] === null;
-  return change === '' && isHidden ? SPOT_HIDDEN : change;
+  const text = change === '' && isHidden ? SPOT_HIDDEN : change;
+  return { text, isWarning: spotState(thread, spots) !== 'ahead' };
 }
 
 // Whether the agent's turn ended without answering the thread's last ask, so the owner may ask again.
