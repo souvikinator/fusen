@@ -24,8 +24,9 @@ HTML also costs the agent more tokens. For a small change, Markdown is quicker.
 
 ## Ask for it
 
-> Write the plan for the new checkout as plan.html and open it with fusen. Show the options side by side
-> and draw the data flow. Don't change any code until I say so.
+```text
+Write the plan for the new checkout as plan.html and open it with fusen. Show the options side by side and draw the data flow. Don't change any code until I say so.
+```
 
 The last sentence matters. fusen shows the plan and carries your comments. It doesn't stop the agent from
 starting.

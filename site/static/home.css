@@ -103,17 +103,6 @@
   opacity: 0.07;
 }
 
-.ic {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 /* What there is to do: copy the prompt or the install command with one click, or star fusen on GitHub. */
 .hero-do {
   display: flex;
@@ -199,16 +188,8 @@
   text-decoration: none;
 }
 
-[data-copy][data-state='copied'] .ic {
-  color: var(--green);
-}
-
 .ask[data-state='copied'] .ic {
   color: inherit;
-}
-
-[data-copy][data-state='blocked'] .ic {
-  color: var(--red);
 }
 
 /* The film. Until it plays, its place shows a cover like the film's own opening: big words, and the page below them. */

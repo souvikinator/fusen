@@ -443,7 +443,7 @@ a {
 
 .doc pre {
   margin: 0 0 20px;
-  padding: 14px 18px;
+  padding: 14px 52px 14px 18px;
   overflow-x: auto;
   border: 1px solid var(--term);
   border-radius: 12px;
@@ -464,6 +464,60 @@ a {
   background: none;
   color: inherit;
   font-size: inherit;
+}
+
+.ic {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-copy][data-state='copied'] .ic {
+  color: var(--green);
+}
+
+[data-copy][data-state='blocked'] .ic {
+  color: var(--red);
+}
+
+.doc .highlight {
+  position: relative;
+}
+
+.doc .copy {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--term);
+  color: color-mix(in srgb, var(--term-ink) 65%, var(--term));
+  cursor: pointer;
+}
+
+.doc .copy:hover {
+  background: color-mix(in srgb, var(--term-ink) 14%, var(--term));
+  color: var(--term-ink);
+}
+
+.doc .copy .ic {
+  width: 16px;
+  height: 16px;
+}
+
+/* Words to say to an agent, not a command: they wrap. */
+.doc .language-text {
+  white-space: pre-wrap;
 }
 
 .doc .count-visits {

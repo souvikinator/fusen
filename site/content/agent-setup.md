@@ -6,7 +6,9 @@ description: "Paste one line into Claude Code, Codex, OpenCode, Pi, oh-my-pi or 
 
 This page is written for your agent, not for you. To use it, paste this into your coding agent:
 
-> {{< agent-prompt >}}
+```text
+{{< agent-prompt >}}
+```
 
 The agent reads the steps below and asks you before each one that changes your computer. Prefer to
 install it yourself? See [Get started](../getting-started/).
