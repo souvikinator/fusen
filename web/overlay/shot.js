@@ -99,7 +99,7 @@ const SideButtons = ({ shot }) => html`
 `;
 
 // What the line says where there are no Before and After to press.
-const barCaption = (changes) => (changes.length === 0 ? 'Photo from when you commented' : captionOf(changes));
+const barCaption = (changes) => (changes.length === 0 ? 'Photo from when the comment was made' : captionOf(changes));
 
 // The line under an open photo, and all that is left of a folded one. The arrow stays the same button through both.
 function ShotBar({ shot }) {

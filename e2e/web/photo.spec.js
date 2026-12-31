@@ -50,7 +50,7 @@ test('a thread shows a photo from when it was commented, with its thing marked',
 
   await review.showThread(1);
   const shot = review.card.locator('.shot');
-  await expect(shot).toContainText('Photo from when you commented');
+  await expect(shot).toContainText('Photo from when the comment was made');
   await expect(review.card.locator('.lens .mark')).toBeHidden();
   await review.card.getByRole('button', { name: 'Show or hide the photo' }).click();
   await expect(shownPhoto(review)).toHaveAttribute('src', new RegExp(`/photos/${photo.id}$`));
