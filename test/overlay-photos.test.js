@@ -116,16 +116,17 @@ test('a tab asks for a first photo until the thread has one, and again for a cha
   const book = photoBook();
   const posted = thread([]);
   assert.deepEqual(book.requests([posted], 1, 's2'), [], 'a comment the tab did not post');
-  book.want('root');
+  book.want('root', 's1');
   assert.deepEqual(book.requests([], 1, 's2'), []);
   const [first] = book.requests([posted], 1, 's2');
-  assert.deepEqual(first, { id: 'root', ask: first.ask });
+  assert.deepEqual(first, { id: 'root', source: 's1', ask: first.ask }, 'with the state it was posted on');
   assert.deepEqual(book.answered(first.ask), first);
   assert.equal(book.answered(first.ask), undefined, 'an answer nothing was asked for');
   assert.deepEqual(book.requests([posted], 1, 's2'), [], 'once in a load of the page');
   const [lost] = book.requests([posted], 2, 's2');
   assert.equal(lost.id, 'root', 'again after a reload, while none has come');
   assert.equal(lost.after, undefined);
+  assert.equal(lost.source, 's1', 'not the state shown now');
 
   const unchanged = thread([], { photo: SAID });
   const [plain] = book.requests([unchanged], 2, 's2');

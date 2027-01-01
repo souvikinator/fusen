@@ -40,7 +40,7 @@ export function changeRequestOf(thread, source) {
 // Keeps what a tab asks the page to photograph: a first photo of each thread it posted, until the thread has one, and a
 // change. Each is asked once in a load of the page, and again whenever what it would ask differs.
 export function photoBook() {
-  const wanted = new Set();
+  const wanted = new Map();
   const last = new Map();
   const pending = new Map();
   let loaded;
@@ -50,7 +50,7 @@ export function photoBook() {
     if (thread.photo) {
       wanted.delete(thread.id);
     }
-    return wanted.has(thread.id) ? { id: thread.id } : null;
+    return wanted.has(thread.id) ? { id: thread.id, source: wanted.get(thread.id) } : null;
   };
   const isRepeat = ({ id, after, source }) => {
     const previous = last.get(id);
@@ -64,7 +64,8 @@ export function photoBook() {
     return asked;
   };
   return {
-    want: (id) => wanted.add(id),
+    // source is the state of the page the comment was posted on.
+    want: (id, source) => wanted.set(id, source),
     // An answer names its request: one the page took long over must not pass for the answer to a later one.
     answered(ask) {
       const asked = pending.get(ask);

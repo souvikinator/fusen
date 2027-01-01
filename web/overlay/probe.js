@@ -565,14 +565,18 @@ function paintedFor(hit, view) {
   return { element: elementOfHit(hit), isThing: !hit.range };
 }
 
-// A thing can be photographed where its pin is: found on this screen of the page and not cut away. A change is of the
-// state of the page it was asked for (source), and is photographed only when it is due.
+// A photo is asked for a state of the page (source): a change is photographed on that state alone. A first photo shows
+// the thing as it was commented on, so a later state will do only while the thing says what it said then.
+const isStateForPhoto = ({ after, source }, { hit, thread }) =>
+  source === FILE || (after === undefined && markOf(hit, thread.anchor) === '');
+
+// A thing can be photographed where its pin is: found on this screen of the page and not cut away. A change is
+// photographed only when it is due.
 async function photograph(asked) {
-  const { id, after, source } = asked;
-  const isOfAnotherState = after !== undefined && source !== FILE;
+  const { id, after } = asked;
   const spot = foundSpots().find(({ thread }) => thread.id === id);
   const sight = spot ? sightOf(spot.hit, spot.thread.anchor) : null;
-  if (isOfAnotherState || !sight?.isSeen) {
+  if (!sight?.isSeen || !isStateForPhoto(asked, spot)) {
     return null;
   }
   const { hit, view } = spot;

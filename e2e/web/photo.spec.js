@@ -408,9 +408,9 @@ test('a part that only another window wraps anew is no change', async ({ site, p
   expect(await countsOf(review, ASK, OTHER)).toEqual([0, 0]);
 });
 
-// The page's photo library never comes to its first load, so the first photo is still being taken when the page is
-// loaded again.
-test('a comment whose page is loaded again before its first photo came still gets it', async ({ site, page }) => {
+// The page's photo library never comes to its first load, so the first photo is still being taken when the file is
+// written again and the page loads anew.
+async function postAndRewrite({ site, page }, rewritten) {
   const held = [];
   await page.route('**/_fusen/vendor/snapdom.js', (route) => {
     held.push(route);
@@ -422,7 +422,50 @@ test('a comment whose page is loaded again before its first photo came still get
   await expect.poll(() => held.length, 'the first photo is being taken').toBe(1);
   expect(await hasPhoto(review, ASK)).toBe(false);
 
-  site.write('report.html', sheet({ part: sentence(), far: 'Next we cache per region.' }));
+  site.write('report.html', sheet(rewritten));
+  return review;
+}
+
+test('a first photo lost in a reload is taken of the next load, which changed something else', async ({
+  site,
+  page,
+}) => {
+  const review = await postAndRewrite({ site, page }, { part: sentence(), far: 'Next we cache per region.' });
+
+  await expect.poll(() => hasPhoto(review, ASK)).toBe(true);
+});
+
+const LATE = [
+  ['rewords the commented part', `<p id="part">${SENTENCE.replace('twice over', 'once')}</p>`],
+  ['removes the commented part', ''],
+];
+
+for (const [name, part] of LATE) {
+  test(`no first photo is taken late, after a write that ${name}`, async ({ site, page }) => {
+    const review = await postAndRewrite({ site, page }, { part, note: 'Owner: checkout.' });
+    await expect(review.frame.locator('#note')).toHaveText('Owner: checkout.');
+
+    await looked(review);
+
+    expect(await hasPhoto(review, ASK)).toBe(false);
+  });
+}
+
+const TICKING = `<p id="part">Starting</p>
+<script>
+  let beat = 0;
+  setInterval(() => {
+    beat += 1;
+    document.getElementById('part').textContent = 'Checked ' + beat + ' times since the page loaded';
+  }, 20);
+</script>`;
+
+test('a part that a script keeps rewriting gets its first photo', async ({ site }) => {
+  site.write('report.html', sheet({ part: TICKING }));
+  const review = await site.open('report.html');
+  await expect(review.frame.locator('#part')).toHaveText(/Checked/);
+
+  await review.leave(ASK, { on: '#part' });
 
   await expect.poll(() => hasPhoto(review, ASK)).toBe(true);
 });

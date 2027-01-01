@@ -341,7 +341,7 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
         const shown = IS_ON_LINK ? undefined : source;
         const send = (placed) => say(signed({ body, anchor, source: shown, ...placed }, name), mode);
         const { id } = await sendPlaced(send, { place, reading }, copy);
-        onPosted(id);
+        onPosted(id, source);
         dispatch({ type: 'posted' });
         clearSelection();
       }),
