@@ -941,7 +941,12 @@ func listsAndFiles(t *testing.T, client *Client, base string) {
 		Photo: &store.Photo{ID: idOf(webp), Width: 10, Height: 10},
 		Replies: []store.Comment{{
 			ID: "c_00000003", PageID: "p_3", ParentID: "c_00000001", Author: store.AuthorAgent, Body: "done",
-			CreatedAt: store.Now(), AheadOf: 1, Photo: &store.Photo{ID: idOf(afterWebp), Width: 10, Height: 10},
+			CreatedAt: store.Now(),
+		}},
+		// A change the published version doesn't have, so a link is not told of it.
+		Changes: []store.Change{{
+			Photo: store.Photo{ID: idOf(afterWebp), Width: 10, Height: 10}, Answer: "c_00000003", Source: "s2", AheadOf: 1,
+			CreatedAt: store.Now(),
 		}},
 	}
 	private := store.Thread{ID: "c_00000002", PageID: "p_3", Author: store.AuthorUser, Body: "private", Private: true, CreatedAt: store.Now()}
