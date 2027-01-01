@@ -14,6 +14,7 @@
     "web/viewer/**/*.js",
     "web/worker/**/*.js",
     "site/static/**/*.js",
+    "demo/static/**/*.js",
     "internal/agents/**/*.js",
     "test/**/*.js",
     "e2e/**/*.js",

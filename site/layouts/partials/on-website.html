@@ -1,0 +1,3 @@
+{{- /* The full address of a page on the website, from the website itself or from its demo, which is a site of its own
+       and is given the website's address as "home". */ -}}
+{{- return urls.JoinPath (site.Params.home | default site.BaseURL) . -}}

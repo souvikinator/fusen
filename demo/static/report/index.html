@@ -1,0 +1,615 @@
+<!doctype html>
+<!-- The demo's report, made up. Each [data-part] holds one edit the stand-in agent can make, in a <template>. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Checkout latency spike</title>
+    <link rel="stylesheet" href="report.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <nav aria-label="On this page">
+        <a href="#summary">Summary</a>
+        <a href="#latency">Latency</a>
+        <a href="#timeline">Timeline</a>
+        <a href="#cause">Cause</a>
+        <a href="#impact">Who it hit</a>
+        <a href="#options">Options</a>
+        <a href="#next">Follow-ups</a>
+        <a href="#questions">Open questions</a>
+      </nav>
+      <main>
+        <header id="summary">
+          <h1 data-part="title">
+            Checkout latency spike, 12 Nov 2026<template
+              data-say="Put the cause and the length in the headline."
+              data-rewrites
+              >A stock check slowed checkout for 98 minutes, 12 Nov 2026</template
+            >
+          </h1>
+          <p class="by">p99 latency on POST /checkout, 14:02 to 15:40 UTC. Written from traces and deploy logs.</p>
+          <div data-part="summary">
+            <p>
+              Release 4.12.0 made the cart check stock with one query per item, all at once. Small carts were fine.
+              Large ones sent dozens of queries each, the database ran out of connections in the afternoon peak, and
+              every checkout had to wait in the same queue. Rolling back fixed it.
+            </p>
+            <template data-say="Added the fix to the summary: 4.12.1, out since 17:20 the same day."
+              ><p>4.12.1 checks stock once per cart. It has been out since 17:20 the same day.</p></template
+            >
+          </div>
+        </header>
+        <div class="stats">
+          <div id="p99" data-part="p99">
+            <p class="big">2.4 s</p>
+            <p>p99 at the peak</p>
+            <template data-say="Normal is 180 ms. I added that under the figure."
+              ><p class="more">Normal is 180 ms</p></template
+            >
+          </div>
+          <div id="mins" data-part="mins">
+            <p class="big">98 min</p>
+            <p>until the rollback finished</p>
+            <template
+              data-say="The rollback took 22 of the 98 minutes: four groups of servers, with a five-minute wait after each. I added it under the figure."
+              ><p class="more">22 of them were the rollback</p></template
+            >
+          </div>
+          <div id="timeouts" data-part="timeouts">
+            <p class="big">1.8%</p>
+            <p>of checkouts timed out</p>
+            <template data-say="That is 742 of 41,200 checkouts. I added it under the figure."
+              ><p class="more">742 of 41,200</p></template
+            >
+          </div>
+        </div>
+        <section id="latency">
+          <h2>Latency during the incident</h2>
+          <figure class="chart" data-part="chart">
+            <figcaption>
+              Time to answer POST /checkout, every five minutes, UTC
+              <span class="keys"><i class="p99"></i>p99 <i class="p50"></i>p50</span>
+            </figcaption>
+            <div class="plot">
+              <svg
+                viewBox="0 0 660 250"
+                role="img"
+                aria-label="Checkout latency from 13:30 to 16:00. p99 rises from 180 ms after 14:02, peaks at 2.4 s at 14:55 and is back at 210 ms by 15:40."
+              >
+                <line class="grid" x1="46" x2="586" y1="222.0" y2="222.0" />
+                <text x="38" y="226.0" text-anchor="end">0</text>
+                <line class="grid" x1="46" x2="586" y1="182.8" y2="182.8" />
+                <text x="38" y="186.8" text-anchor="end">500 ms</text>
+                <line class="grid" x1="46" x2="586" y1="143.6" y2="143.6" />
+                <text x="38" y="147.6" text-anchor="end">1 s</text>
+                <line class="grid" x1="46" x2="586" y1="104.4" y2="104.4" />
+                <text x="38" y="108.4" text-anchor="end">1.5 s</text>
+                <line class="grid" x1="46" x2="586" y1="65.2" y2="65.2" />
+                <text x="38" y="69.2" text-anchor="end">2 s</text>
+                <line class="grid" x1="46" x2="586" y1="26.0" y2="26.0" />
+                <text x="38" y="30.0" text-anchor="end">2.5 s</text>
+                <text x="46" y="242" text-anchor="middle">13:30</text>
+                <text x="154" y="242" text-anchor="middle">14:00</text>
+                <text x="262" y="242" text-anchor="middle">14:30</text>
+                <text x="370" y="242" text-anchor="middle">15:00</text>
+                <text x="478" y="242" text-anchor="middle">15:30</text>
+                <text x="586" y="242" text-anchor="middle">16:00</text>
+                <path class="line p50" />
+                <path class="line p99" />
+                <circle class="dot p99" cx="352" cy="33.8" r="4.5" />
+                <text class="peak" x="352" y="18" text-anchor="middle">2.4 s</text>
+                <text class="end" x="594" y="205.9">p99</text>
+                <text class="end" x="594" y="226.3">p50</text>
+                <g class="hover" visibility="hidden">
+                  <line y1="26" y2="222" />
+                  <circle class="dot p99" r="4.5" />
+                  <circle class="dot p50" r="4.5" />
+                </g>
+              </svg>
+              <template data-say="Marked the 14:02 release, and the start of the rollback at 15:18."
+                ><svg
+                  class="marks"
+                  viewBox="0 0 660 250"
+                  role="img"
+                  aria-label="Release 4.12.0 at 14:02, rollback from 15:18"
+                >
+                  <line x1="161.2" x2="161.2" y1="26" y2="222" />
+                  <text x="167.2" y="34">Release 4.12.0</text>
+                  <line x1="434.8" x2="434.8" y1="26" y2="222" />
+                  <text x="440.8" y="34">Rollback starts</text>
+                </svg></template
+              >
+              <div class="tip" hidden>
+                <time></time><br /><i class="p99"></i><b></b> <small>p99</small><br /><i class="p50"></i><b></b>
+                <small>p50</small>
+              </div>
+            </div>
+          </figure>
+          <details>
+            <summary>See the numbers</summary>
+            <table id="numbers">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th class="n">p99, ms</th>
+                  <th class="n">p50, ms</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>13:30</td>
+                  <td class="n">178</td>
+                  <td class="n">62</td>
+                </tr>
+                <tr>
+                  <td>13:35</td>
+                  <td class="n">182</td>
+                  <td class="n">60</td>
+                </tr>
+                <tr>
+                  <td>13:40</td>
+                  <td class="n">176</td>
+                  <td class="n">61</td>
+                </tr>
+                <tr>
+                  <td>13:45</td>
+                  <td class="n">185</td>
+                  <td class="n">63</td>
+                </tr>
+                <tr>
+                  <td>13:50</td>
+                  <td class="n">181</td>
+                  <td class="n">61</td>
+                </tr>
+                <tr>
+                  <td>13:55</td>
+                  <td class="n">179</td>
+                  <td class="n">60</td>
+                </tr>
+                <tr>
+                  <td>14:00</td>
+                  <td class="n">183</td>
+                  <td class="n">62</td>
+                </tr>
+                <tr>
+                  <td>14:05</td>
+                  <td class="n">310</td>
+                  <td class="n">88</td>
+                </tr>
+                <tr>
+                  <td>14:10</td>
+                  <td class="n">480</td>
+                  <td class="n">130</td>
+                </tr>
+                <tr>
+                  <td>14:15</td>
+                  <td class="n">690</td>
+                  <td class="n">175</td>
+                </tr>
+                <tr>
+                  <td>14:20</td>
+                  <td class="n">910</td>
+                  <td class="n">228</td>
+                </tr>
+                <tr>
+                  <td>14:25</td>
+                  <td class="n">1180</td>
+                  <td class="n">290</td>
+                </tr>
+                <tr>
+                  <td>14:30</td>
+                  <td class="n">1420</td>
+                  <td class="n">352</td>
+                </tr>
+                <tr>
+                  <td>14:35</td>
+                  <td class="n">1690</td>
+                  <td class="n">420</td>
+                </tr>
+                <tr>
+                  <td>14:40</td>
+                  <td class="n">1930</td>
+                  <td class="n">498</td>
+                </tr>
+                <tr>
+                  <td>14:45</td>
+                  <td class="n">2160</td>
+                  <td class="n">560</td>
+                </tr>
+                <tr>
+                  <td>14:50</td>
+                  <td class="n">2310</td>
+                  <td class="n">610</td>
+                </tr>
+                <tr>
+                  <td>14:55</td>
+                  <td class="n">2400</td>
+                  <td class="n">640</td>
+                </tr>
+                <tr>
+                  <td>15:00</td>
+                  <td class="n">2360</td>
+                  <td class="n">628</td>
+                </tr>
+                <tr>
+                  <td>15:05</td>
+                  <td class="n">2280</td>
+                  <td class="n">602</td>
+                </tr>
+                <tr>
+                  <td>15:10</td>
+                  <td class="n">2190</td>
+                  <td class="n">580</td>
+                </tr>
+                <tr>
+                  <td>15:15</td>
+                  <td class="n">2230</td>
+                  <td class="n">590</td>
+                </tr>
+                <tr>
+                  <td>15:20</td>
+                  <td class="n">2050</td>
+                  <td class="n">540</td>
+                </tr>
+                <tr>
+                  <td>15:25</td>
+                  <td class="n">1610</td>
+                  <td class="n">410</td>
+                </tr>
+                <tr>
+                  <td>15:30</td>
+                  <td class="n">1040</td>
+                  <td class="n">262</td>
+                </tr>
+                <tr>
+                  <td>15:35</td>
+                  <td class="n">520</td>
+                  <td class="n">130</td>
+                </tr>
+                <tr>
+                  <td>15:40</td>
+                  <td class="n">210</td>
+                  <td class="n">70</td>
+                </tr>
+                <tr>
+                  <td>15:45</td>
+                  <td class="n">186</td>
+                  <td class="n">63</td>
+                </tr>
+                <tr>
+                  <td>15:50</td>
+                  <td class="n">181</td>
+                  <td class="n">61</td>
+                </tr>
+                <tr>
+                  <td>15:55</td>
+                  <td class="n">179</td>
+                  <td class="n">60</td>
+                </tr>
+                <tr>
+                  <td>16:00</td>
+                  <td class="n">180</td>
+                  <td class="n">61</td>
+                </tr>
+              </tbody>
+            </table>
+          </details>
+        </section>
+        <section id="timeline" data-part="timeline">
+          <h2>Timeline</h2>
+          <ol class="when">
+            <li class="key"><time>14:02</time><span>Release 4.12.0 reaches every server.</span></li>
+            <li><time>14:08</time><span>p99 passes 400 ms. The alert is set to 1 s, so nobody is paged.</span></li>
+            <template data-say="Added what the team checked at 14:14."
+              ><li>
+                <time>14:14</time><span>Error rate checked: normal. Only the waiting time moved.</span>
+              </li></template
+            >
+            <li><time>14:22</time><span>p99 passes 1 s. Ravi is paged.</span></li>
+            <li>
+              <time>14:31</time
+              ><span
+                >First guess: the afternoon peak. Two more checkout servers go in, and it gets worse: more servers send
+                more queries to the same 40 connections.</span
+              >
+            </li>
+            <li><time>14:55</time><span>The peak: p99 is 2.4 s.</span></li>
+            <li class="key">
+              <time>15:09</time><span>Jo opens a slow trace and finds 50 stock queries from one cart.</span>
+            </li>
+            <li><time>15:18</time><span>Rollback to 4.11.6 starts, one group of servers at a time.</span></li>
+            <li class="key"><time>15:40</time><span>Rollback done. p99 is back at 210 ms.</span></li>
+          </ol>
+        </section>
+        <section id="cause">
+          <h2>What caused it</h2>
+          <p data-part="cause">
+            Release 4.12 added a stock check (<code>stock_check</code
+            ><template
+              data-say="Yes, it went out at 17:20. I added the fix to the cause: 4.12.1 checks stock once per cart."
+              >, fixed in 4.12.1</template
+            >) to the cart. The database queue grew through the afternoon peak because large carts ran one query per
+            item instead of one per cart.
+          </p>
+          <div data-part="flow">
+            <svg
+              class="flow"
+              viewBox="0 0 660 196"
+              role="img"
+              aria-label="In 4.12.0 a cart with 50 items sent 50 queries to a database with 40 connections, so 10 had to wait. In 4.12.1 the same cart sends one."
+            >
+              <path class="query" d="M118 48C190 48 210 10.0 282 10.0" />
+              <path class="query" d="M118 48C190 48 210 13.2 282 13.2" />
+              <path class="query" d="M118 48C190 48 210 16.4 282 16.4" />
+              <path class="query" d="M118 48C190 48 210 19.6 282 19.6" />
+              <path class="query" d="M118 48C190 48 210 22.8 282 22.8" />
+              <path class="query" d="M118 48C190 48 210 26.0 282 26.0" />
+              <path class="query" d="M118 48C190 48 210 29.2 282 29.2" />
+              <path class="query" d="M118 48C190 48 210 32.4 282 32.4" />
+              <path class="query" d="M118 48C190 48 210 35.6 282 35.6" />
+              <path class="query" d="M118 48C190 48 210 38.8 282 38.8" />
+              <path class="query" d="M118 48C190 48 210 42.0 282 42.0" />
+              <path class="query" d="M118 48C190 48 210 45.2 282 45.2" />
+              <path class="query" d="M118 48C190 48 210 48.4 282 48.4" />
+              <path class="query" d="M118 48C190 48 210 51.6 282 51.6" />
+              <path class="query" d="M118 48C190 48 210 54.8 282 54.8" />
+              <path class="query" d="M118 48C190 48 210 58.0 282 58.0" />
+              <path class="query" d="M118 48C190 48 210 61.2 282 61.2" />
+              <path class="query" d="M118 48C190 48 210 64.4 282 64.4" />
+              <path class="query" d="M118 48C190 48 210 67.6 282 67.6" />
+              <path class="query" d="M118 48C190 48 210 70.8 282 70.8" />
+              <path class="query" d="M118 48C190 48 210 74.0 282 74.0" />
+              <path class="query" d="M118 48C190 48 210 77.2 282 77.2" />
+              <path class="query" d="M118 48C190 48 210 80.4 282 80.4" />
+              <path class="query" d="M118 48C190 48 210 83.6 282 83.6" />
+              <path class="query" d="M118 48C190 48 210 86.8 282 86.8" />
+              <rect x="0" y="22" width="118" height="52" rx="8" />
+              <text x="12" y="44">One cart</text>
+              <text class="sub" x="12" y="62">50 items</text>
+              <rect x="282" y="22" width="146" height="52" rx="8" />
+              <text x="294" y="44">Database</text>
+              <text class="sub" x="294" y="62">40 connections</text>
+              <path class="wait" d="M428 48H494" />
+              <rect x="494" y="22" width="166" height="52" rx="8" />
+              <text x="506" y="44">Queue</text>
+              <text class="sub" x="506" y="62">10 queries wait</text>
+              <text class="version" x="126" y="92">4.12.0: 50 queries</text>
+              <path class="query one" d="M118 154H282" />
+              <rect x="0" y="128" width="118" height="52" rx="8" />
+              <text x="12" y="150">One cart</text>
+              <text class="sub" x="12" y="168">50 items</text>
+              <rect x="282" y="128" width="146" height="52" rx="8" />
+              <text x="294" y="150">Database</text>
+              <text class="sub" x="294" y="168">40 connections</text>
+              <text class="sub" x="446" y="158">Nothing waits.</text>
+              <text class="version" x="138" y="146">4.12.1: 1 query</text>
+            </svg>
+            <template data-say="Added a line on what 30 large carts at once did to the database."
+              ><p>With 30 such carts at once, 1,500 queries shared 40 connections.</p></template
+            >
+          </div>
+          <div data-part="code">
+            <div class="tabs" role="tablist" aria-label="The code">
+              <button type="button" role="tab" aria-selected="true" aria-controls="code-old">4.12.0</button
+              ><button type="button" role="tab" aria-selected="false" aria-controls="code-new">4.12.1</button>
+            </div>
+            <div role="tabpanel" id="code-old">
+              <pre><code>await Promise.all(cart.items.map(async (item) =&gt; {
+  const stock = await db.one(
+    'SELECT units FROM stock WHERE sku = $1', [item.sku]);
+  if (stock.units &lt; item.quantity) {
+    throw new OutOfStock(item.sku);
+  }
+}));</code></pre>
+            </div>
+            <div role="tabpanel" id="code-new" hidden>
+              <pre><code>const rows = await db.many(
+  'SELECT sku, units FROM stock WHERE sku = ANY($1)',
+  [cart.items.map((item) =&gt; item.sku)]);
+const units = new Map(rows.map((row) =&gt; [row.sku, row.units]));
+
+for (const item of cart.items) {
+  if ((units.get(item.sku) ?? 0) &lt; item.quantity) {
+    throw new OutOfStock(item.sku);
+  }
+}</code></pre>
+            </div>
+            <template data-say="Added the test that keeps this from coming back."
+              ><p>A new test checks out 50 items and fails if it sees more than one stock query.</p></template
+            >
+          </div>
+        </section>
+        <section id="impact" data-part="impact">
+          <h2>Who it hit</h2>
+          <p>Mostly people with full carts. About one in eight checkouts with 10 or more items timed out.</p>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Cart</th>
+                  <th class="n">Checkouts</th>
+                  <th class="n">Timed out</th>
+                  <th class="n">Share</th>
+                  <th class="bar"></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>1 to 2 items</td>
+                  <td class="n">24,900</td>
+                  <td class="n">37</td>
+                  <td class="n">0.1%</td>
+                  <td class="bar"><i style="width: 1.1%"></i></td>
+                </tr>
+                <tr>
+                  <td>3 to 9 items</td>
+                  <td class="n">12,600</td>
+                  <td class="n">214</td>
+                  <td class="n">1.7%</td>
+                  <td class="bar"><i style="width: 12.8%"></i></td>
+                </tr>
+                <tr>
+                  <td>10 or more</td>
+                  <td class="n">3,700</td>
+                  <td class="n">491</td>
+                  <td class="n">13.3%</td>
+                  <td class="bar"><i style="width: 99.8%"></i></td>
+                </tr>
+                <template data-say="Added a total row: 742 of 41,200 checkouts, 1.8%."
+                  ><tr class="total">
+                    <td>All carts</td>
+                    <td class="n">41,200</td>
+                    <td class="n">742</td>
+                    <td class="n">1.8%</td>
+                    <td></td></tr
+                ></template>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section id="options" data-part="options">
+          <h2>Three ways to fix it</h2>
+          <div class="options">
+            <div class="pick">
+              <h3>One query per cart</h3>
+              <p>Ask for every item at once.</p>
+              <dl>
+                <div>
+                  <dt>p99 in the load test</dt>
+                  <dd>210 ms</dd>
+                </div>
+                <div>
+                  <dt>Work</dt>
+                  <dd>Half a day</dd>
+                </div>
+                <div>
+                  <dt>Risk</dt>
+                  <dd>Low. Same answer, one trip.</dd>
+                </div>
+              </dl>
+              <span class="chosen">Shipped in 4.12.1</span>
+            </div>
+            <div>
+              <h3>Remember stock for 30 s</h3>
+              <p>Keep the counts in memory.</p>
+              <dl>
+                <div>
+                  <dt>p99 in the load test</dt>
+                  <dd>190 ms</dd>
+                </div>
+                <div>
+                  <dt>Work</dt>
+                  <dd>3 days</dd>
+                </div>
+                <div>
+                  <dt>Risk</dt>
+                  <dd>Sells things that just ran out.</dd>
+                </div>
+              </dl>
+            </div>
+            <div>
+              <h3>Check after payment</h3>
+              <p>Take the stock check out of the cart.</p>
+              <dl>
+                <div>
+                  <dt>p99 in the load test</dt>
+                  <dd>165 ms</dd>
+                </div>
+                <div>
+                  <dt>Work</dt>
+                  <dd>2 weeks</dd>
+                </div>
+                <div>
+                  <dt>Risk</dt>
+                  <dd>Refunds when an item is gone.</dd>
+                </div>
+              </dl>
+            </div>
+          </div>
+          <template data-say="Added why we took the first one and not the other two."
+            ><p class="why">
+              We took the first. It gives the same answer as before in one trip. The second can sell things that just
+              ran out, and the third means refunds.
+            </p></template
+          >
+        </section>
+        <section id="next" data-part="actions">
+          <h2>Follow-ups</h2>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>What</th>
+                  <th>Who</th>
+                  <th>By</th>
+                  <th>State</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Ship 4.12.1 with one stock query per cart</td>
+                  <td>Jo</td>
+                  <td>12 Nov</td>
+                  <td><span class="state done">Done</span></td>
+                </tr>
+                <tr>
+                  <td>Page someone at 500 ms, not at 1 s</td>
+                  <td>Ravi</td>
+                  <td>14 Nov</td>
+                  <td><span class="state done">Done</span></td>
+                </tr>
+                <tr>
+                  <td>Fail the build when one request makes more than 20 queries</td>
+                  <td>Maya</td>
+                  <td>19 Nov</td>
+                  <td><span class="state in-progress">In progress</span></td>
+                </tr>
+                <tr>
+                  <td>Load test every release with 50-item carts</td>
+                  <td>Jo</td>
+                  <td>21 Nov</td>
+                  <td><span class="state in-progress">In progress</span></td>
+                </tr>
+                <tr>
+                  <td>Shorten the wait between server groups in a rollback</td>
+                  <td>Ravi</td>
+                  <td>26 Nov</td>
+                  <td><span class="state not-started">Not started</span></td>
+                </tr>
+                <template data-say="Added a follow-up: write to the 742 people, Maya, by 15 Nov."
+                  ><tr>
+                    <td>Write to the 742 people whose checkout timed out</td>
+                    <td>Maya</td>
+                    <td>15 Nov</td>
+                    <td><span class="state not-started">Not started</span></td>
+                  </tr></template
+                >
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section id="questions" data-part="questions">
+          <h2>Open questions</h2>
+          <ol class="ask">
+            <li>Do we write to the people whose checkout timed out?</li>
+            <li>Should releases stop during the afternoon peak, 13:00 to 16:00 UTC?</li>
+            <template data-say="Added a third question, about automatic rollbacks."
+              ><li>Should a rollback start by itself when p99 stays above 1 s for five minutes?</li></template
+            >
+          </ol>
+          <details>
+            <summary>Where the numbers come from</summary>
+            <p>
+              1,204 traces of POST /checkout, the deploy log of 12 November, and the database’s own connection counts.
+              Carts are grouped by the number of different items.
+            </p>
+          </details>
+        </section>
+      </main>
+    </div>
+    <script type="module" src="report.js"></script>
+    <script type="module" src="opened.js"></script>
+  </body>
+</html>

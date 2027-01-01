@@ -6,5 +6,6 @@ node_modules/
 .wrangler/
 dist/
 site/public/
+demo/public/
 site/resources/
 .hugo_build.lock

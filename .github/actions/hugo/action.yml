@@ -1,0 +1,17 @@
+name: Install Hugo
+description: Puts the Hugo the websites are built with on the PATH of a Linux runner.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        HUGO_VERSION: 0.170.0
+      run: |
+        base="https://github.com/gohugoio/hugo/releases/download/v${HUGO_VERSION}"
+        archive="hugo_${HUGO_VERSION}_linux-amd64.tar.gz"
+        cd "$RUNNER_TEMP"
+        curl -fsSLO "$base/$archive"
+        curl -fsSLO "$base/hugo_${HUGO_VERSION}_checksums.txt"
+        grep " $archive\$" "hugo_${HUGO_VERSION}_checksums.txt" | sha256sum --check
+        tar -xzf "$archive" hugo
+        echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
