@@ -32,6 +32,7 @@ import {
   hashOf,
   HttpError,
   imageType,
+  isCopySource,
   isOfCopy,
   isSameText,
   LIMITS,
@@ -524,6 +525,10 @@ export class Pages extends DurableObject {
     if (blob && ['GET', 'HEAD'].includes(request.method)) {
       return this.guestBlob(page, viewer, ...blob.slice(1));
     }
+    const source = /^\/api\/sources\/([\da-f]{64})$/.exec(path);
+    if (source && ['GET', 'HEAD'].includes(request.method)) {
+      return this.guestSource(page, source[1]);
+    }
     const { name, id } = routeOf(
       request,
       path,
@@ -689,13 +694,31 @@ export class Pages extends DurableObject {
   }
 
   // Never kept by the browser: going back to the page, or opening its tab again, would show the version from then.
-  file(page, name, policy) {
+  fileData(page, name) {
     const parts = this.rows('SELECT data FROM files WHERE page_id = ? AND name = ? ORDER BY part', page.id, name);
-    return new Response(new Blob(parts.map((row) => row.data)), {
+    return new Blob(parts.map((row) => row.data));
+  }
+
+  file(page, name, policy) {
+    return new Response(this.fileData(page, name), {
       headers: {
         'content-type': 'text/html; charset=utf-8',
         'content-security-policy': policy,
         'cache-control': 'no-store',
+      },
+    });
+  }
+
+  // The copy's page as text, which a browser neither runs nor renders, for a tab to read its text from.
+  guestSource(page, source) {
+    if (!isCopySource(source, page.source)) {
+      throw new HttpError(404, 'not found');
+    }
+    return new Response(this.fileData(page, 'content'), {
+      headers: {
+        'content-type': 'text/plain; charset=utf-8',
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'private, max-age=31536000, immutable',
       },
     });
   }
@@ -758,7 +781,9 @@ export class Pages extends DurableObject {
 
   async post(writer, input) {
     const sent = placeSent(input);
-    return this.add(writer, input, sent && { ...sent, readingId: await blobId(sent.reading) });
+    // A place that names its file has no reading to keep.
+    const keptAs = sent?.reading && { readingId: await blobId(sent.reading) };
+    return this.add(writer, input, sent && { ...sent, ...keptAs });
   }
 
   add(writer, input, sent) {
@@ -795,8 +820,12 @@ export class Pages extends DurableObject {
     if (!sent || !isOfCopy(sent, page.source)) {
       return comment;
     }
-    this.keepBlob(page.id, 'readings', sent.readingId, sent.reading);
-    return { ...comment, place: { source: sent.source, reading: sent.readingId, memory: sent.memory } };
+    const { source, memory, file, readingId, reading } = sent;
+    if (file) {
+      return { ...comment, place: { source, file, memory } };
+    }
+    this.keepBlob(page.id, 'readings', readingId, reading);
+    return { ...comment, place: { source, reading: readingId, memory } };
   }
 
   async putPhoto({ page, viewer }, commentId, input) {

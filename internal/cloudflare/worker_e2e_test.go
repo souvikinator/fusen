@@ -50,6 +50,7 @@ func TestWorkerOnWrangler(t *testing.T) {
 	}
 
 	listsAndFiles(t, client, base)
+	placesThatNameTheirFile(t, client, base)
 
 	content := "<body>" + strings.Repeat("<p>long page</p>", 200_000) + "</body>"
 	token := strings.Repeat("t", 43)
@@ -1152,5 +1153,61 @@ func takenThenDeleted(t *testing.T, client *Client, ana *visitor, page *Page, an
 	next, err := client.Sync(ctx, &SyncRequest{Instance: lagging.Instance, Ack: lagging.Rev})
 	if err != nil || len(next.Entries) != 2 || next.Entries[0].Target != id || next.Entries[0].Photo == nil || !next.Entries[1].Deleted {
 		t.Errorf("fusen should hear of the photo, then of the delete: %+v %v", next.Entries, err)
+	}
+}
+
+// placesThatNameTheirFile publishes a page whose comment's place names its file, and takes a guest's that does.
+func placesThatNameTheirFile(t *testing.T, client *Client, base string) {
+	t.Helper()
+	ctx := context.Background()
+	source, token := strings.Repeat("5", 64), strings.Repeat("s", 43)
+	owner := store.Thread{ID: "c_00000001", PageID: "p_4", Author: store.AuthorUser, Body: "public", CreatedAt: store.Now()}
+	page := &Page{
+		ID: "p_4", Token: token, Title: "Plan", Version: 1, Source: source, Shell: []byte("<html><body>shell</body></html>"),
+		Content: []byte("<body><p>Total</p></body>"), ShellPolicy: "default-src 'self'", ContentPolicy: "sandbox",
+		Threads: []store.Thread{owner}, Places: map[string]store.Place{owner.ID: {Source: source, File: "1x2y", Memory: json.RawMessage(`{"from":0}`)}},
+	}
+	err := client.Put(ctx, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ana := &visitor{t: t, link: base + "/s/" + token + "/"}
+	ana.do("GET", "", nil, nil)
+	shown := ana.shown().Places[owner.ID]
+	if shown.File != "1x2y" || shown.Reading != "" {
+		t.Errorf("a guest is shown %+v", shown)
+	}
+	status, header, body := ana.do("GET", "api/sources/"+source, nil, nil)
+	if status != http.StatusOK || body != string(page.Content) || header.Get("Content-Type") != "text/plain; charset=utf-8" ||
+		header.Get("X-Content-Type-Options") != "nosniff" || header.Get("Cache-Control") != "private, max-age=31536000, immutable" {
+		t.Errorf("the source: %d %v %q", status, header, body)
+	}
+	status = ana.status("GET", "api/sources/"+strings.Repeat("6", 64), nil)
+	if status != http.StatusNotFound {
+		t.Errorf("another source: %d", status)
+	}
+	status, _, body = ana.do("POST", "api/comments", map[string]any{
+		"body": "here", "place": map[string]any{"source": source, "memory": map[string]any{"from": 0}, "file": "3z4w"},
+	}, nil)
+	if status != http.StatusOK {
+		t.Fatalf("a comment that names the file: %d %s", status, body)
+	}
+	answer, err := client.Sync(ctx, &SyncRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var taken *store.Place
+	for i := range answer.Entries {
+		if answer.Entries[i].PageID == "p_4" {
+			taken = answer.Entries[i].Place
+		}
+	}
+	there, err := client.Blobs(ctx, "p_4")
+	if taken == nil || taken.File != "3z4w" || taken.Reading != "" || taken.Source != source || err != nil || len(there.Readings) != 0 {
+		t.Fatalf("fusen hears %+v, the Worker keeps %+v %v", taken, there, err)
+	}
+	err = client.Delete(ctx, "p_4")
+	if err != nil {
+		t.Fatal(err)
 	}
 }

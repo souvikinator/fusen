@@ -613,3 +613,28 @@ func TestACommentIsAheadOfTheCopyItWasWrittenAfterAndOfOlderOnes(t *testing.T) {
 		}
 	}
 }
+
+func TestAGuestsSourceMatchesTheSharedCases(t *testing.T) {
+	t.Parallel()
+	type sourceCase struct {
+		Name   string `json:"name"`
+		Asked  string `json:"asked"`
+		Expect int    `json:"expect"`
+	}
+	h := newSharingHarness(t)
+	id := h.open("plan.html", "<p>Total</p>")
+	sources := map[string]string{"copy": h.liveSource(id), "unknown": strings.Repeat("0", 64)}
+	status, out := h.publish(id, targetWifi)
+	if status != http.StatusOK {
+		t.Fatalf("publish: %d", status)
+	}
+	h.write("plan.html", "<p>Sum</p>")
+	sources["newer"] = h.liveSource(id)
+	visitor := newGuest(t, out.link())
+	for _, c := range loadCases[sourceCase](t, "guest-source.json") {
+		status, _ := visitor.request("GET", "api/sources/"+sources[c.Asked], nil)
+		if status != c.Expect {
+			t.Errorf("%s: %d, want %d", c.Name, status, c.Expect)
+		}
+	}
+}

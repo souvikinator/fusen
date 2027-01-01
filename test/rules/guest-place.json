@@ -50,5 +50,37 @@
     "place": { "source": "one", "memory": {} },
     "reading": [{ "$repeat": "a", "times": 1048576 }],
     "expect": { "status": 413 }
+  },
+  {
+    "name": "a place that names its file",
+    "place": { "source": "one", "memory": { "from": 0 }, "file": "1x2y" },
+    "expect": { "kept": true }
+  },
+  {
+    "name": "a place with both a reading and a file",
+    "place": { "source": "one", "memory": {}, "file": "1x2y" },
+    "reading": [],
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "an empty file beside a reading",
+    "place": { "source": "one", "memory": {}, "file": "" },
+    "reading": [],
+    "expect": { "kept": true }
+  },
+  {
+    "name": "an empty file and no reading",
+    "place": { "source": "one", "memory": {}, "file": "" },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "a file that is no text",
+    "place": { "source": "one", "memory": {}, "file": 7 },
+    "expect": { "status": 400 }
+  },
+  {
+    "name": "a file over the limit",
+    "place": { "source": "one", "memory": {}, "file": { "$repeat": "a", "times": 65537 } },
+    "expect": { "status": 413 }
   }
 ]

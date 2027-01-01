@@ -178,20 +178,37 @@ const bytesOf = (value) => encoder.encode(JSON.stringify(value));
 
 const badPlace = () => new HttpError(400, 'a place needs a source and a memory object');
 
-// The place that came with a guest's comment, if one did, and the bytes its reading is kept as. Their shape is the
-// overlay's to check, where a place is taken in.
+const halfPlace = () => new HttpError(400, 'a place goes with its reading or names its file');
+
+// The place that came with a guest's comment, if one did, with the bytes its reading is kept as, or the file it names.
+// Their shape is the overlay's to check, where a place is taken in.
 export function placeSent({ place, reading }) {
   if (isAbsent(place) && isAbsent(reading)) {
     return null;
   }
-  if (isAbsent(place) || isAbsent(reading)) {
-    throw new HttpError(400, 'a place and its reading go together');
+  if (isAbsent(place)) {
+    throw halfPlace();
   }
   const { source, memory } = place;
-  if (typeof source !== 'string' || source === '') {
+  const file = place.file ?? '';
+  if (typeof source !== 'string' || source === '' || typeof file !== 'string') {
     throw badPlace();
   }
   checkMemory(memory);
+  if (isAbsent(reading) === (file === '')) {
+    throw halfPlace();
+  }
+  return file === '' ? { source, memory, reading: readingBytes(reading) } : { source, memory, file: namedFile(file) };
+}
+
+function namedFile(file) {
+  if (encoder.encode(file).length > limits.placeKilobytes * 1024) {
+    throw new HttpError(413, 'the place is too long');
+  }
+  return file;
+}
+
+function readingBytes(reading) {
   const bytes = bytesOf(reading);
   if (bytes.length > BLOB_BYTES.readings) {
     throw new HttpError(413, 'the reading is too long');
@@ -199,7 +216,7 @@ export function placeSent({ place, reading }) {
   if (!Array.isArray(reading)) {
     throw new HttpError(400, 'a reading must be an array');
   }
-  return { source, memory, reading: bytes };
+  return bytes;
 }
 
 function checkMemory(memory) {
@@ -499,6 +516,9 @@ export const forViewer = (threads, viewer, isOwner, version) =>
 // missed a publish doesn't show.
 export const isOfCopy = (place, source) => place.source === source;
 
+// A link gives the page of the copy it shows for that copy's source only. A page from before sources has none.
+export const isCopySource = (asked, source) => source !== '' && asked === source;
+
 // What someone on the link sees of the copy: threads, and the places of those threads. A comment fusen has not taken
 // yet has its place in the inbox.
 export function viewOf({ threads, places, inbox }, { viewer, isOwner, version, source }) {
@@ -513,7 +533,7 @@ export const messagesIn = (threads) => threads.flatMap((thread) => [thread, ...(
 
 // The blobs that these messages and places name, by kind.
 export const namedBlobs = (messages, places) => ({
-  readings: places.map((place) => place.reading),
+  readings: places.flatMap((place) => place.reading ?? []),
   photos: messages.flatMap((message) => message.photo?.id ?? []),
 });
 
