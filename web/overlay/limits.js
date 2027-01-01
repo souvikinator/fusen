@@ -10,7 +10,7 @@ export default {
   "photoKilobytes": 512,
   "photoSide": 8192,
   "photoLines": 200,
-  "photoShowsRunes": 16,
+  "photoKeyRunes": 16,
   "waitingDays": 30,
   "page": {
     "commentsPerMinute": 120,

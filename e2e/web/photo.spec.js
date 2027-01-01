@@ -79,7 +79,7 @@ test('an answer gets a photo only when the commented part changed', async ({ sit
   await expect(shownPhoto(review)).toHaveAttribute('src', new RegExp(`/photos/${first.id}$`));
   await review.card.getByRole('button', { name: 'After' }).click();
   await expect(shownPhoto(review)).toHaveAttribute('src', new RegExp(`/photos/${changed.id}$`));
-  expect(changed.shows).not.toBe(first.shows);
+  expect(changed.says).not.toBe(first.says);
 
   site.write('report.html', report({ number: '590 ms', note: 'down 27% on last week' }));
   await agent.reply(asked.id, 'Took the number of a later run.');

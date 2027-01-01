@@ -213,7 +213,6 @@ const taken = (fields) => ({
   width: 520,
   height: 312,
   mark: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
-  shows: 'abc',
   says: 'def',
   ...fields,
 });
@@ -233,9 +232,7 @@ test('a photo is taken from the page only as an image of a kind fusen keeps, wit
     { width: 1.5 },
     { mark: { x: 0, y: 0, width: 1.1, height: 0 } },
     { mark: null },
-    { shows: 'a'.repeat(limits.photoShowsRunes + 1) },
-    { shows: 7 },
-    { says: 'a'.repeat(limits.photoShowsRunes + 1) },
+    { says: 'a'.repeat(limits.photoKeyRunes + 1) },
     { says: 7 },
   ];
   for (const fields of refused) {
@@ -257,7 +254,7 @@ test('what the page tells it sees of a thing is three short keys', () => {
   const seen = { shows: 'abc', window: '1280x800', source: 'f'.repeat(64) };
   assert.deepEqual(cleanSeen({ ...seen, extra: 1 }), seen);
   assert.deepEqual(cleanSeen({ ...seen, shows: '' }), { ...seen, shows: '' }, 'a thing that is gone');
-  const long = 'a'.repeat(limits.photoShowsRunes + 1);
+  const long = 'a'.repeat(limits.photoKeyRunes + 1);
   const badSources = [
     { ...seen, source: '' },
     { ...seen, source: 'f'.repeat(65) },

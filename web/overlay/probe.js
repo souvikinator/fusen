@@ -602,7 +602,7 @@ async function photograph(asked) {
     return { seen, photo: null };
   }
   const photo = await photoOf({ ...paintedFor(hit, view), area, pin, boxes, marks: marksStyle });
-  return { seen, photo: photo && { ...photo, ...told, shows: seen.shows } };
+  return { seen, photo: photo && { ...photo, ...told } };
 }
 
 // A photo that fails is told to the shell, and the next one is taken all the same.

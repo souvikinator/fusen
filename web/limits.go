@@ -47,12 +47,12 @@ type SharedLimits struct {
 	ReadingKilobytes int `json:"readingKilobytes"`
 	// PlaceKilobytes bounds how one comment's thing is remembered in a reading.
 	PlaceKilobytes int `json:"placeKilobytes"`
-	// What a photo may hold: its image, its sides in page pixels, its lines of selected words, and the keys of what
-	// it shows and of what its thing says.
-	PhotoKilobytes  int `json:"photoKilobytes"`
-	PhotoSide       int `json:"photoSide"`
-	PhotoLines      int `json:"photoLines"`
-	PhotoShowsRunes int `json:"photoShowsRunes"`
+	// What a photo may hold: its image, its sides in page pixels, its lines of selected words, and the key of what its
+	// thing says.
+	PhotoKilobytes int `json:"photoKilobytes"`
+	PhotoSide      int `json:"photoSide"`
+	PhotoLines     int `json:"photoLines"`
+	PhotoKeyRunes  int `json:"photoKeyRunes"`
 	// WaitingDays is how long after a link expires the laptop still asks the Worker for the comments left before,
 	// and the Worker keeps them.
 	WaitingDays int `json:"waitingDays"`

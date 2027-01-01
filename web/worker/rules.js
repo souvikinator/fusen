@@ -287,15 +287,15 @@ export function photoSent(input) {
 // in internal/server/photos.go (test/rules/guest-photo-source.json).
 export const ofCopy = (facts, source) => ({ ...facts, ...(source && { source }) });
 
-const isKey = (key) => typeof key === 'string' && runes(key) <= limits.photoShowsRunes;
+const isKey = (key) => typeof key === 'string' && runes(key) <= limits.photoKeyRunes;
 
-function photoFacts({ width, height, mark, lines, isGap, shows, says }) {
+function photoFacts({ width, height, mark, lines, isGap, says }) {
   if (!isSide(width) || !isSide(height)) {
     throw badPhoto();
   }
   const gap = isGap ?? false;
-  const keys = { shows: shows ?? '', says: says ?? '' };
-  if (typeof gap !== 'boolean' || Object.values(keys).some((key) => !isKey(key))) {
+  const said = says ?? '';
+  if (typeof gap !== 'boolean' || !isKey(said)) {
     throw badPhoto();
   }
   const boxes = linesIn(lines);
@@ -305,7 +305,7 @@ function photoFacts({ width, height, mark, lines, isGap, shows, says }) {
     mark: boxIn(mark),
     ...(boxes.length > 0 && { lines: boxes }),
     ...(gap && { isGap: gap }),
-    ...keys,
+    says: said,
   };
 }
 

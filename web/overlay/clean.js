@@ -147,7 +147,7 @@ const onlySome = ({ isGap, source }) => ({
   source: isSource(source) ? source : undefined,
 });
 
-const isPhotoKey = (key) => typeof key === 'string' && key.length <= limits.photoShowsRunes;
+const isPhotoKey = (key) => typeof key === 'string' && key.length <= limits.photoKeyRunes;
 
 // What the page tells it sees of a thread's thing, or nothing.
 export function cleanSeen(seen) {
@@ -160,11 +160,11 @@ export function cleanSeen(seen) {
 export function cleanPhoto(photo) {
   const mark = cleanBox(photo?.mark);
   const isSized = isSide(photo?.width) && isSide(photo?.height);
-  const isNamed = [photo?.shows, photo?.says].every((key) => isPhotoKey(key));
+  const isNamed = isPhotoKey(photo?.says);
   if (!mark || !isSized || !isNamed || !isImage(photo.image)) {
     return null;
   }
-  const { image, width, height, shows, says } = photo;
+  const { image, width, height, says } = photo;
   const lines = cleanLines(photo.lines);
-  return withoutMissing({ image, width, height, mark, lines, shows, says, ...onlySome(photo) });
+  return withoutMissing({ image, width, height, mark, lines, says, ...onlySome(photo) });
 }

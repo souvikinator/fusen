@@ -47,7 +47,7 @@ func TestAChangeIsTakenAfterTheLatestPhotoAlone(t *testing.T) {
 
 	status, _ := h.postChange(id, comment, changeBody(first, "two", jpegImage))
 	changes := h.changesOf(id, comment)
-	if status != http.StatusOK || len(changes) != 1 || changes[0].Photo.Shows != "abc" {
+	if status != http.StatusOK || len(changes) != 1 || changes[0].Photo.Says != "abc" {
 		t.Fatalf("%d %+v", status, changes)
 	}
 	status, code := h.postChange(id, comment, changeBody(first, "two", webpImage))

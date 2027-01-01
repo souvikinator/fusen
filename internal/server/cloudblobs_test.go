@@ -156,7 +156,7 @@ func placeFor(source, reading string) *store.Place {
 }
 
 func photoWith(id string) *store.Photo {
-	return &store.Photo{ID: id, Width: 10, Height: 10, Shows: "abc"}
+	return &store.Photo{ID: id, Width: 10, Height: 10, Says: "abc"}
 }
 
 // photoEntry is the photo that followed a guest's comment on the Worker.
@@ -183,7 +183,7 @@ func TestAGuestsPlaceAndPhotoComeDownWithTheirComment(t *testing.T) {
 		t.Errorf("place = %+v", place)
 	}
 	saved, _ := h.server.store.Comment("c_0000000a")
-	if saved.Photo == nil || saved.Photo.ID != photo.ID || saved.Photo.Shows != "abc" {
+	if saved.Photo == nil || saved.Photo.ID != photo.ID || saved.Photo.Says != "abc" {
 		t.Errorf("photo = %+v", saved.Photo)
 	}
 }

@@ -54,7 +54,7 @@ func checkPhoto(photo *store.NewPhoto) error {
 	isSized := min(photo.Width, photo.Height) >= 1 && max(photo.Width, photo.Height) <= limits.PhotoSide
 	isMarked := isBox(photo.Mark) && len(photo.Lines) <= limits.PhotoLines &&
 		!slices.ContainsFunc(photo.Lines, func(line store.Box) bool { return !isBox(line) })
-	isNamed := max(utf8.RuneCountInString(photo.Shows), utf8.RuneCountInString(photo.Says)) <= limits.PhotoShowsRunes
+	isNamed := utf8.RuneCountInString(photo.Says) <= limits.PhotoKeyRunes
 	if !isSized || !isMarked || !isNamed {
 		return errBadPhoto
 	}

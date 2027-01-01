@@ -17,7 +17,7 @@ var (
 
 func photoBody(image []byte) map[string]any {
 	return map[string]any{
-		"image": image, "width": 520, "height": 312, "shows": "abc", "source": "one",
+		"image": image, "width": 520, "height": 312, "says": "abc", "source": "one",
 		"mark":  map[string]any{"x": 0, "y": 0.5, "width": 1, "height": 0},
 		"lines": []any{map[string]any{"x": 0.1, "y": 0.2, "width": 0.3, "height": 0.1}},
 		"isGap": true,
@@ -59,7 +59,7 @@ func TestAPhotoIsKeptOnACommentAndServed(t *testing.T) {
 			t.Fatalf("%s: put %d", kind, status)
 		}
 		photo := h.photoOf(id, comment)
-		if photo == nil || photo.Width != 520 || !photo.IsGap || photo.Shows != "abc" || len(photo.Lines) != 1 {
+		if photo == nil || photo.Width != 520 || !photo.IsGap || photo.Says != "abc" || len(photo.Lines) != 1 {
 			t.Fatalf("%s: photo = %+v", kind, photo)
 		}
 		status, header, body := h.get("/api/pages/" + id + "/photos/" + photo.ID)
@@ -91,18 +91,18 @@ func TestAPhotoThatIsNotOneIsRefused(t *testing.T) {
 		value any
 		want  int
 	}{
-		"an svg":             {"image", []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), http.StatusBadRequest},
-		"a png":              {"image", []byte("\x89PNG\r\n\x1a\n"), http.StatusBadRequest},
-		"no image":           {"image", []byte{}, http.StatusBadRequest},
-		"too big":            {"image", append([]byte("\xff\xd8\xff"), make([]byte, limits.PhotoKilobytes*1024)...), http.StatusRequestEntityTooLarge},
-		"no width":           {"width", 0, http.StatusBadRequest},
-		"too tall":           {"height", limits.PhotoSide + 1, http.StatusBadRequest},
-		"half a pixel":       {"width", 1.5, http.StatusBadRequest},
-		"a mark past it":     {"mark", outside, http.StatusBadRequest},
-		"a line before it":   {"lines", []any{negative}, http.StatusBadRequest},
-		"too many lines":     {"lines", make([]store.Box, limits.PhotoLines+1), http.StatusBadRequest},
-		"a long shows":       {"shows", strings.Repeat("a", limits.PhotoShowsRunes+1), http.StatusBadRequest},
-		"a number for shows": {"shows", 1, http.StatusBadRequest},
+		"an svg":            {"image", []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), http.StatusBadRequest},
+		"a png":             {"image", []byte("\x89PNG\r\n\x1a\n"), http.StatusBadRequest},
+		"no image":          {"image", []byte{}, http.StatusBadRequest},
+		"too big":           {"image", append([]byte("\xff\xd8\xff"), make([]byte, limits.PhotoKilobytes*1024)...), http.StatusRequestEntityTooLarge},
+		"no width":          {"width", 0, http.StatusBadRequest},
+		"too tall":          {"height", limits.PhotoSide + 1, http.StatusBadRequest},
+		"half a pixel":      {"width", 1.5, http.StatusBadRequest},
+		"a mark past it":    {"mark", outside, http.StatusBadRequest},
+		"a line before it":  {"lines", []any{negative}, http.StatusBadRequest},
+		"too many lines":    {"lines", make([]store.Box, limits.PhotoLines+1), http.StatusBadRequest},
+		"a long says":       {"says", strings.Repeat("a", limits.PhotoKeyRunes+1), http.StatusBadRequest},
+		"a number for says": {"says", 1, http.StatusBadRequest},
 	} {
 		body := photoBody(webpImage)
 		body[c.field] = c.value

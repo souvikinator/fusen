@@ -12,7 +12,7 @@ func photoOf(image string) NewPhoto {
 	return NewPhoto{
 		Image: []byte(image),
 		Width: 520, Height: 312, Mark: Box{X: 0.1, Y: 0.2, Width: 0.3, Height: 0.4},
-		Lines: []Box{{X: 0.1, Y: 0.2, Width: 0.3, Height: 0.1}}, Shows: "abc",
+		Lines: []Box{{X: 0.1, Y: 0.2, Width: 0.3, Height: 0.1}}, Says: "abc",
 	}
 }
 
@@ -52,7 +52,7 @@ func TestOnlyAFirstMessageTakesAPhotoAndOnlyOne(t *testing.T) {
 	first := mustSetPhoto(t, s, page.ID, root.ID, "one")
 	mustSetPhoto(t, s, page.ID, guests.ID, "three")
 	data, err := s.ReadPhoto(page.ID, first.ID)
-	if err != nil || string(data) != "one" || first.Width != 520 || first.Shows != "abc" {
+	if err != nil || string(data) != "one" || first.Width != 520 || first.Says != "abc" {
 		t.Fatalf("photo = %+v, %q, %v", first, data, err)
 	}
 	for name, c := range map[string]struct {

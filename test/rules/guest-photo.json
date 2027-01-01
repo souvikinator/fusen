@@ -10,8 +10,7 @@
         "y": 0.25,
         "width": 0.5,
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "kept": true
@@ -28,8 +27,7 @@
         "y": 0.25,
         "width": 0.5,
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "kept": true
@@ -46,8 +44,7 @@
         "y": 0.25,
         "width": 0.5,
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "status": 400
@@ -64,8 +61,7 @@
         "y": 0.25,
         "width": 0.5,
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "status": 400
@@ -82,8 +78,7 @@
         "y": 0.25,
         "width": 0.5,
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "status": 400
@@ -99,8 +94,7 @@
         "y": 0.25,
         "width": 0.5,
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "status": 400
@@ -117,8 +111,7 @@
         "y": 0.25,
         "width": 0.5,
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "status": 400
@@ -144,8 +137,7 @@
         "y": 0.25,
         "width": 0.5,
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "kept": true
@@ -171,8 +163,7 @@
         "y": 0.25,
         "width": 0.5,
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "status": 413
@@ -189,8 +180,7 @@
         "y": 0.25,
         "width": 0.5,
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "kept": true
@@ -207,8 +197,7 @@
         "y": 0.25,
         "width": 0.5,
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "status": 400
@@ -225,8 +214,7 @@
         "y": 0.25,
         "width": 0.5,
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "status": 400
@@ -243,8 +231,7 @@
         "y": 0.25,
         "width": 0.5,
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "status": 400
@@ -260,15 +247,14 @@
         "y": 0.25,
         "width": 0.5,
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "status": 400
     }
   },
   {
-    "name": "no mark, lines or shows",
+    "name": "no mark, lines or key of what it says",
     "photo": {
       "image": "UklGRgAAAABXRUJQ",
       "width": 360,
@@ -289,8 +275,7 @@
         "y": 0,
         "width": 1,
         "height": 1
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "kept": true
@@ -307,8 +292,7 @@
         "y": 0.25,
         "width": 0.5,
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "status": 400
@@ -325,8 +309,7 @@
         "y": -0.1,
         "width": 0.5,
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "status": 400
@@ -338,8 +321,7 @@
       "image": "UklGRgAAAABXRUJQ",
       "width": 360,
       "height": 200,
-      "mark": "here",
-      "shows": "0123456789abcdef"
+      "mark": "here"
     },
     "expect": {
       "status": 400
@@ -356,8 +338,7 @@
         "y": 0.25,
         "width": "1",
         "height": 0.25
-      },
-      "shows": "0123456789abcdef"
+      }
     },
     "expect": {
       "status": 400
@@ -375,7 +356,6 @@
         "width": 0.5,
         "height": 0.25
       },
-      "shows": "0123456789abcdef",
       "lines": [
         {
           "x": 0.25,
@@ -408,7 +388,6 @@
         "width": 0.5,
         "height": 0.25
       },
-      "shows": "0123456789abcdef",
       "lines": [
         {
           "x": 0.25,
@@ -440,7 +419,6 @@
         "width": 0.5,
         "height": 0.25
       },
-      "shows": "0123456789abcdef",
       "lines": {
         "x": 0.25,
         "y": 0.25,
@@ -464,7 +442,6 @@
         "width": 0.5,
         "height": 0.25
       },
-      "shows": "0123456789abcdef",
       "lines": {
         "$repeat": [
           {
@@ -493,7 +470,6 @@
         "width": 0.5,
         "height": 0.25
       },
-      "shows": "0123456789abcdef",
       "lines": {
         "$repeat": [
           {
@@ -522,68 +498,7 @@
         "width": 0.5,
         "height": 0.25
       },
-      "shows": "0123456789abcdef",
       "isGap": "yes"
-    },
-    "expect": {
-      "status": 400
-    }
-  },
-  {
-    "name": "a key of what it shows at the limit, counted in characters",
-    "photo": {
-      "image": "UklGRgAAAABXRUJQ",
-      "width": 360,
-      "height": 200,
-      "mark": {
-        "x": 0.25,
-        "y": 0.25,
-        "width": 0.5,
-        "height": 0.25
-      },
-      "shows": {
-        "$repeat": "é",
-        "times": 16
-      }
-    },
-    "expect": {
-      "kept": true
-    }
-  },
-  {
-    "name": "a key of what it shows over the limit",
-    "photo": {
-      "image": "UklGRgAAAABXRUJQ",
-      "width": 360,
-      "height": 200,
-      "mark": {
-        "x": 0.25,
-        "y": 0.25,
-        "width": 0.5,
-        "height": 0.25
-      },
-      "shows": {
-        "$repeat": "a",
-        "times": 17
-      }
-    },
-    "expect": {
-      "status": 400
-    }
-  },
-  {
-    "name": "a key of what it shows that is no text",
-    "photo": {
-      "image": "UklGRgAAAABXRUJQ",
-      "width": 360,
-      "height": 200,
-      "mark": {
-        "x": 0.25,
-        "y": 0.25,
-        "width": 0.5,
-        "height": 0.25
-      },
-      "shows": 1
     },
     "expect": {
       "status": 400
@@ -601,7 +516,6 @@
         "width": 0.5,
         "height": 0.25
       },
-      "shows": "0123456789abcdef",
       "says": {
         "$repeat": "é",
         "times": 16
@@ -623,7 +537,6 @@
         "width": 0.5,
         "height": 0.25
       },
-      "shows": "0123456789abcdef",
       "says": {
         "$repeat": "a",
         "times": 17
@@ -645,7 +558,6 @@
         "width": 0.5,
         "height": 0.25
       },
-      "shows": "0123456789abcdef",
       "says": 1
     },
     "expect": {

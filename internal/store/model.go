@@ -128,15 +128,14 @@ type Box struct {
 
 // PhotoFacts is what the tab that took a photo tells about it, in the overlay's shape. Width and Height are the size
 // of the photographed area in page pixels, Mark is the thing in it and Lines its lines of selected words. IsGap says
-// the thing was gone, so the photo is of the place it stood. Shows names what the area showed, which differs from one
-// screen to another, and Says what the thing itself said, which doesn't.
+// the thing was gone, so the photo is of the place it stood. Says names what the thing itself said, which is the same on
+// every screen.
 type PhotoFacts struct {
 	Width  int    `json:"width"`
 	Height int    `json:"height"`
 	Mark   Box    `json:"mark"`
 	Lines  []Box  `json:"lines,omitempty"`
 	IsGap  bool   `json:"isGap,omitempty"`
-	Shows  string `json:"shows"`
 	Says   string `json:"says"`
 	// Source is the state of the page's source photographed. While the page is still in it, nothing has changed.
 	Source string `json:"source,omitempty"`

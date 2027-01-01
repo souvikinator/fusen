@@ -287,7 +287,7 @@ func TestPlacesGoWithTheListsAndComeBackWithAnEntry(t *testing.T) {
 	t.Parallel()
 	place := store.Place{Source: "s1", Reading: "aa", Memory: json.RawMessage(`{"from":0}`)}
 	fake, client := newWorker(t, answerJSON(`{"missing":["p_2"],"entries":[{"id":"c_1",`+
-		`"place":{"source":"s1","reading":"aa","memory":{"from":0}},"photo":{"id":"bb","width":3,"shows":"x"}}]}`))
+		`"place":{"source":"s1","reading":"aa","memory":{"from":0}},"photo":{"id":"bb","width":3,"says":"x"}}]}`))
 	err := client.Put(context.Background(), &Page{ID: "p_1", Source: "s1", Places: map[string]store.Place{"c_1": place}})
 	if err != nil {
 		t.Fatal(err)

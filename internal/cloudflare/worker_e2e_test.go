@@ -899,7 +899,7 @@ var (
 )
 
 func photoOf(image []byte) map[string]any {
-	return map[string]any{"image": image, "width": 10, "height": 10, "shows": "abc"}
+	return map[string]any{"image": image, "width": 10, "height": 10, "says": "abc"}
 }
 
 type shownView struct {
