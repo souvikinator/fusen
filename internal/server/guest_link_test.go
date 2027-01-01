@@ -3,13 +3,16 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/souvikinator/fusen/internal/store"
+	"github.com/souvikinator/fusen/internal/token"
 )
 
 // A linkView is what a link's view says about its threads and their places.
@@ -227,6 +230,37 @@ func TestAChangeWaitsForTheCopyThatHasIt(t *testing.T) {
 	status, _ = ana.request("GET", "api/photos/"+photo, nil)
 	if len(given()) != 1 || given()[0].Photo.ID != photo || status != http.StatusOK {
 		t.Errorf("after publishing: told %+v, the file %d", given(), status)
+	}
+}
+
+// Without a published copy there is no state of the page a link's photo could be of.
+func TestALinkWithNoCopyTakesNoPhoto(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	id := h.open("plan.html", "<p>Total</p>")
+	share, err := h.server.store.CreateShare(id, token.New(), store.Origin{Network: "127.0.0.0/8"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const secret = "aaaaaaaaaaaaaaaaaaaaaaaa"
+	data, err := json.Marshal(photoBody(webpImage))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "http://127.0.0.1/", bytes.NewReader(data))
+	r.AddCookie(&http.Cookie{Name: guestCookie, Value: secret + "." + h.server.signGuest(secret)})
+	r.SetPathValue("token", share.Token)
+	comment, err := h.server.store.AddComment(id, store.NewComment{Body: "mine", Author: store.AuthorGuest, GuestID: h.server.guestID(r)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.SetPathValue("comment", comment.ID)
+
+	_, err = h.server.guestPutPhoto(r)
+
+	saved, _ := h.server.store.Comment(comment.ID)
+	if !errors.Is(err, store.ErrNoVersion) || saved.Photo != nil {
+		t.Errorf("%v, photo %+v", err, saved.Photo)
 	}
 }
 
