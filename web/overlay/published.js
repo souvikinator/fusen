@@ -54,7 +54,7 @@ const NOT_LOADED = { version: null, changed: null, targets: [] };
 
 // publishedNow is what the toolbar says about sharing. version is the one people see: null while nobody sees any, and
 // for a place that is on without fusen having kept what went there.
-export function publishedNow(sharing, drift, threads = []) {
+export function publishedNow(sharing, drift, threads) {
   const { version, changed, targets } = sharing ?? NOT_LOADED;
   const isShared = targets.some((target) => isLive(target));
   return {
