@@ -117,10 +117,12 @@ func (s *Store) ReleaseHeld(pageID string) error {
 }
 
 // releaseHeld publishes the held threads of a page that are open. A resolved or withdrawn one stays held.
-func (d *state) releaseHeld(pageID string) (released bool) {
+func (d *state) releaseHeld(pageID string) bool {
+	released := false
 	for _, comment := range d.Comments {
 		if comment.PageID == pageID && comment.IsHeld() && comment.Status != CommentResolved && !comment.Withdrawn {
-			comment.AheadOf, released = 0, true
+			comment.AheadOf = 0
+			released = true
 		}
 	}
 	return released
