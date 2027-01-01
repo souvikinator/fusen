@@ -196,13 +196,14 @@ test('comments, replies and published updates travel between the owner and a col
   await expect(heading).toHaveCSS('color', 'rgb(0, 128, 0)');
   await expectMarked(guest.content, 'H1');
 
-  // A part the owner removes takes its pin with it for the collaborator too, and their list says so.
+  // A part the owner removes leaves its pin where it stood for the collaborator too, and their list says so.
   site.write('report.html', reportPage({ version: 'v3' }).replace('<p id="end">The end.</p>', ''));
   await sharePanel(page).pill.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(heading).toHaveText('Latency RCA v3');
-  await expect(guest.pins).toHaveText(['1']);
+  await expect(guest.pins).toHaveText(['1', '2']);
+  await expect(guest.page.getByRole('button', { name: 'Comment 2', exact: true })).toHaveClass(/removed/);
   await guest.page.getByRole('button', { name: /^Comments, 2 open/ }).click();
-  const gone = guest.page.getByRole('button', { name: 'Can’t find this part on the page anymore' });
+  const gone = guest.page.getByRole('button', { name: 'This part was changed or removed' });
   await expect(gone).toHaveCount(1);
   await expect(gone).toContainText('I do, from the runbook.');
 });
