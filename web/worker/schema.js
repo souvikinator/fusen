@@ -1,7 +1,7 @@
 const NUMBERS = 'CREATE TABLE IF NOT EXISTS numbers (name TEXT PRIMARY KEY, value INTEGER NOT NULL)';
 
 // Append only: never edit a step or drop what the previous release reads, since a rollback keeps the tables.
-const STEPS = [
+export const STEPS = [
   (sql) => {
     sql.exec(`
       CREATE TABLE IF NOT EXISTS pages (
@@ -81,6 +81,10 @@ const STEPS = [
     // Earlier releases kept what a sync said of pages they no longer had.
     sql.exec('DELETE FROM people WHERE page_id NOT IN (SELECT id FROM pages)');
     sql.exec('DELETE FROM agents WHERE page_id NOT IN (SELECT id FROM pages)');
+  },
+  (sql) => {
+    // The fingerprint of the reading that the file of the copy's source gives, for the tabs on the link.
+    sql.exec(`ALTER TABLE pages ADD COLUMN file_check TEXT NOT NULL DEFAULT ''`);
   },
 ];
 

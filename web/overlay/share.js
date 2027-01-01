@@ -3,6 +3,7 @@ import { fetchFile, PAGE_API, request, SITE, STALE } from './api.js';
 import { Text, Toggle, useCopy } from './components.js';
 import { Icon } from './icons.js';
 import { isBehind, isLive, isOn, placesBehind, titlesOf } from './published.js';
+import { checkToPublish } from './sources.js';
 import { ERROR_TOAST_MS, placeTitle, plural } from './util.js';
 
 // paused is what a place that is on but doesn't work says in its row. A paused wifi link has one cause and one fix, so
@@ -106,10 +107,16 @@ function useWork(load, flash) {
 const failedConfirm = (confirm, error) =>
   error.code === STALE ? { ...confirm, preview: null } : { name: confirm.name, kind: 'failed', reason: error.message };
 
-function usePublish({ flash, onPublished, setConfirm }) {
+function usePublish({ flash, onPublished, setConfirm, source }) {
   return async (preview, to, expires) => {
     try {
-      const result = await request('POST', `${PAGE_API}/publish`, { checksum: preview.checksum, to, expires });
+      const fileCheck = await checkToPublish(source);
+      const result = await request('POST', `${PAGE_API}/publish`, {
+        checksum: preview.checksum,
+        to,
+        expires,
+        fileCheck,
+      });
       setConfirm(null);
       await onPublished(result.version.number);
       if (result.missed.length > 0) {
@@ -189,11 +196,11 @@ function useSave() {
   };
 }
 
-export function useSharing({ state, load }, { loads, flash, onPublished, onNeedsCheck }) {
+export function useSharing({ state, load }, { loads, source, flash, onPublished, onNeedsCheck }) {
   const { busy, work } = useWork(load, flash);
   const [confirm, setConfirm] = useState(null);
   useFreshConfirm({ confirm, setConfirm, loads, flash });
-  const publish = usePublish({ flash, onPublished, setConfirm });
+  const publish = usePublish({ flash, onPublished, setConfirm, source });
   const save = useSave();
   // A place that can't be turned on says why, in place of asking what to send there.
   const ask = async (name, kind) => {

@@ -531,6 +531,10 @@ function piecesOf(reading) {
   return sendable.get(reading);
 }
 
+// The pieces of what the page's file wrote, as they are saved: the reading remember takes for a thing the file has.
+export const writtenPieces = (index, isWritten) =>
+  piecesOf(readingOf(index, index.doc.body, { isDrawn: false, isWritten }));
+
 // A thing as it is on the page now, at the point where its pin is: where it lies in a reading, the pieces of that
 // reading, and the state of the page's source they are of.
 export function remember(hit, point, index, { file, isWritten }) {

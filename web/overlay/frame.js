@@ -30,7 +30,7 @@ const target = FRAME_ORIGIN === 'null' ? '*' : FRAME_ORIGIN;
 const PROBE_PATIENCE_MS = 1500;
 const REMEMBER_PATIENCE_MS = 400;
 
-const STATE_MESSAGES = new Set(['threads', 'open', 'mode', 'theme', 'compare', 'room']);
+const STATE_MESSAGES = new Set(['open', 'mode', 'theme', 'compare', 'room']);
 
 const NO_CHANGES = { count: 0, position: -1, isUpdate: false, unpublished: null };
 
@@ -88,7 +88,7 @@ async function keepPhoto(message, { photos, flash }) {
 
 const heard = (shell) => ({
   ready: (message) => {
-    shell.become('ready');
+    shell.become('ready', text(message.source, 64));
     const title = text(message.title, 200);
     if (title) {
       document.title = `${title} · fusen`;
@@ -273,6 +273,8 @@ export function useFrame(dispatch, flash) {
   const [spots, setSpots] = useState(NO_SPOTS);
   const [changes, setChanges] = useState(NO_CHANGES);
   const [loads, setLoads] = useState(0);
+  // The state of the page's source that the page shows, as it says itself; null while it isn't ready.
+  const [source, setSource] = useState(null);
   const { scroll, scrollerRef, landing, moveTo, setReach, land, scrollFor } = useScroller();
   const sent = useRef(new Map());
   const toMark = useRef(null);
@@ -288,9 +290,10 @@ export function useFrame(dispatch, flash) {
   }, []);
 
   useEffect(() => {
-    const become = (next) => {
+    const become = (next, shown = null) => {
       statusNow.current = next;
       setStatus(next);
+      setSource(shown);
       if (next === 'ready') {
         wasAnswered.current = true;
         setLoads((count) => count + 1);
@@ -316,6 +319,7 @@ export function useFrame(dispatch, flash) {
   return {
     isReady: status === 'ready',
     loads,
+    source,
     isAway: status === 'away',
     spots,
     changes,

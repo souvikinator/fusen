@@ -119,12 +119,14 @@ type publishJob struct {
 	html     []byte
 	checksum string
 	source   string
-	secrets  []string
-	inlined  []string
-	skipped  []string
-	number   int
-	expiry   time.Duration
-	out      *store.Version
+	// fileCheck is the check of the file of source, as the copy carries it, or empty.
+	fileCheck string
+	secrets   []string
+	inlined   []string
+	skipped   []string
+	number    int
+	expiry    time.Duration
+	out       *store.Version
 }
 
 // copyFor is the copy a publish sends. Turning a place on shares the latest version, so every place shows the same
@@ -143,12 +145,12 @@ func (s *Server) copyFor(page *store.Page, asked []string) (*publishJob, error) 
 
 func (s *Server) newJob(page *store.Page, frozen *snapshot.Result) *publishJob {
 	out := s.publishedAs(page.ID, frozen.Checksum)
-	source := frozen.Source
+	source, fileCheck := frozen.Source, ""
 	if out != nil {
-		source = out.Source
+		source, fileCheck = out.Source, out.FileCheck
 	}
 	return &publishJob{
-		page: *page, html: frozen.HTML, checksum: frozen.Checksum, source: source, secrets: frozen.Secrets,
+		page: *page, html: frozen.HTML, checksum: frozen.Checksum, source: source, fileCheck: fileCheck, secrets: frozen.Secrets,
 		inlined: frozen.Inlined, skipped: frozen.Skipped, number: s.numberFor(page.ID, out), out: out,
 	}
 }
@@ -163,7 +165,8 @@ func (s *Server) jobOf(page *store.Page, version *store.Version) (*publishJob, e
 		secrets = []string{}
 	}
 	return &publishJob{
-		page: *page, html: content, checksum: version.Checksum, source: version.Source, secrets: secrets,
+		page: *page, html: content, checksum: version.Checksum, source: version.Source, fileCheck: version.FileCheck,
+		secrets: secrets,
 		inlined: []string{}, skipped: []string{}, number: version.Number, out: version,
 	}, nil
 }
@@ -354,6 +357,22 @@ type publishRequest struct {
 	Checksum string   `json:"checksum"`
 	To       []string `json:"to"`
 	Expires  string   `json:"expires"`
+	// FileCheck is the check of the state the tab shows. It is missing where the tab could not make one.
+	FileCheck *fileCheck `json:"fileCheck"`
+}
+
+// A fileCheck is the fingerprint of the reading the file of a state of the page's source gives.
+type fileCheck struct {
+	Source string `json:"source"`
+	File   string `json:"file"`
+}
+
+// take keeps the check with a copy that is new and packed from the state it was made of. A version that is out already
+// keeps what it has.
+func (j *publishJob) take(check *fileCheck) {
+	if j.out == nil && check != nil && check.Source == j.source {
+		j.fileCheck = check.File
+	}
 }
 
 func (s *Server) publish(r *http.Request) (any, error) {
@@ -380,6 +399,7 @@ func (s *Server) publish(r *http.Request) (any, error) {
 		return nil, errStale
 	}
 	job.expiry = expiry
+	job.take(req.FileCheck)
 	targets, err := s.publishTargets(r.Context(), job, req.To)
 	if err != nil {
 		return nil, err
@@ -511,7 +531,8 @@ func (s *Server) versionOf(job *publishJob) (store.Version, error) {
 		return *job.out, nil
 	}
 	return s.saveVersion(store.NewVersion{
-		PageID: job.page.ID, HTML: job.html, Checksum: job.checksum, Source: job.source, Secrets: job.secrets,
+		PageID: job.page.ID, HTML: job.html, Checksum: job.checksum, Source: job.source, FileCheck: job.fileCheck,
+		Secrets: job.secrets,
 	})
 }
 

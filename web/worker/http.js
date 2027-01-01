@@ -126,6 +126,7 @@ function isPageMeta(meta) {
     typeof meta.places === 'object' &&
     meta.places !== null &&
     typeof meta.source === 'string' &&
+    typeof meta.fileCheck === 'string' &&
     [meta.title, meta.publishedAt, meta.shellPolicy, meta.contentPolicy].every((value) => typeof value === 'string')
   );
 }

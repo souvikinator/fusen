@@ -54,16 +54,18 @@ function usePins({ numbered, places, ui, frame, flash }) {
     [numbered, ui.openId],
   );
   const named = useMemo(() => shown.map(({ thread }) => places[thread.id]).filter(Boolean), [shown, places]);
-  const readings = useReadings(named, flash);
+  const readings = useReadings(named, frame.source, flash);
+  const { loads } = frame;
+  // Each time the page has loaded it is told of the threads anew: what it was told before may be of another state.
   useEffect(() => {
-    if (!readings) {
+    if (!isReady || !readings) {
       return;
     }
     const draft = draftId
       ? [{ id: draftId, anchor: draftAnchor, status: 'draft', place: draftPlace, reading: draftReading }]
       : [];
     post('threads', { threads: [...shown.map(({ thread }) => forProbe(thread, places)), ...draft], readings });
-  }, [shown, places, readings, draftId, draftAnchor, draftPlace, draftReading, post]);
+  }, [shown, places, readings, draftId, draftAnchor, draftPlace, draftReading, isReady, loads, post]);
   useAsking({ frame, shown, readings });
   if (!isReady) {
     return [];
@@ -233,6 +235,7 @@ function useActions({ data, dispatch, toaster, clearSelection, photos }) {
     clearSelection,
     onAsked,
     onPosted: photos.want,
+    copy: data.version,
   });
 }
 

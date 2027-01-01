@@ -15,6 +15,7 @@ import {
   presence,
   redacted,
   sharePanel,
+  sourcesAskedBy,
   visit,
 } from '../lib/sharing.js';
 
@@ -727,7 +728,14 @@ test("on a Cloudflare link, a collaborator's comment is pinned by its place for 
   join,
 }) => {
   const { review, link } = await openShared(site, page);
-  const ana = await invite(join, link);
+  const asked = [];
+  const watched = async () => {
+    const tab = await join();
+    asked.push(sourcesAskedBy(tab));
+    return tab;
+  };
+  const ana = await invite(watched, link);
+  const sent = ana.page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/comments'));
   const { x, y } = middleOf(await ana.wordBox('#first', 'spiked'));
 
   await ana.page.mouse.dblclick(x, y);
@@ -738,12 +746,17 @@ test("on a Cloudflare link, a collaborator's comment is pinned by its place for 
   const { id } = await review.thread('Which spike?');
   const record = await recordOf(sandbox, review);
   expect(record.places[id]?.file, 'the laptop has its place').toBeTruthy();
-  const bo = await invite(join, link);
+  const posted = await sent;
+  const comment = posted.postDataJSON();
+  expect(comment.reading, 'no pieces go up').toBeUndefined();
+  expect(comment.place.file).toBe(record.places[id].file);
+  const bo = await invite(watched, link);
   await expect(bo.pins).toHaveCount(1);
   // A pin of selected words stands just past them.
   await bo.expectPinIn(1, () => bo.wordBox('#first', 'spiked'), 16);
   const given = JSON.parse(await givenTo(bo.page));
   expect(given.places[id], 'the link has the same place').toEqual(record.places[id]);
+  expect(asked, 'neither tab asked for a source').toEqual([[], []]);
 });
 
 test('on a Cloudflare link, a collaborator’s thread gets its photo, and Before and After of an answer', async ({

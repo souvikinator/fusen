@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { middleOf, pinsOf } from '../lib/pins.js';
 import { expect, test } from '../lib/share-fixtures.js';
-import { collaborator, editRecord, needsWifi, sharePanel, visit } from '../lib/sharing.js';
+import { collaborator, editRecord, needsWifi, sharePanel, sourcesAskedBy, visit } from '../lib/sharing.js';
 
 const page$ = ({ head = '', above = '', middle = '', extra = '' } = {}) => `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Orders</title>
@@ -95,8 +95,10 @@ for (const [name, html] of Object.entries(FROM_THE_FILE)) {
     const thread = await commentOnWord(pins);
 
     await expectNamed(sandbox, review, sent, thread);
+    const asked = sourcesAskedBy(page);
     await review.open();
     await pins.expectPinIn(1, wordOf(pins), 1);
+    expect(asked, 'the page shown is read for itself').toEqual([]);
   });
 }
 
@@ -147,6 +149,7 @@ test('after an edit the pin is on its thing, and the place names the new file', 
   const after = await placesOf(sandbox, review.pageId);
   expect(after[thread.id].file).not.toBe(sent[0].place.file);
   expect(after[thread.id].reading).toBeUndefined();
+  expect(after[thread.id].memory.was, 'it was found by the pieces of the older file').not.toEqual([]);
   await expect.poll(() => filesIn(sandbox, review.pageId, 'sources')).toEqual([`${after[thread.id].source}.html`]);
   expect(filesIn(sandbox, review.pageId, 'readings')).toEqual([]);
 });
@@ -228,25 +231,36 @@ async function shared(site, sandbox, page, html) {
 async function guestComments(join, link) {
   const tab = await join();
   const sent = sentBy(tab);
+  const asked = sourcesAskedBy(tab);
   await visit(tab, link);
   const guest = collaborator(tab);
   await guest.comment('From a guest', { on: '#thing', name: 'Ana' });
-  return { tab, sent };
+  return { tab, sent, asked };
+}
+
+async function expectGuestCarried(sandbox, review, { sent, asked }) {
+  await expect.poll(() => filesIn(sandbox, review.pageId, 'readings')).toHaveLength(1);
+  expect(Array.isArray(sent.at(-1).reading), 'the pieces go up').toBe(true);
+  expect(sent.at(-1).place.file).toBeUndefined();
+  expect(asked, 'a link is given no source').toEqual([]);
 }
 
 test('a wifi guest’s comment names the file, and everyone sees its pin', async ({ site, sandbox, page, join }) => {
   const { review, pins, link } = await shared(site, sandbox, page, page$());
 
-  const { sent } = await guestComments(join, link);
+  const { sent, asked } = await guestComments(join, link);
 
   expect(sent.at(-1).reading, 'no pieces go up').toBeUndefined();
   expect(sent.at(-1).place.file).toMatch(/^[\da-z]+$/);
   expect(filesIn(sandbox, review.pageId, 'readings')).toEqual([]);
   await pins.expectPinIn(1, () => pins.boxOf('#thing'), 1);
   const second = await join();
+  const askedLater = sourcesAskedBy(second);
   await visit(second, link);
   const theirs = guestView(second);
   await theirs.expectPinIn(1, () => theirs.boxOf('#thing'), 1);
+  expect(asked, 'the tab that commented asked for no source').toEqual([]);
+  expect(askedLater, 'nor did the one that opened on a pin').toEqual([]);
 
   site.write('page.html', EDITED);
 
@@ -270,5 +284,55 @@ test('a guest on a copy that differs from the file still names it', async ({ sit
 
   expect(sent.at(-1).reading, 'no pieces go up').toBeUndefined();
   expect(filesIn(sandbox, review.pageId, 'readings')).toEqual([]);
+  await pins.expectPinIn(1, () => pins.boxOf('#thing'), 1);
+});
+
+test('the owner finds a guest’s thing on a newer page by the kept file', async ({ site, sandbox, page, join }) => {
+  const { review, pins, link } = await shared(site, sandbox, page, page$());
+  await guestComments(join, link);
+  await pins.expectPinIn(1, () => pins.boxOf('#thing'), 1);
+  const [id] = Object.keys(await placesOf(sandbox, review.pageId));
+  const before = await placesOf(sandbox, review.pageId);
+
+  site.write('page.html', page$().replace('seven weeks', 'nine weeks'));
+
+  await expect
+    .poll(async () => {
+      const places = await placesOf(sandbox, review.pageId);
+      return places[id].source;
+    })
+    .not.toBe(before[id].source);
+  const after = await placesOf(sandbox, review.pageId);
+  expect(after[id].memory.was.join(' '), 'it was found by the pieces of the copy’s file').toContain('seven');
+  await pins.expectPinIn(1, () => pins.boxOf('#thing'), 1);
+});
+
+test('a guest on a page whose script rewrites words the file has carries the pieces', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  const { review, link } = await shared(site, sandbox, page, page$({ extra: REWRITTEN }));
+
+  const guest = await guestComments(join, link);
+
+  await expectGuestCarried(sandbox, review, guest);
+});
+
+test('a guest on a copy published without a check carries the pieces', async ({ site, sandbox, page, join }) => {
+  const { review, pins, link } = await shared(site, sandbox, page, page$());
+  await sandbox.fusen(['stop']);
+  editRecord(sandbox, review.pageId, (record) => {
+    for (const version of record.versions) {
+      delete version.fileCheck;
+    }
+  });
+  await sandbox.serve();
+  await review.open();
+
+  const guest = await guestComments(join, link);
+
+  await expectGuestCarried(sandbox, review, guest);
   await pins.expectPinIn(1, () => pins.boxOf('#thing'), 1);
 });

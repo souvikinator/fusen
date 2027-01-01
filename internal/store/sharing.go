@@ -30,6 +30,9 @@ type Version struct {
 	Secrets   []string `json:"secrets,omitempty"`
 	CreatedAt Time     `json:"createdAt"`
 	Source    string   `json:"source"`
+	// FileCheck is the fingerprint of the reading that the file of Source gives, made by the tab that published. A copy
+	// that carries none was not packed from the state the tab showed, or is from an earlier release.
+	FileCheck string `json:"fileCheck,omitempty"`
 }
 
 // Origin is the network a wifi link was made on, and the laptop's address there that the link went out with.
@@ -70,7 +73,9 @@ type NewVersion struct {
 	HTML     []byte
 	Checksum string
 	Source   string
-	Secrets  []string
+	// FileCheck is the check of the reading the file of Source gives, or empty if nobody made one of it.
+	FileCheck string
+	Secrets   []string
 }
 
 // AddVersion saves a published copy in the page's versions folder and records it, with the places the page's comments
@@ -108,6 +113,7 @@ func (s *Store) AddVersion(v NewVersion) (added Version, leftover, err error) {
 			Secrets:   v.Secrets,
 			CreatedAt: d.now(),
 			Source:    v.Source,
+			FileCheck: v.FileCheck,
 		}
 		d.Versions[added.ID] = &added
 		d.publishPlaces(v.PageID, v.Source)

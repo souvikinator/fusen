@@ -306,7 +306,7 @@ export function useShortcuts(dispatch) {
   }, [dispatch]);
 }
 
-export function usePageActions({ reload, dispatch, flash, clearSelection, onAsked, onPosted }) {
+export function usePageActions({ reload, dispatch, flash, clearSelection, onAsked, onPosted, copy }) {
   return useMemo(() => {
     const action =
       (work) =>
@@ -338,7 +338,7 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
     return {
       post: action(async (body, { anchor, place, reading }, name, mode) => {
         const send = (placed) => say(signed({ body, anchor, ...placed }, name), mode);
-        const { id } = await sendPlaced(send, { place, reading });
+        const { id } = await sendPlaced(send, { place, reading }, copy);
         onPosted(id);
         dispatch({ type: 'posted' });
         clearSelection();
@@ -367,5 +367,5 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
         flash('Thread deleted');
       }),
     };
-  }, [reload, dispatch, flash, clearSelection, onAsked, onPosted]);
+  }, [reload, dispatch, flash, clearSelection, onAsked, onPosted, copy]);
 }

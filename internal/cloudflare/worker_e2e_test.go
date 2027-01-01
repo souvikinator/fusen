@@ -903,6 +903,10 @@ func photoOf(image []byte) map[string]any {
 }
 
 type shownView struct {
+	Version struct {
+		Source    string `json:"source"`
+		FileCheck string `json:"fileCheck"`
+	} `json:"version"`
 	Places  map[string]store.Place `json:"places"`
 	Threads []struct {
 		ID      string       `json:"id"`
@@ -1163,7 +1167,7 @@ func placesThatNameTheirFile(t *testing.T, client *Client, base string) {
 	source, token := strings.Repeat("5", 64), strings.Repeat("s", 43)
 	owner := store.Thread{ID: "c_00000001", PageID: "p_4", Author: store.AuthorUser, Body: "public", CreatedAt: store.Now()}
 	page := &Page{
-		ID: "p_4", Token: token, Title: "Plan", Version: 1, Source: source, Shell: []byte("<html><body>shell</body></html>"),
+		ID: "p_4", Token: token, Title: "Plan", Version: 1, Source: source, FileCheck: "1x2y", Shell: []byte("<html><body>shell</body></html>"),
 		Content: []byte("<body><p>Total</p></body>"), ShellPolicy: "default-src 'self'", ContentPolicy: "sandbox",
 		Threads: []store.Thread{owner}, Places: map[string]store.Place{owner.ID: {Source: source, File: "1x2y", Memory: json.RawMessage(`{"from":0}`)}},
 	}
@@ -1177,16 +1181,15 @@ func placesThatNameTheirFile(t *testing.T, client *Client, base string) {
 	if shown.File != "1x2y" || shown.Reading != "" {
 		t.Errorf("a guest is shown %+v", shown)
 	}
-	status, header, body := ana.do("GET", "api/sources/"+source, nil, nil)
-	if status != http.StatusOK || body != string(page.Content) || header.Get("Content-Type") != "text/plain; charset=utf-8" ||
-		header.Get("X-Content-Type-Options") != "nosniff" || header.Get("Cache-Control") != "private, max-age=31536000, immutable" {
-		t.Errorf("the source: %d %v %q", status, header, body)
+	told := ana.shown().Version
+	if told.Source != source || told.FileCheck != "1x2y" {
+		t.Errorf("a guest is told of the copy %+v", told)
 	}
-	status = ana.status("GET", "api/sources/"+strings.Repeat("6", 64), nil)
+	status := ana.status("GET", "api/sources/"+source, nil)
 	if status != http.StatusNotFound {
-		t.Errorf("another source: %d", status)
+		t.Errorf("a link asked for a source: %d", status)
 	}
-	status, _, body = ana.do("POST", "api/comments", map[string]any{
+	status, _, body := ana.do("POST", "api/comments", map[string]any{
 		"body": "here", "place": map[string]any{"source": source, "memory": map[string]any{"from": 0}, "file": "3z4w"},
 	}, nil)
 	if status != http.StatusOK {

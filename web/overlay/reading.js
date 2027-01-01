@@ -93,15 +93,16 @@ export function piecesOfFile(html) {
   return piecesIn(body, isAny).map(({ key, isBlank }) => [key, isBlank, false]);
 }
 
-const fingerprintOf = (pieces) => fingerprint(JSON.stringify(pieces));
-const isSameItem = (item, other) => item.every((part, at) => part === other[at]);
-const isSame = (pieces, others) =>
-  pieces.length === others.length && pieces.every((item, at) => isSameItem(item, others[at]));
+// The check of a state of the page's source is the fingerprint of the reading its file gives.
+export const fingerprintOf = (pieces) => fingerprint(JSON.stringify(pieces));
 
-// What goes to be saved with a place: the name of the reading where the file gives just these pieces, and the pieces
-// where it does not, or there is no file.
-export const asTravelling = (pieces, ofFile) =>
-  ofFile && isReading(pieces) && isSame(pieces, ofFile) ? { file: fingerprintOf(pieces) } : { reading: pieces };
+// A link has the check of the state its copy was packed from, if it was published with one.
+export const checkOfCopy = (copy, source) => (copy.source === source ? copy.fileCheck : undefined);
+
+// What goes to be saved with a place: the name of the reading where it is the one its state's check is of, and the
+// pieces where it is not, or there is no check.
+export const asTravelling = (pieces, check) =>
+  check && fingerprintOf(pieces) === check ? { file: check } : { reading: pieces };
 
 // The pieces a place names, if they are the ones the file gives.
 export const piecesIfNamed = (ofFile, file) => (ofFile && fingerprintOf(ofFile) === file ? ofFile : null);

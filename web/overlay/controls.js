@@ -222,7 +222,7 @@ export function OwnerControls({ app }) {
   });
   const onPublished = usePublished({ app, remember });
   const onNeedsCheck = useCallback(() => dispatch({ type: 'openPanel', panel: 'share' }), [dispatch]);
-  const sharing = useSharing(loaded, { loads, flash: toaster.flash, onPublished, onNeedsCheck });
+  const sharing = useSharing(loaded, { loads, source: frame.source, flash: toaster.flash, onPublished, onNeedsCheck });
   const close = () => dispatch({ type: 'closePanel' });
   const owner = {
     share: {

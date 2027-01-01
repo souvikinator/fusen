@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from '/_fusen/vendor/htm-preact.js';
-import { PAGE_API, request } from './api.js';
+import { IS_ON_LINK, PAGE_API, request } from './api.js';
 import { piecesIfNamed } from './reading.js';
 import { piecesOfSource } from './sources.js';
 import { ERROR_TOAST_MS } from './util.js';
@@ -30,12 +30,20 @@ function askFor(id, place) {
   return asked.get(id);
 }
 
+// Only what has to be fetched: saved readings, and, on the laptop, the files of places that name another state than the
+// one the tab shows. The page reads the file of the state it shows for itself, and a link is given no file.
+const isFetched = ({ reading, source }, shown) =>
+  Boolean(reading) || (!IS_ON_LINK && shown !== null && source !== shown);
+
 // useReadings gives the pieces of the readings these places lie in by id, leaving out those that cannot be had, or null
 // while they are not all here yet. A reading that could not be fetched is asked for again when places is another list,
 // which it is each time the page's view is loaded.
-export function useReadings(places, flash) {
+export function useReadings(places, shown, flash) {
   const [arrivals, setArrivals] = useState(0);
-  const named = useMemo(() => new Map(places.map((place) => [readingIdOf(place), place])), [places]);
+  const named = useMemo(
+    () => new Map(places.filter((place) => isFetched(place, shown)).map((place) => [readingIdOf(place), place])),
+    [places, shown],
+  );
   useEffect(() => {
     const missing = [...named].filter(([id]) => !fetched.has(id));
     if (missing.length === 0) {

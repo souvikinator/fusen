@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -614,27 +615,32 @@ func TestACommentIsAheadOfTheCopyItWasWrittenAfterAndOfOlderOnes(t *testing.T) {
 	}
 }
 
-func TestAGuestsSourceMatchesTheSharedCases(t *testing.T) {
+func TestWhatALinkIsToldOfTheCopyMatchesTheSharedCases(t *testing.T) {
 	t.Parallel()
-	type sourceCase struct {
-		Name   string `json:"name"`
-		Asked  string `json:"asked"`
-		Expect int    `json:"expect"`
+	type versionCase struct {
+		Name      string            `json:"name"`
+		Source    string            `json:"source"`
+		FileCheck string            `json:"fileCheck"`
+		Told      map[string]string `json:"told"`
 	}
-	h := newSharingHarness(t)
-	id := h.open("plan.html", "<p>Total</p>")
-	sources := map[string]string{"copy": h.liveSource(id), "unknown": strings.Repeat("0", 64)}
-	status, out := h.publish(id, targetWifi)
-	if status != http.StatusOK {
-		t.Fatalf("publish: %d", status)
-	}
-	h.write("plan.html", "<p>Sum</p>")
-	sources["newer"] = h.liveSource(id)
-	visitor := newGuest(t, out.link())
-	for _, c := range loadCases[sourceCase](t, "guest-source.json") {
-		status, _ := visitor.request("GET", "api/sources/"+sources[c.Asked], nil)
-		if status != c.Expect {
-			t.Errorf("%s: %d, want %d", c.Name, status, c.Expect)
+	for _, c := range loadCases[versionCase](t, "guest-version.json") {
+		data, err := json.Marshal(seenOf(&store.Version{Number: 2, Source: c.Source, FileCheck: c.FileCheck}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var told map[string]any
+		err = json.Unmarshal(data, &told)
+		if err != nil {
+			t.Fatal(err)
+		}
+		delete(told, "number")
+		delete(told, "createdAt")
+		got := map[string]string{}
+		for key, value := range told {
+			got[key] = fmt.Sprint(value)
+		}
+		if !maps.Equal(got, c.Told) {
+			t.Errorf("%s: told %v, want %v", c.Name, got, c.Told)
 		}
 	}
 }

@@ -9,7 +9,6 @@ import {
   forViewer,
   GUEST_FIELDS,
   HttpError,
-  isCopySource,
   mayAdd,
   mayJoin,
   namedBlobs,
@@ -17,6 +16,7 @@ import {
   photoSent,
   placeSent,
   RateLimiter,
+  versionSeen,
   writeBuckets,
 } from '../web/worker/rules.js';
 import aheadCases from './rules/guest-ahead.json' with { type: 'json' };
@@ -30,9 +30,9 @@ import photoCases from './rules/guest-photo.json' with { type: 'json' };
 import placeCases from './rules/guest-place.json' with { type: 'json' };
 import replyCases from './rules/guest-replies.json' with { type: 'json' };
 import roomCases from './rules/guest-room.json' with { type: 'json' };
-import sourceCases from './rules/guest-source.json' with { type: 'json' };
 import tabCases from './rules/guest-tabs.json' with { type: 'json' };
 import textCases from './rules/guest-text.json' with { type: 'json' };
+import versionCases from './rules/guest-version.json' with { type: 'json' };
 import visibilityCases from './rules/guest-visibility.json' with { type: 'json' };
 import writeLimitCases from './rules/guest-write-limit.json' with { type: 'json' };
 
@@ -245,12 +245,11 @@ test('a guest writes as many comments per minute as on the wifi link', () => {
   }
 });
 
-test('a guest gets the page for the source of the copy the link shows, and for no other', () => {
-  const sources = { copy: 'a'.repeat(64), newer: 'b'.repeat(64), unknown: '0'.repeat(64) };
-  for (const { name, asked, expect } of sourceCases) {
-    assert.equal(isCopySource(sources[asked], sources.copy), expect === 200, name);
+test('what a link is told of the copy it shows', () => {
+  for (const { name, source, fileCheck, told } of versionCases) {
+    const page = { version: 2, published_at: 'then', source, file_check: fileCheck };
+    assert.deepEqual(versionSeen(page), { number: 2, createdAt: 'then', ...told }, name);
   }
-  assert.equal(isCopySource('', ''), false, 'a page from before sources');
 });
 
 test('a place that names its file names no reading', () => {

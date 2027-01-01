@@ -155,9 +155,11 @@ type Page struct {
 	ShellPolicy   string
 	ContentPolicy string
 	// Source is the state of the page's source the version was packed from, and Places those of its threads there.
-	Source  string
-	Threads []store.Thread
-	Places  map[string]store.Place
+	// FileCheck is the version's check of that state's file.
+	Source    string
+	FileCheck string
+	Threads   []store.Thread
+	Places    map[string]store.Place
 }
 
 type pageMeta struct {
@@ -169,6 +171,7 @@ type pageMeta struct {
 	ShellPolicy   string                 `json:"shellPolicy"`
 	ContentPolicy string                 `json:"contentPolicy"`
 	Source        string                 `json:"source"`
+	FileCheck     string                 `json:"fileCheck"`
 	Threads       []store.Thread         `json:"threads"`
 	Places        map[string]store.Place `json:"places"`
 }
@@ -270,7 +273,7 @@ func (c *Client) Put(ctx context.Context, page *Page) error {
 	meta, err := json.Marshal(pageMeta{
 		Token: page.Token, Title: page.Title, Version: page.Version, PublishedAt: time.Now().UTC(),
 		ExpiresAt: page.ExpiresAt, ShellPolicy: page.ShellPolicy, ContentPolicy: page.ContentPolicy,
-		Source: page.Source, Threads: page.Threads, Places: page.Places,
+		Source: page.Source, FileCheck: page.FileCheck, Threads: page.Threads, Places: page.Places,
 	})
 	if err != nil {
 		return fmt.Errorf("publish on cloudflare: %w", err)

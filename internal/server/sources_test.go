@@ -159,7 +159,52 @@ func TestPlacesTakenAgainCanNameTheFile(t *testing.T) {
 	}
 }
 
-func TestAGuestIsGivenTheCopysPageForTheCopysSourceOnly(t *testing.T) {
+// publishChecked publishes with the check of a state, as the tab that shows that state does.
+func (h *sharingHarness) publishChecked(pageID, source, file string) published {
+	h.t.Helper()
+	request := map[string]any{
+		"checksum": h.preview(pageID, targetWifi).Checksum, "to": []string{targetWifi},
+		"fileCheck": map[string]any{"source": source, "file": file},
+	}
+	var out published
+	status := h.browser("POST", "/api/pages/"+pageID+"/publish", request, &out)
+	if status != http.StatusOK {
+		h.t.Fatalf("publish: %d %s", status, out.Error)
+	}
+	return out
+}
+
+func TestACopyCarriesTheCheckOfTheStateItWasPackedFrom(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	id := h.open("plan.html", "<p>Total</p>")
+	copied := h.liveSource(id)
+
+	out := h.publishChecked(id, copied, aFile)
+
+	view := newGuest(t, out.link()).view()
+	if view.Version.Source != copied || view.Version.FileCheck != aFile {
+		t.Errorf("a link is told %+v", view.Version)
+	}
+}
+
+func TestACheckOfAnotherStateIsNotKept(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	id := h.open("plan.html", "<p>Total</p>")
+	shown := h.liveSource(id)
+	h.write("plan.html", "<p>Sum</p>")
+
+	out := h.publishChecked(id, shown, aFile)
+
+	latest, _ := h.server.store.LatestVersion(id)
+	view := newGuest(t, out.link()).view()
+	if latest.FileCheck != "" || view.Version.FileCheck != "" || view.Version.Source != h.liveSource(id) {
+		t.Errorf("kept %q, a link is told %+v", latest.FileCheck, view.Version)
+	}
+}
+
+func TestALinkIsGivenNoSourceAndItsPlaceKeepsTheCopyForTheOwner(t *testing.T) {
 	t.Parallel()
 	h := newSharingHarness(t)
 	id := h.open("plan.html", "<p>Total</p>")
@@ -171,13 +216,9 @@ func TestAGuestIsGivenTheCopysPageForTheCopysSourceOnly(t *testing.T) {
 	h.write("plan.html", "<p>Sum</p>")
 	visitor := newGuest(t, out.link())
 
-	status, body := visitor.request("GET", "api/sources/"+copied, nil)
-	if status != http.StatusOK || string(body) != "<p>Total</p>" {
-		t.Errorf("the copy's source: %d %q", status, body)
-	}
-	status, _ = visitor.request("GET", "api/sources/"+h.liveSource(id), nil)
+	status, _ = visitor.request("GET", "api/sources/"+copied, nil)
 	if status != http.StatusNotFound {
-		t.Errorf("the file's new source: %d", status)
+		t.Errorf("a link asked for a source: %d", status)
 	}
 
 	// The file has moved on, so what is kept for this guest's place is the copy.

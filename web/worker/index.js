@@ -32,7 +32,6 @@ import {
   hashOf,
   HttpError,
   imageType,
-  isCopySource,
   isOfCopy,
   isSameText,
   LIMITS,
@@ -58,6 +57,7 @@ import {
   refusedCode,
   seenBy,
   stampOf,
+  versionSeen,
   viewOf,
   WITHDRAWN,
   writeBuckets,
@@ -262,12 +262,13 @@ export class Pages extends DurableObject {
       }
       this.sql.exec(
         `INSERT INTO pages
-           (id, token, title, version, published_at, expires_at, shell_policy, content_policy, threads, source)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           (id, token, title, version, published_at, expires_at, shell_policy, content_policy, threads, source,
+            file_check)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET token = excluded.token, title = excluded.title, version = excluded.version,
            published_at = excluded.published_at, expires_at = excluded.expires_at, shell_policy = excluded.shell_policy,
            content_policy = excluded.content_policy, threads = excluded.threads, source = excluded.source,
-           revision = revision + 1`,
+           file_check = excluded.file_check, revision = revision + 1`,
         pageId,
         meta.token,
         meta.title,
@@ -278,6 +279,7 @@ export class Pages extends DurableObject {
         meta.contentPolicy,
         JSON.stringify(meta.threads),
         meta.source,
+        meta.fileCheck,
       );
       keepPlaces(this.sql, pageId, meta.places);
       dropUnnamedBlobs(this.sql, pageId);
@@ -525,10 +527,6 @@ export class Pages extends DurableObject {
     if (blob && ['GET', 'HEAD'].includes(request.method)) {
       return this.guestBlob(page, viewer, ...blob.slice(1));
     }
-    const source = /^\/api\/sources\/([\da-f]{64})$/.exec(path);
-    if (source && ['GET', 'HEAD'].includes(request.method)) {
-      return this.guestSource(page, source[1]);
-    }
     const { name, id } = routeOf(
       request,
       path,
@@ -694,31 +692,13 @@ export class Pages extends DurableObject {
   }
 
   // Never kept by the browser: going back to the page, or opening its tab again, would show the version from then.
-  fileData(page, name) {
-    const parts = this.rows('SELECT data FROM files WHERE page_id = ? AND name = ? ORDER BY part', page.id, name);
-    return new Blob(parts.map((row) => row.data));
-  }
-
   file(page, name, policy) {
-    return new Response(this.fileData(page, name), {
+    const parts = this.rows('SELECT data FROM files WHERE page_id = ? AND name = ? ORDER BY part', page.id, name);
+    return new Response(new Blob(parts.map((row) => row.data)), {
       headers: {
         'content-type': 'text/html; charset=utf-8',
         'content-security-policy': policy,
         'cache-control': 'no-store',
-      },
-    });
-  }
-
-  // The copy's page as text, which a browser neither runs nor renders, for a tab to read its text from.
-  guestSource(page, source) {
-    if (!isCopySource(source, page.source)) {
-      throw new HttpError(404, 'not found');
-    }
-    return new Response(this.fileData(page, 'content'), {
-      headers: {
-        'content-type': 'text/plain; charset=utf-8',
-        'x-content-type-options': 'nosniff',
-        'cache-control': 'private, max-age=31536000, immutable',
       },
     });
   }
@@ -759,7 +739,7 @@ export class Pages extends DurableObject {
       ...this.shownTo(page, viewer),
       people: seenBy(key, this.peopleOnLaptop(page.id), this.peopleHere(page.id)),
       agent: isOwner ? agentOnPhone(isLaptopOn, this.agentOnLaptop(page.id)) : { state: 'offline' },
-      version: { number: page.version, createdAt: page.published_at },
+      version: versionSeen(page),
       stamp: stampOf(page.version, page.revision),
     };
   }

@@ -136,6 +136,7 @@ func (t cloudflareTarget) upload(ctx context.Context, job *publishJob) (func() e
 		ShellPolicy:   overlay.ShellPolicy("'self'", cloudflare.SocketURL(conn.URL)),
 		ContentPolicy: guestContentPolicy(conn.URL),
 		Source:        job.source,
+		FileCheck:     job.fileCheck,
 	}
 	ctx, wasLive := context.WithoutCancel(ctx), t.isLive(job.page.ID)
 	err = t.s.sendVersion(ctx, client, page)

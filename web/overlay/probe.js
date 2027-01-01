@@ -1,4 +1,4 @@
-import { commentedBy, pointInGap, remember, rememberedAfter, thingFrom } from './again.js';
+import { commentedBy, pointInGap, remember, rememberedAfter, thingFrom, writtenPieces } from './again.js';
 import { anchorFromSelection, elementOfHit, textIndex } from './anchors.js';
 import {
   changed,
@@ -17,7 +17,7 @@ import { isSeenDown } from './geometry.js';
 import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
 import { controlOf, opensFor, watchOpen } from './opens.js';
 import { areaAround, linesOf, photoOf, sizesOf } from './photo.js';
-import { readingFrom } from './reading.js';
+import { piecesIfNamed, readingFrom } from './reading.js';
 import { bringIntoSight } from './sight.js';
 import { besideWords, boxOfThing, findSpot, markOf, sightOf, spotAt } from './spots.js';
 import { FRAME as FRAME_CSS, MARKS as MARKS_CSS, PAGE as PAGE_CSS, PIN_SIZE } from './styles.js';
@@ -96,6 +96,9 @@ function send(type, data = {}) {
   }
 }
 
+// The shell is told which state of the page's source shows, so that it fetches the file of no other than it has to.
+const sendReady = () => send('ready', { title: document.title, source: FILE });
+
 const onPage = ({ x, y }, view) => {
   const offset = view.offset();
   return { x: x + offset.x + scrollX, y: y + offset.y + scrollY };
@@ -130,10 +133,19 @@ const readings = new Map();
 
 const isPosted = (thread) => thread.status !== 'draft' && Boolean(thread.anchor);
 
-// A comment that is being written has its reading with it: it isn't saved yet.
-const piecesOf = (thread) => (thread.status === 'draft' ? thread.reading : readings.get(thread.place?.reading));
+// A place that names its file, of the state shown here, lies in what this page's file wrote.
+const isOfThisFile = ({ place }) => Boolean(place?.file) && place.source === FILE;
 
-const thingOf = (thread) => thingFrom(thread.place, piecesOf(thread));
+// A comment that is being written has its reading with it: it isn't saved yet. written is what this page's file wrote,
+// for the places that name it: they have no pieces where the page's scripts have since rewritten it.
+function piecesOf(thread, written) {
+  if (thread.status === 'draft') {
+    return thread.reading;
+  }
+  return isOfThisFile(thread) ? piecesIfNamed(written, thread.place.file) : readings.get(thread.place?.reading);
+}
+
+const thingOf = (thread, written) => thingFrom(thread.place, piecesOf(thread, written));
 
 // A comment that is being written is known by its thing as it was at the click.
 const knownOf = (thread) => known.get(thread.id) ?? thingOf(thread);
@@ -162,10 +174,11 @@ function know(threads) {
   for (const id of dropped) {
     known.delete(id);
   }
-  for (const [id, thread] of posted) {
-    if (!known.has(id)) {
-      known.set(id, thingOf(thread));
-    }
+  const unknown = [...posted].filter(([id]) => !known.has(id));
+  const isAnyOfThisFile = unknown.some(([, thread]) => isOfThisFile(thread));
+  const written = isAnyOfThisFile ? writtenPieces(textIndex(document), isWritten) : null;
+  for (const [id, thread] of unknown) {
+    known.set(id, thingOf(thread, written));
   }
 }
 
@@ -627,7 +640,7 @@ const handlers = {
     }
   },
   hello() {
-    send('ready', { title: document.title });
+    sendReady();
     reportChanges();
   },
   reveal({ top }) {
@@ -707,7 +720,7 @@ function start() {
   addEventListener('pagehide', () => send('leave'));
 
   restoreScroll();
-  send('ready', { title: document.title });
+  sendReady();
   state.edited = pictureBeforeEdit();
   readPage();
   if (state.edited) {

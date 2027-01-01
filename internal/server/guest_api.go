@@ -48,7 +48,6 @@ func (s *Server) guestHandler() http.Handler {
 	handle("POST /s/{token}/api/comments", s.guestComment)
 	handle("DELETE /s/{token}/api/comments/{comment}", s.guestDelete)
 	mux.HandleFunc("GET /s/{token}/api/readings/{reading}", s.guestReading)
-	mux.HandleFunc("GET /s/{token}/api/sources/{source}", s.guestSource)
 	mux.HandleFunc("GET /s/{token}/api/photos/{photo}", s.guestPhoto)
 	handle("PUT /s/{token}/api/comments/{comment}/photo", s.guestPutPhoto)
 	return guestOnly(mux)
@@ -262,6 +261,21 @@ func (s *Server) sharedThreads(pageID string, withPrivate bool) []store.Thread {
 	return threads
 }
 
+// A seenVersion is what a link is told of the copy it shows. Source and FileCheck are what a tab needs to tell whether
+// its reading is the file's.
+type seenVersion struct {
+	Number    int        `json:"number"`
+	CreatedAt store.Time `json:"createdAt"`
+	Source    string     `json:"source,omitempty"`
+	FileCheck string     `json:"fileCheck,omitempty"`
+}
+
+func seenOf(version *store.Version) seenVersion {
+	return seenVersion{
+		Number: version.Number, CreatedAt: version.CreatedAt, Source: version.Source, FileCheck: version.FileCheck,
+	}
+}
+
 func forPublic(comment store.Comment) store.Comment {
 	comment.HandoffID, comment.HandedAt = "", nil
 	// Nobody on a link is told the state an answer was written on, so no tab there takes its photo.
@@ -304,7 +318,7 @@ func (s *Server) guestView(r *http.Request) (any, error) {
 		"places":   s.guestPlaces(page.ID),
 		"people":   s.peopleSeen(page.ID, people.KeyOf(viewer)),
 		"agent":    agentView{State: sessions.Offline},
-		versionKey: map[string]any{"number": version.Number, "createdAt": version.CreatedAt},
+		versionKey: seenOf(&version),
 	}, nil
 }
 

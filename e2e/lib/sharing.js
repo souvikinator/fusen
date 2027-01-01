@@ -147,6 +147,17 @@ export function presence(page) {
   return { faces, expectPeople };
 }
 
+// The requests a tab makes for the HTML of a state of the page's source, from now on.
+export function sourcesAskedBy(tab) {
+  const asked = [];
+  tab.on('request', (request) => {
+    if (request.url().includes('/sources/')) {
+      asked.push(new URL(request.url()).pathname);
+    }
+  });
+  return asked;
+}
+
 // For a state no click leads to, such as a link made long ago or elsewhere: changes fusen's own record of a page.
 // Only while fusen is stopped, or it writes over the change.
 export function editRecord(sandbox, pageId, change) {

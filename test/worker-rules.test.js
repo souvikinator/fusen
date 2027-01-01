@@ -423,9 +423,10 @@ test('what fusen sends that is malformed is a 400 with a reason, not a crash', a
     contentPolicy: 'x',
     places: {},
     source: 's',
+    fileCheck: '',
   };
   assert.equal(pageMeta(JSON.stringify(meta)).version, 1);
-  const unfit = [{ version: 'one' }, { places: null }, { source: undefined }];
+  const unfit = [{ version: 'one' }, { places: null }, { source: undefined }, { fileCheck: undefined }];
   for (const bad of [null, 'null', '[1]', '{', ...unfit.map((fields) => JSON.stringify({ ...meta, ...fields }))]) {
     assert.throws(() => pageMeta(bad), refusedWith(400));
   }

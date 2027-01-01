@@ -1,5 +1,0 @@
-[
-  { "name": "the copy's source", "asked": "copy", "expect": 200 },
-  { "name": "the source the file has moved on to", "asked": "newer", "expect": 404 },
-  { "name": "a source of nothing", "asked": "unknown", "expect": 404 }
-]

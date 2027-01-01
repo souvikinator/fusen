@@ -516,8 +516,14 @@ export const forViewer = (threads, viewer, isOwner, version) =>
 // missed a publish doesn't show.
 export const isOfCopy = (place, source) => place.source === source;
 
-// A link gives the page of the copy it shows for that copy's source only. A page from before sources has none.
-export const isCopySource = (asked, source) => source !== '' && asked === source;
+// What a link is told of the copy it shows. Its source and check are what a tab needs to tell whether its reading is the
+// file's; a copy from an earlier release says less.
+export const versionSeen = ({ version, published_at: createdAt, source, file_check: fileCheck }) => ({
+  number: version,
+  createdAt,
+  ...(source && { source }),
+  ...(fileCheck && { fileCheck }),
+});
 
 // What someone on the link sees of the copy: threads, and the places of those threads. A comment fusen has not taken
 // yet has its place in the inbox.
