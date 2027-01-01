@@ -117,6 +117,8 @@ function drawn(lines, top) {
   return { nodeType: 3, data, length: data.length, lines: placed, ownerDocument: { createRange: rangeOver } };
 }
 
+const within = (element) => [element, ...element.children.flatMap((child) => within(child))];
+
 // An element of a page: the lines it says by itself, where it is, and what is in it.
 function part(tagName, words, place, { children = [], look = '' } = {}) {
   const lines = [words].flat();
@@ -128,11 +130,10 @@ function part(tagName, words, place, { children = [], look = '' } = {}) {
     textContent: [...lines, ...children.map((child) => child.textContent)].join(''),
     getAttribute: () => null,
     getBoundingClientRect: () => rect(...place),
+    querySelectorAll: () => within(element).slice(1),
   };
   return element;
 }
-
-const within = (element) => [element, ...element.children.flatMap((child) => within(child))];
 
 const pageOf = (...children) => {
   const body = part('BODY', '', [0, 0, 1200, 5000], { children });
@@ -157,12 +158,27 @@ const main = (height) => part('MAIN', '', [0, 0, 100, height]);
 const notes = (lines) => part('P', lines, [0, 60, 100, lines.length * LINE]);
 const notesAfterSpaces = (lines) => part('P', [`\n${' '.repeat(60)}`, ...lines], [0, -530, 100, 80]);
 const withNote = (place, words) => NOTES.with(place, words);
-const shown = (area, ...parts) => showsIn(pageOf(...parts), [], area, new Set());
+const shown = (area, thing, ...beside) => showsIn(pageOf(thing, ...beside), [], { thing, area }, new Set());
 const shows = (...parts) => shown(AREA, ...parts);
+const beside = (words, look) => part('DIV', words, [10, 40, 50, 20], { look });
+const pageWith = (thing) => ({ ...pageOf(thing), thing });
+const holding = (words, look) => part('DIV', 'Took ', [10, 10, 80, 40], { children: [inside(words, { look })] });
 
 test('what an area shows changes with the words in it, in any kind of element', () => {
   const before = shows(inside('840 ms'), outside('up 22%'));
   assert.notEqual(shows(inside('610 ms'), outside('up 22%')), before);
+});
+
+test('a neighbour in the area changes nothing, by its words or by its look', () => {
+  const before = shows(inside('840 ms'), beside('210 ms', 'black'));
+  assert.equal(shows(inside('840 ms'), beside('190 ms', 'black')), before);
+  assert.equal(shows(inside('840 ms'), beside('210 ms', 'green')), before);
+});
+
+test('a word or a look of what the thing holds is the thing’s own', () => {
+  const before = shows(holding('840 ms', 'black'));
+  assert.notEqual(shows(holding('610 ms', 'black')), before);
+  assert.notEqual(shows(holding('840 ms', 'green')), before);
 });
 
 test('what changes beside the area changes nothing', () => {
@@ -209,7 +225,8 @@ test('where on the page the area is does not matter', () => {
 test('a part that moves by itself tells only that it is there', () => {
   const tree = [0, 0, [0, 7]];
   const moving = new Set(['7']);
-  const [one, other] = [pageOf(inside('10:01')), pageOf(inside('10:02'))];
-  assert.equal(showsIn(one, tree, AREA, moving), showsIn(other, tree, AREA, moving));
-  assert.notEqual(showsIn(one, tree, AREA, new Set()), showsIn(other, tree, AREA, new Set()));
+  const [one, other] = [pageWith(inside('10:01')), pageWith(inside('10:02'))];
+  const keyOf = (page, known) => showsIn(page, tree, { thing: page.thing, area: AREA }, known);
+  assert.equal(keyOf(one, moving), keyOf(other, moving));
+  assert.notEqual(keyOf(one, new Set()), keyOf(other, new Set()));
 });

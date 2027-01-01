@@ -172,13 +172,13 @@ function lieOf(element, area) {
   return { element, size: isWhole ? `${Math.round(rect.width)}x${Math.round(rect.height)}` : '' };
 }
 
-// The key of what a stretch of the page shows now: every element that lies in it, by its tag, its own words there and
-// its looks, and by its size if all of it is there. So what changes beside the stretch changes nothing, also in a thing
-// that reaches out of it, and it does not matter where on the page the stretch is. A part the page moves by itself
-// tells only that it is there.
-export function showsIn(root, tree, area, moving) {
+// The key of what a thing shows now in a stretch of the page: it and every element in it that lies there, by its tag,
+// its own words there and its looks, and by its size if all of it is there. Only the thing itself, so that what changes
+// beside it changes nothing, and it does not matter where on the page it is. A part the page moves by itself tells only
+// that it is there.
+export function showsIn(root, tree, { thing, area }, moving) {
   const saidIn = new Map(placesIn(root, tree).map(({ element, said }) => [element, said]));
-  const keys = [root.body, ...root.body.querySelectorAll('*')]
+  const keys = [thing, ...thing.querySelectorAll('*')]
     .map((element) => lieOf(element, area))
     .filter(Boolean)
     .map(({ element, size }) =>
