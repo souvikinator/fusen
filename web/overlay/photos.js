@@ -23,26 +23,26 @@ export function changesOf(thread) {
   return { first, changes };
 }
 
-// What the page is asked about the thread's next change: what the latest photo tells, and the states of the page it is
-// of and the tab shows, which is null in a tab that takes no changes. The page is asked also while the two are one,
-// since a later state's look is compared with what it shows now.
+// What the page is asked for the thread's next change: what the latest photo tells. source is the state of the page the
+// tab shows, and null in a tab that takes no changes. While the latest photo is of that state the page was not edited.
 export function changeRequestOf(thread, source) {
   if (!source || thread.status === 'resolved' || !thread.photo) {
     return null;
   }
   const latest = thread.changes?.at(-1)?.photo ?? thread.photo;
-  const { id: after, says, isGap, source: shownBy } = latest;
-  return { id: thread.id, after, says, isGap: isGap === true, shownBy, source };
+  if (latest.source === source) {
+    return null;
+  }
+  const { id: after, says, isGap } = latest;
+  return { id: thread.id, after, says, isGap: isGap === true, source };
 }
 
-// Keeps what a tab asks the page to photograph: a first photo of each thread it posted, once, and about its change once
-// in each load of the page, and again when another photo is the latest. What the page last saw of each thread's thing is
-// kept across loads: its look is compared with no other.
+// Keeps what a tab asks the page to photograph: a first photo of each thread it posted, once, and a change whenever what
+// it would ask of a thread differs from what it last asked in this load of the page.
 export function photoBook() {
   const wanted = new Set();
   const last = new Map();
   const pending = new Map();
-  const seen = new Map();
   let loaded;
   let asks = 0;
   const requestFor = (thread) => {
@@ -55,21 +55,17 @@ export function photoBook() {
   };
   const keep = (request) => {
     last.set(request.id, request);
-    const known = seen.get(request.id);
     asks += 1;
-    const asked = { ...request, ask: asks, ...(known && request.source && { seen: known }) };
+    const asked = { ...request, ask: asks };
     pending.set(asks, asked);
     return asked;
   };
   return {
     want: (id) => wanted.add(id),
     // An answer names its request: one the page took long over must not pass for the answer to a later one.
-    answered(ask, saw) {
+    answered(ask) {
       const asked = pending.get(ask);
       pending.delete(ask);
-      if (asked && saw) {
-        seen.set(asked.id, saw);
-      }
       return asked;
     },
     requests(threads, load, source) {

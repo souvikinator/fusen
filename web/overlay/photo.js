@@ -283,15 +283,9 @@ export async function photoOf({ element, area, pin, boxes, isThing, marks }) {
   return image.size > limits.photoKilobytes * 1024 ? null : { image, ...size, ...marksIn(cut, placed) };
 }
 
-// Whether the commented thing changed since its latest photo. Its words and picture are the same in any window, but not
-// its look: that is compared with what this tab saw of it on another state, in a window of the same size.
-export function isChangeDue({ isGap: wasGap, says, shownBy, seen }, now) {
-  if (shownBy === now.source) {
-    return false;
-  }
-  if (now.isGap) {
-    return !wasGap;
-  }
-  const isLookNew = seen?.window === now.window && seen.source !== now.source && seen.shows !== now.shows;
-  return now.isSure === true && (wasGap || now.says !== says || isLookNew);
+// Whether the commented thing changed since its latest photo: it is gone or back, or it says something else. Both are of
+// the page's content, the same in every window and under every pointer, which its looks are not. A thing that is not
+// surely found may be another one.
+export function isChangeDue({ isGap: wasGap, says: said }, { isGap, isSure, says }) {
+  return isGap ? !wasGap : isSure === true && (wasGap || says !== said);
 }

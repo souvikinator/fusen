@@ -8,7 +8,6 @@ import {
   cleanIds,
   cleanMarks,
   cleanPhoto,
-  cleanSeen,
   cleanPlaces,
   cleanPoints,
   cleanRemembered,
@@ -72,7 +71,7 @@ function savePhoto({ id, after }, photo) {
 
 // Saves the photo the page took, if this tab asked for it: the page's own scripts can post messages too.
 async function keepPhoto(message, { photos, flash }) {
-  const asked = photos.answered(message.ask, cleanSeen(message.seen));
+  const asked = photos.answered(message.ask);
   if (!asked) {
     return;
   }

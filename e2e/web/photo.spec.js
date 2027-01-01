@@ -289,8 +289,8 @@ ${part}
 const SENTENCE = 'The tax service added a second lookup, and every checkout since then has waited for it twice over.';
 const sentence = (style = '') => `<p id="part" style="${style}">${SENTENCE}</p>`;
 
-async function openSheet(site) {
-  site.write('report.html', sheet({ part: sentence() }));
+async function openSheet(site, part = sentence()) {
+  site.write('report.html', sheet({ part }));
   const review = await site.open('report.html');
   await review.leave(ASK, { on: '#part' });
   await review.leave(OTHER, { on: '#far' });
@@ -356,39 +356,44 @@ test('an answer after an edit elsewhere is no change in a window that wraps the 
   expect(await countsOf(review, ASK, OTHER)).toEqual([0, 0]);
 });
 
-test('a part the agent only restyles is Changed', async ({ site, agent }) => {
-  const { review, asked } = await openSheet(site);
+const LINKED = `<style>a:hover { color: firebrick; }</style>
+<p><a id="part" href="#note">The tax service report</a> names the second lookup.</p>`;
+const HOVERED = 'rgb(178, 34, 34)';
 
-  site.write('report.html', sheet({ part: sentence('color: firebrick') }));
-  await agent.reply(asked.id, 'Made it stand out.');
+const changesOfOther = async (review) => {
+  const [count] = await countsOf(review, OTHER);
+  return count;
+};
 
-  await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([1, 0]);
-  await expectChanged(review);
-});
+test('a part under the pointer, with another colour there, is no change', async ({ site, page }) => {
+  const { review } = await openSheet(site, LINKED);
+  const link = review.frame.locator('#part');
+  await link.hover();
+  await expect(link).toHaveCSS('color', HOVERED);
 
-test('a part restyled by hand gets one photo, and an edit elsewhere no other', async ({ site }) => {
-  const { review } = await openSheet(site);
-
-  site.write('report.html', sheet({ part: sentence('color: firebrick') }));
-  await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([1, 0]);
-
-  site.write('report.html', sheet({ part: sentence('color: firebrick'), far: 'Next we cache per region.' }));
-  await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([1, 1]);
-});
-
-// No tab saw what the part looked like just before, so nothing tells how it looked then in this window.
-test('a part restyled while no tab was open is no change', async ({ site, page, agent }) => {
-  const { review, asked } = await openSheet(site);
-  await page.goto('about:blank');
-  site.write('report.html', sheet({ part: sentence('color: firebrick') }));
-  await agent.reply(asked.id, 'Made it stand out.');
-
-  await review.open();
+  site.write('report.html', sheet({ part: LINKED, far: 'Next we cache per region.' }));
+  await expect.poll(() => changesOfOther(review)).toBe(1);
+  await page.mouse.move(0, 0);
+  await expect(link).not.toHaveCSS('color', HOVERED);
+  site.write('report.html', sheet({ part: LINKED, far: 'Next we cache per country.' }));
+  await expect.poll(() => changesOfOther(review)).toBe(2);
   await looked(review);
-  expect(await countsOf(review, ASK, OTHER)).toEqual([0, 0]);
 
-  site.write('report.html', sheet({ part: sentence('color: firebrick'), far: 'Next we cache per region.' }));
-  await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([0, 1]);
+  expect(await countsOf(review, ASK, OTHER)).toEqual([0, 2]);
+});
+
+test('a part that is only restyled gets no change, also when the agent answers: a known limit', async ({
+  site,
+  agent,
+}) => {
+  const { review, asked } = await openSheet(site);
+
+  site.write('report.html', sheet({ part: sentence('color: firebrick') }));
+  await agent.reply(asked.id, 'Made it stand out.');
+  await expect(review.frame.locator('#part')).toHaveCSS('color', HOVERED);
+  await looked(review);
+
+  expect(await countsOf(review, ASK, OTHER)).toEqual([0, 0]);
 });
 
 test('a part that only another window wraps anew is no change', async ({ site, page, agent }) => {

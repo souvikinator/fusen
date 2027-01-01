@@ -8,7 +8,6 @@ import {
   cleanIds,
   cleanMarks,
   cleanPhoto,
-  cleanSeen,
   cleanPlaces,
   cleanPoints,
   cleanRemembered,
@@ -247,19 +246,4 @@ test('the lines of a photo are boxes, at most as many as fusen keeps', () => {
   assert.equal(cleanPhoto(taken({ lines: many })).lines.length, limits.photoLines);
   assert.deepEqual(cleanPhoto(taken({ lines: [{ x: -1 }, line] })).lines, [line]);
   assert.equal('lines' in cleanPhoto(taken({})), false);
-});
-
-test('what the page tells it sees of a thing is three short keys', () => {
-  // A state of the page is named by a check of its file, which is longer than a key.
-  const seen = { shows: 'abc', window: '1280x800', source: 'f'.repeat(64) };
-  assert.deepEqual(cleanSeen({ ...seen, extra: 1 }), seen);
-  assert.deepEqual(cleanSeen({ ...seen, shows: '' }), { ...seen, shows: '' }, 'a thing that is gone');
-  const long = 'a'.repeat(limits.photoKeyRunes + 1);
-  const badSources = [
-    { ...seen, source: '' },
-    { ...seen, source: 'f'.repeat(65) },
-  ];
-  for (const refused of [null, { shows: 'abc' }, { ...seen, shows: 7 }, { ...seen, window: long }, ...badSources]) {
-    assert.equal(cleanSeen(refused), null);
-  }
 });

@@ -16,7 +16,6 @@ import {
   pictureOf,
   readParts,
   rememberPage,
-  showsIn,
   takeChanges,
   writtenBy,
 } from './changes.js';
@@ -566,27 +565,15 @@ function paintedFor(hit, view) {
   return { element: elementOfHit(hit), isThing: !hit.range };
 }
 
-// The key of what the commented thing itself shows in the area, which is given in the page's coordinates and the thing's
-// may be a frame's. A thing that is gone shows nothing.
-function shownBy(hit, view, area) {
-  if (hit.gap) {
-    return '';
-  }
-  const offset = view.offset();
-  const inView = { ...area, x: area.x - offset.x, y: area.y - offset.y };
-  return showsIn(document, WRITTEN, { thing: elementOfHit(hit), area: inView }, state.moving);
-}
-
-// A thing can be photographed where its pin is: found on this screen of the page and not cut away. Then the page also
-// tells what it sees of it. A change is of the state of the page it was asked for (source), and is photographed only when
-// it is due.
+// A thing can be photographed where its pin is: found on this screen of the page and not cut away. A change is of the
+// state of the page it was asked for (source), and is photographed only when it is due.
 async function photograph(asked) {
   const { id, after, source } = asked;
   const isOfAnotherState = after !== undefined && source !== FILE;
   const spot = foundSpots().find(({ thread }) => thread.id === id);
   const sight = spot ? sightOf(spot.hit, spot.thread.anchor) : null;
   if (isOfAnotherState || !sight?.isSeen) {
-    return { photo: null };
+    return null;
   }
   const { hit, view } = spot;
   const placed = (box) => ({ ...onPage(box, view), width: box.width, height: box.height });
@@ -596,13 +583,12 @@ async function photograph(asked) {
   const pin = onPage(sight.held, view);
   const area = areaAround(boxes.thing, pin, sizesOf(document));
   addMoving(movedSince(state.loaded, document, WRITTEN));
-  const seen = { shows: shownBy(hit, view, area), window: `${innerWidth}x${innerHeight}`, source: FILE };
   const told = { isGap: Boolean(hit.gap), says: saidOf(hit), source: FILE };
-  if (after !== undefined && !isChangeDue(asked, { ...told, ...seen, isSure: hit.isSure })) {
-    return { seen, photo: null };
+  if (after !== undefined && !isChangeDue(asked, { ...told, isSure: hit.isSure })) {
+    return null;
   }
   const photo = await photoOf({ ...paintedFor(hit, view), area, pin, boxes, marks: marksStyle });
-  return { seen, photo: photo && { ...photo, ...told } };
+  return photo && { ...photo, ...told };
 }
 
 // A photo that fails is told to the shell, and the next one is taken all the same.
@@ -610,7 +596,7 @@ async function answerPhoto(before, asked) {
   await before;
   const { id, ask } = asked;
   try {
-    send('photo', { id, ask, ...(await photograph(asked)) });
+    send('photo', { id, ask, photo: await photograph(asked) });
   } catch (error) {
     send('photo', { id, ask, photo: null, problem: error.message });
   }

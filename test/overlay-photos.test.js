@@ -47,7 +47,6 @@ const asked = (fields) => ({
   after: 'one',
   says: 'what',
   isGap: false,
-  shownBy: 's1',
   source: 's2',
   ...fields,
 });
@@ -60,15 +59,15 @@ test('a change is asked for with what the latest photo tells', () => {
   }
   const gone = photo('two', { says: '', isGap: true, source: 's2' });
   const removed = thread([], { photo: SAID, changes: [change(gone, T1)] });
-  assert.deepEqual(
-    changeRequestOf(removed, 's3'),
-    asked({ after: 'two', says: '', isGap: true, shownBy: 's2', source: 's3' }),
-  );
+  assert.deepEqual(changeRequestOf(removed, 's3'), asked({ after: 'two', says: '', isGap: true, source: 's3' }));
 });
 
-test('a thread is asked about also while its latest photo is of the state shown, for the page to tell what it sees', () => {
-  const open = thread([], { photo: photo('one', { says: 'what', source: 's2' }) });
-  assert.deepEqual(changeRequestOf(open, 's2'), asked({ shownBy: 's2' }));
+test('nothing is asked while the latest photo is of the state the tab shows', () => {
+  const open = thread([], { photo: SAID });
+  assert.equal(changeRequestOf(open, 's1'), null);
+  const changed = thread([], { photo: SAID, changes: [change(photo('two', { source: 's2' }), T1)] });
+  assert.equal(changeRequestOf(changed, 's2'), null);
+  assert.equal(changeRequestOf(changed, 's1').after, 'two', 'the page is put back');
 });
 
 test('an answer changes nothing of what is asked', () => {
@@ -88,42 +87,25 @@ test('an answer goes with the request it answers, not with a later one of the sa
   const book = photoBook();
   const [stale] = book.requests([thread([], { photo: SAID })], 1, 's2');
   const [again] = book.requests([thread([], { photo: SAID })], 2, 's2');
-  const changed = thread([], { photo: SAID, changes: [change(photo('two', { source: 's2' }), T2)] });
-  const [tell] = book.requests([changed], 2, 's2');
+  const changed = thread([], { photo: SAID, changes: [change(photo('two', { source: 's1' }), T2)] });
+  const [next] = book.requests([changed], 2, 's2');
   assert.equal(book.answered(stale.ask), undefined, 'asked in a load that is gone');
-  assert.deepEqual(book.answered(tell.ask), tell);
+  assert.deepEqual(book.answered(next.ask), next);
   assert.deepEqual(book.answered(again.ask), again);
 });
 
-const LOOK = { shows: 'black', window: '1280x800', source: 's1' };
-const now = (fields) => ({
-  isGap: false,
-  isSure: true,
-  says: 'what',
-  shows: 'black',
-  window: '1280x800',
-  source: 's2',
-  ...fields,
-});
-const GONE = now({ isGap: true, says: '', shows: '', isSure: undefined });
-const GREEN = { shows: 'green' };
+const now = (fields) => ({ isGap: false, isSure: true, says: 'what', source: 's2', ...fields });
+const GONE = now({ isGap: true, says: '', isSure: undefined });
 
-test('when a change is due', () => {
-  const [last, removed] = [asked({ seen: LOOK }), asked({ seen: LOOK, says: '', isGap: true })];
+test('a change is due when the thing says something else, is gone or is back', () => {
+  const [last, removed] = [asked(), asked({ says: '', isGap: true })];
   const cases = [
     ['nothing differs', last, now(), false],
     ['it says something else', last, now({ says: 'other' }), true],
-    ['it says something else in another window', last, now({ says: 'other', window: '600x800' }), true],
     ['it may be another thing', last, now({ says: 'other', isSure: false }), false],
     ['it is gone', last, GONE, true],
     ['it is still gone', removed, GONE, false],
     ['it is back', removed, now(), true],
-    ['it looks different in a window of the same size', last, now(GREEN), true],
-    ['it looks different in another window', last, now({ ...GREEN, window: '600x800' }), false],
-    ['it looks different and may be another thing', last, now({ ...GREEN, isSure: false }), false],
-    ['the tab saw nothing of it before', asked(), now(GREEN), false],
-    ['it looks different on the state it was last seen on', last, now({ ...GREEN, source: 's1' }), false],
-    ['the latest photo is of the state shown', asked({ seen: LOOK, shownBy: 's2' }), now({ says: 'other' }), false],
   ];
   for (const [name, request, page, isDue] of cases) {
     assert.equal(isChangeDue(request, page), isDue, name);
@@ -147,34 +129,13 @@ test('a tab asks for a first photo once, and again for a change only when what i
   assert.deepEqual(book.requests([unchanged], 2, 's2'), []);
   const waiting = thread([answered()], { photo: SAID });
   assert.deepEqual(book.requests([waiting], 2, 's2'), [], 'an answer asks nothing');
-  const changed = thread([], { photo: SAID, changes: [change(photo('two', { source: 's2' }), T2)] });
+  const changed = thread([], { photo: SAID, changes: [change(photo('two', { source: 's1' }), T2)] });
   const [next] = book.requests([changed], 2, 's2');
   assert.equal(next.after, 'two');
   // Each answer goes with what was asked then.
   assert.deepEqual(book.answered(plain.ask), plain);
   assert.deepEqual(book.answered(next.ask), next);
   assert.equal(book.requests([changed], 3, 's3').length, 1, 'asked again in a new load');
-});
-
-test('what the page saw of a thread last goes with the next request for it, across loads of the page', () => {
-  const book = photoBook();
-  const open = thread([], { photo: SAID });
-  const saw = { shows: 'black', window: '1280x800', source: 's1' };
-  const [first] = book.requests([open], 1, 's1');
-  assert.equal(first.seen, undefined);
-  book.answered(first.ask, saw);
-  const [second] = book.requests([open], 2, 's2');
-  assert.deepEqual(second.seen, saw);
-  book.answered(second.ask, null);
-  assert.deepEqual(book.requests([open], 3, 's3')[0].seen, second.seen, 'a thing not seen tells nothing');
-});
-
-test('what the page saw of a thread it just posted is kept too', () => {
-  const book = photoBook();
-  book.want('root');
-  const [first] = book.requests([thread([])], 1, 's1');
-  book.answered(first.ask, { shows: 'black', window: '1280x800' });
-  assert.equal(book.requests([thread([], { photo: SAID })], 1, 's1')[0].seen.shows, 'black');
 });
 
 test('changes with and without an answer are counted and captioned alike', () => {
