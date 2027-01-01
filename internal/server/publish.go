@@ -127,6 +127,8 @@ type publishJob struct {
 	number    int
 	expiry    time.Duration
 	out       *store.Version
+	// isUpdate says the author publishes the page as it is now, rather than turning a place on with the copy there is.
+	isUpdate bool
 }
 
 // copyFor is the copy a publish sends. Turning a place on shares the latest version, so every place shows the same
@@ -399,6 +401,7 @@ func (s *Server) publish(r *http.Request) (any, error) {
 		return nil, errStale
 	}
 	job.expiry = expiry
+	job.isUpdate = len(req.To) == 0
 	job.take(req.FileCheck)
 	targets, err := s.publishTargets(r.Context(), job, req.To)
 	if err != nil {
@@ -526,7 +529,12 @@ func keepLink(saving error, isKnown bool, takeBack func() error) error {
 	return errors.Join(saving, takeBack())
 }
 
+// versionOf is the version a job that arrived is from now on. An update also publishes the threads that waited for it:
+// a new version does that as it is saved, and an unchanged page keeps its version.
 func (s *Server) versionOf(job *publishJob) (store.Version, error) {
+	if job.out != nil && job.isUpdate {
+		return *job.out, s.store.ReleaseHeld(job.page.ID)
+	}
 	if job.out != nil {
 		return *job.out, nil
 	}

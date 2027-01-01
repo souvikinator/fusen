@@ -32,7 +32,7 @@ func (g *guest) seen() linkView {
 	return view
 }
 
-func (v *linkView) told() []string {
+func (v linkView) told() []string {
 	told := make([]string, 0, len(v.Threads))
 	for _, thread := range v.Threads {
 		told = append(told, thread.ID)
@@ -40,12 +40,12 @@ func (v *linkView) told() []string {
 	return told
 }
 
-func (v *linkView) placed() []string { return slices.Sorted(maps.Keys(v.Places)) }
+func (v linkView) placed() []string { return slices.Sorted(maps.Keys(v.Places)) }
 
 // placedOn is a comment with its place on the given state of the page, in a reading of its own.
 func placedOn(source, word string) map[string]any {
 	return map[string]any{
-		"body": word, "place": map[string]any{"source": source, "memory": map[string]any{"from": 0}},
+		"body": word, "source": source, "place": map[string]any{"source": source, "memory": map[string]any{"from": 0}},
 		"reading": [][]any{{word, false, true}},
 	}
 }
@@ -101,6 +101,7 @@ func TestALinkIsNotToldOfAThreadStartedAheadOfItsCopy(t *testing.T) {
 	h.ownerPosts(id, private(placedOn(copied, "secret")))
 	h.write("plan.html", "<p>Total</p><p>New</p>")
 	early := h.ownerPosts(id, placedOn(h.liveSource(id), "early"))
+	bare := h.ownerPosts(id, notPlaced(h.liveSource(id), "bare"))
 	h.putPhoto(id, early, photoBody(webpImage))
 	photo := h.photoOf(id, early).ID
 	// The file is put back as it was, and a tab takes the thread's place again: the copy's state now has one of it.
@@ -134,7 +135,7 @@ func TestALinkIsNotToldOfAThreadStartedAheadOfItsCopy(t *testing.T) {
 	h.write("plan.html", "<p>Total</p><p>New</p>")
 	status, _ = h.publish(id)
 	view = ana.seen()
-	if status != http.StatusOK || !slices.Equal(view.told(), []string{public, early}) {
+	if status != http.StatusOK || !slices.Equal(view.told(), []string{public, early, bare}) {
 		t.Errorf("after publishing: %d, told %v", status, view.told())
 	}
 	status, data = ana.request("GET", "api/photos/"+photo, nil)

@@ -24,6 +24,8 @@ type NewComment struct {
 	Place *NewPlace
 	// Source is the state of the page's source an answer of the agent's was written on.
 	Source string
+	// Shown is the state of the page's source the author's tab showed when they started a thread. It is not kept.
+	Shown string
 }
 
 // Comment returns the comment with this id.
@@ -95,6 +97,39 @@ func (input *NewComment) check() error {
 	}
 }
 
+// writtenOn is the state of the page's source a message is about, if it counts for whether the message is ahead of the
+// copy: an answer's, and that of a thread the author starts on the laptop. Nothing from a link or the phone is ahead.
+func (input *NewComment) writtenOn() string {
+	switch {
+	case input.Source != "":
+		return input.Source
+	case input.Author == AuthorUser && input.ParentID == "" && input.GuestID == "":
+		return input.Shown
+	default:
+		return ""
+	}
+}
+
+// ReleaseHeld publishes the page's threads that wait for it, as a publish that makes no new copy does.
+func (s *Store) ReleaseHeld(pageID string) error {
+	return s.write(func(d *state) ([]string, error) {
+		if !d.releaseHeld(pageID) {
+			return nil, nil
+		}
+		return []string{pageID}, nil
+	})
+}
+
+// releaseHeld publishes the held threads of a page that are open. A resolved or withdrawn one stays held.
+func (d *state) releaseHeld(pageID string) (released bool) {
+	for _, comment := range d.Comments {
+		if comment.PageID == pageID && comment.IsHeld() && comment.Status != CommentResolved && !comment.Withdrawn {
+			comment.AheadOf, released = 0, true
+		}
+	}
+	return released
+}
+
 // AddComment adds a comment, or a reply to a thread's root.
 func (s *Store) AddComment(pageID string, input NewComment) (Comment, error) {
 	var added Comment
@@ -122,7 +157,7 @@ func (s *Store) AddComment(pageID string, input NewComment) (Comment, error) {
 			GuestID:   input.GuestID,
 			Withdrawn: input.Withdrawn,
 			Source:    input.Source,
-			AheadOf:   d.copyWithout(pageID, input.Source),
+			AheadOf:   d.copyWithout(pageID, input.writtenOn()),
 			CreatedAt: d.writtenAt(input.CreatedAt),
 		}
 		if input.Ask {

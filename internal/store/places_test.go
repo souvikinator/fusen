@@ -146,7 +146,8 @@ func TestANewCommentsPlaceOnAnotherStateThanTheCopys(t *testing.T) {
 		if c.published != "" {
 			mustAddVersion(t, s, page.ID, c.published)
 		}
-		input := NewComment{Body: name, GuestID: c.guestID, Place: placeOn("two", aReading)}
+		input := NewComment{Body: name, GuestID: c.guestID, Shown: "two", Place: placeOn("two", aReading)}
+		input.Author = AuthorUser
 		if c.guestID != "" {
 			input.Author = AuthorGuest
 		}

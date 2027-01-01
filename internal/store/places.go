@@ -68,17 +68,14 @@ func (s *Store) keepSource(d *state, pageID string, taken *NewPlace) error {
 }
 
 // keepNewPlace keeps the place a new comment came with, if it came with one. A link shows the copy, so a place of
-// another state that came through one is from a tab on an older copy: the comment is then found by its words. On the
-// laptop, another state means that the comment is ahead of the copy.
+// another state that came through one is from a tab on an older copy: the comment is then found by its words.
 func (s *Store) keepNewPlace(d *state, comment *Comment, place *NewPlace) error {
 	if place == nil {
 		return nil
 	}
-	ahead := d.copyWithout(comment.PageID, place.Source)
-	if ahead != 0 && comment.GuestID != "" {
+	if comment.GuestID != "" && d.copyWithout(comment.PageID, place.Source) != 0 {
 		return nil
 	}
-	comment.AheadOf = ahead
 	memories := map[string]json.RawMessage{comment.ID: place.Memory}
 	err := s.keepPlaces(d, comment.PageID, place, memories)
 	// A link can hear of a copy before fusen has saved it. Its comment is not sent again, so it is kept without a place.

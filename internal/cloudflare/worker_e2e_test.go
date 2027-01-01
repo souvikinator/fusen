@@ -945,21 +945,14 @@ func listsAndFiles(t *testing.T, client *Client, base string) {
 		}},
 	}
 	private := store.Thread{ID: "c_00000002", PageID: "p_3", Author: store.AuthorUser, Body: "private", Private: true, CreatedAt: store.Now()}
-	// Started on a state of the page that copy 1 doesn't have.
-	heldWebp := append(slices.Clone(webp), 'h')
-	held := store.Thread{
-		ID: "c_00000004", PageID: "p_3", Author: store.AuthorUser, Body: "held", CreatedAt: store.Now(), AheadOf: 1,
-		Photo: &store.Photo{ID: idOf(heldWebp), Width: 10, Height: 10},
-	}
 	places := map[string]store.Place{
-		held.ID:  ownersPlace,
 		owner.ID: ownersPlace, private.ID: {Source: "s1", Reading: idOf(secret), Memory: json.RawMessage(`{}`)},
 	}
 	token := strings.Repeat("f", 43)
 	page := &Page{
 		ID: "p_3", Token: token, Title: "Plan", Version: 1, Source: "s1", Shell: []byte("<html><body>shell</body></html>"),
 		Content: []byte("<body></body>"), ShellPolicy: "default-src 'self'", ContentPolicy: "sandbox",
-		Threads: []store.Thread{owner, private, held}, Places: places,
+		Threads: []store.Thread{owner, private}, Places: places,
 	}
 
 	err := client.Put(ctx, page)
@@ -977,7 +970,7 @@ func listsAndFiles(t *testing.T, client *Client, base string) {
 	if err == nil {
 		t.Fatal("a page was taken without the photo it names")
 	}
-	for _, image := range [][]byte{webp, afterWebp, heldWebp} {
+	for _, image := range [][]byte{webp, afterWebp} {
 		err = client.PutBlob(ctx, "p_3", BlobPhotos, idOf(image), image)
 		if err != nil {
 			t.Fatal(err)
@@ -992,16 +985,10 @@ func listsAndFiles(t *testing.T, client *Client, base string) {
 	ana.do("GET", "", nil, nil)
 	ben.do("GET", "", nil, nil)
 	shown := ana.shown()
-	if len(shown.Places) != 1 || shown.Places[owner.ID].Reading != idOf(reading) || len(shown.Threads) != 1 || shown.Threads[0].ID != owner.ID {
+	if len(shown.Places) != 1 || shown.Places[owner.ID].Reading != idOf(reading) || len(shown.Threads) != 1 {
 		t.Errorf("a guest is shown %+v", shown)
 	}
 	guestFiles(t, ana, reading, secret)
-	reply := map[string]any{"body": "guessed", "parentId": held.ID}
-	photoStatus, replyStatus := ana.status("GET", "api/photos/"+idOf(heldWebp), nil), ana.status("POST", "api/comments", reply)
-	deleteStatus := ana.status("DELETE", "api/comments/"+held.ID, nil)
-	if photoStatus != http.StatusNotFound || replyStatus != http.StatusNotFound || deleteStatus != http.StatusNotFound {
-		t.Errorf("a held thread: photo %d, reply %d, delete %d, want 404", photoStatus, replyStatus, deleteStatus)
-	}
 	guestSends(t, client, ana, ben, page)
 	err = client.Delete(ctx, "p_3")
 	if err != nil {

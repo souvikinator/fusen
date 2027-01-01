@@ -223,7 +223,7 @@ function BigViewLayer({ app }) {
     onClose=${() => dispatch({ type: 'closeBig' })} />`;
 }
 
-function useActions({ data, dispatch, toaster, clearSelection, photos }) {
+function useActions({ data, dispatch, toaster, clearSelection, frame }) {
   const agentNow = useRef(data.agent.state);
   agentNow.current = data.agent.state;
   const onAsked = useCallback(() => {
@@ -237,8 +237,9 @@ function useActions({ data, dispatch, toaster, clearSelection, photos }) {
     flash: toaster.flash,
     clearSelection,
     onAsked,
-    onPosted: photos.want,
+    onPosted: frame.photos.want,
     copy: data.version,
+    source: frame.source,
   });
 }
 
@@ -280,7 +281,7 @@ function useBase() {
   });
   useRememberFold(ui.isFolded);
   const clearSelection = useClearSelection(ui, frame.post);
-  const actions = useActions({ data, dispatch, toaster, clearSelection, photos: frame.photos });
+  const actions = useActions({ data, dispatch, toaster, clearSelection, frame });
   const theme = useTheme(frame.post);
   const isPhone = useIsPhone();
   return { ui, dispatch, frame, toaster, data, guestName, actions, theme, isPhone, serverVersion };

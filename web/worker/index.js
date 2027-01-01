@@ -40,7 +40,6 @@ import {
   merge,
   messagesIn,
   namedBlobs,
-  onCopy,
   shouldHearVersion,
   newCookie,
   newId,
@@ -749,10 +748,7 @@ export class Pages extends DurableObject {
     if (viewer === '') {
       throw new HttpError(403, 'reload the page to comment');
     }
-    const threads = this.threads(page);
-    // What is said or done to a comment goes by what the link is told of. Ids and limits go by all there is.
-    const told = onCopy(threads, page.version);
-    return { page, viewer, threads, told, isOwner: this.isOwner(page, viewer) };
+    return { page, viewer, threads: this.threads(page), isOwner: this.isOwner(page, viewer) };
   }
 
   // Call only once the write is accepted: refused ones cost nothing.
@@ -771,14 +767,14 @@ export class Pages extends DurableObject {
   }
 
   add(writer, input, sent) {
-    const { page, viewer, threads, told, isOwner } = writer;
+    const { page, viewer, threads, isOwner } = writer;
     // Asked again after the waiting: the link may have ended meanwhile, and nothing is stored for an ended one.
     this.pageAt(page.token);
     mayAdd(threads, isOwner ? null : viewer, this.limits());
     const { isAsked, isPrivate } = askOf(input, isOwner);
     const body = cleanBody(input.body);
     const anchor = cleanAnchor(input.anchor);
-    const parent = parentOf(told, input.parentId, isOwner);
+    const parent = parentOf(threads, input.parentId, isOwner);
     this.charge(writer);
     const now = new Date().toISOString();
     const comment = {
@@ -833,8 +829,8 @@ export class Pages extends DurableObject {
     return id;
   }
 
-  act({ page, viewer, threads, told }, kind, commentId) {
-    const found = find(told, commentId);
+  act({ page, viewer, threads }, kind, commentId) {
+    const found = find(threads, commentId);
     if (!found) {
       throw new HttpError(404, 'no such comment');
     }
@@ -852,8 +848,8 @@ export class Pages extends DurableObject {
   }
 
   deleteOwn(writer, commentId) {
-    const { page, viewer, told } = writer;
-    const { thread, plan } = guestDeletion(told, commentId, viewer);
+    const { page, viewer, threads } = writer;
+    const { thread, plan } = guestDeletion(threads, commentId, viewer);
     this.charge(writer);
     const ids = plan.withdraw ? [plan.withdraw] : plan.remove;
     this.storage.transactionSync(() => {

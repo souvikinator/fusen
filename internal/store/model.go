@@ -167,10 +167,14 @@ type Comment struct {
 	Photo *Photo `json:"photo,omitempty"`
 	// Source is the state of the page's source an answer of the agent's was written on: its photo is of that state.
 	Source string `json:"source,omitempty"`
-	// AheadOf is the number of the published copy a message was written ahead of, on a state of the page that copy does
-	// not have. It is on a thread's first comment and on the agent's answers.
+	// AheadOf says that a message was written on a state of the page that the published copy did not have. On a thread's
+	// first comment it is the mark that the thread is not published yet, which a publish clears: its number decides
+	// nothing. On an answer of the agent's it is the number of that copy: the answer's photo waits for a later one.
 	AheadOf int `json:"aheadOf,omitempty"`
 }
+
+// IsHeld reports whether the comment opens a thread that is not published yet. Such a thread stays on the laptop.
+func (c *Comment) IsHeld() bool { return !c.IsReply() && c.AheadOf != 0 }
 
 // IsReply reports whether the comment answers another one.
 func (c *Comment) IsReply() bool { return c.ParentID != "" }

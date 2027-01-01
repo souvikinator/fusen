@@ -327,17 +327,10 @@ const asMine = (thread, viewer) => ({
   replies: thread.replies.map((reply) => asGuest(reply, viewer)),
 });
 
-// Whether a message was written on a state of the page that the copy of this version doesn't have.
-const isAhead = ({ aheadOf }, version) => aheadOf >= version;
-
-// A thread started ahead of the copy is not told to anyone on its link. Must match onCopy in
-// internal/server/guest_api.go.
-export const onCopy = (threads, version) => threads.filter((thread) => !isAhead(thread, version));
-
 // An answer's photo shows its change, so it waits for a copy that has it.
 const withoutPhoto = ({ photo: _photo, ...message }) => message;
 
-const answerOn = (reply, version) => (isAhead(reply, version) ? withoutPhoto(reply) : reply);
+const answerOn = (reply, version) => (reply.aheadOf >= version ? withoutPhoto(reply) : reply);
 
 const answersOn = (thread, version) => ({
   ...thread,
@@ -505,15 +498,13 @@ const forGuest = (thread, viewer) => ({
   replies: thread.replies.map((reply) => guestComment(reply, viewer)),
 });
 
-export const forViewer = (threads, viewer, isOwner, version) => {
-  const told = onCopy(threads, version).map((thread) => answersOn(thread, version));
-  return isOwner
-    ? told.map((thread) => asMine(thread, viewer))
-    : told
+export const forViewer = (threads, viewer, isOwner, version) =>
+  isOwner
+    ? threads.map((thread) => asMine(answersOn(thread, version), viewer))
+    : threads
         .map((thread) => sharedPart(thread))
         .filter(Boolean)
-        .map((thread) => forGuest(thread, viewer));
-};
+        .map((thread) => forGuest(answersOn(thread, version), viewer));
 
 // A place counts on a link only when it was taken on the state of the copy the link shows. What is kept here can be of
 // another: the copy changes under a comment that waits, and fusen's lists are of its newest copy, which a link that

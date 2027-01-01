@@ -294,6 +294,8 @@ type commentRequest struct {
 	Private  bool            `json:"private"`
 	Place    *placeRequest   `json:"place"`
 	Reading  json.RawMessage `json:"reading"`
+	// Source is the state of the page's source the author's tab showed as it posted.
+	Source string `json:"source"`
 }
 
 var errPrivatePost = errorf(http.StatusBadRequest, "only questions for the agent can be private")
@@ -321,7 +323,7 @@ func (s *Server) addComment(r *http.Request) (any, error) {
 	}
 	comment, err := s.store.AddComment(page.ID, store.NewComment{
 		Body: text, Anchor: nullIfEmpty(req.Anchor), ParentID: req.ParentID, Author: store.AuthorUser,
-		Ask: req.Ask, Private: req.Private, Place: place,
+		Ask: req.Ask, Private: req.Private, Place: place, Shown: req.Source,
 	})
 	if errors.Is(err, store.ErrNoSource) {
 		return nil, errOtherSource
