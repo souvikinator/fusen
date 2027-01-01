@@ -48,6 +48,7 @@ func (s *Server) guestHandler() http.Handler {
 	handle("POST /s/{token}/api/comments", s.guestComment)
 	handle("DELETE /s/{token}/api/comments/{comment}", s.guestDelete)
 	mux.HandleFunc("GET /s/{token}/api/readings/{reading}", s.guestReading)
+	mux.HandleFunc("GET /s/{token}/api/sources/{source}", s.guestSource)
 	mux.HandleFunc("GET /s/{token}/api/photos/{photo}", s.guestPhoto)
 	handle("PUT /s/{token}/api/comments/{comment}/photo", s.guestPutPhoto)
 	return guestOnly(mux)
@@ -370,7 +371,7 @@ func (s *Server) guestComment(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	sent, err := placeSent(&req.commentRequest)
+	sent, err := s.placeOn(share.PageID, &req.commentRequest)
 	if err != nil {
 		return nil, err
 	}

@@ -3,9 +3,11 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -66,14 +68,14 @@ func TestSetPlacesKeepsThemByTheSameRuleAndSkipsWhatOpensNoThread(t *testing.T) 
 	memory := json.RawMessage(`{"from":0}`)
 	memories := map[string]json.RawMessage{root.ID: memory, reply.ID: memory, foreign.ID: memory, "c_gone": memory}
 
-	err := s.SetPlaces(page.ID, "two", []byte(aReading), memories)
+	err := s.SetPlaces(page.ID, &NewPlace{Source: "two", Reading: []byte(aReading)}, memories)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(s.Places(page.ID)) != 1 || s.Places(page.ID)[root.ID].Source != "two" || len(s.CopyPlaces(page.ID)) != 0 {
 		t.Errorf("live = %+v, copy = %+v", s.Places(page.ID), s.CopyPlaces(page.ID))
 	}
-	err = s.SetPlaces(page.ID, "one", []byte(aReading), memories)
+	err = s.SetPlaces(page.ID, &NewPlace{Source: "one", Reading: []byte(aReading)}, memories)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +222,7 @@ func TestAReadingIsSavedOnceAndDroppedWhenNothingNamesIt(t *testing.T) {
 		t.Fatalf("reading = %s, %v", data, err)
 	}
 	mustAddVersion(t, s, page.ID, "one")
-	err = s.SetPlaces(page.ID, "two", []byte(`[["Sum",false,true]]`), map[string]json.RawMessage{first.ID: json.RawMessage(`{}`)})
+	err = s.SetPlaces(page.ID, &NewPlace{Source: "two", Reading: []byte(`[["Sum",false,true]]`)}, map[string]json.RawMessage{first.ID: json.RawMessage(`{}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,5 +266,92 @@ func TestOnlyAReadingsIDReadsOne(t *testing.T) {
 		if !errors.Is(err, ErrNoReading) {
 			t.Errorf("%q: %v", id, err)
 		}
+	}
+}
+
+func sourcesOf(t *testing.T, home, pageID string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(home, "pages", pageID, "sources"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names
+}
+
+func fileOn(source string, html []byte) *NewPlace {
+	return &NewPlace{Source: source, Memory: json.RawMessage(`{"from":0}`), File: "1x2y", HTML: html}
+}
+
+func TestTheFileAPlaceNamesIsKeptOnceAndDroppedWhenNothingNamesIt(t *testing.T) {
+	t.Parallel()
+	s, home := newStore(t)
+	page := mustOpenPage(t, s, "/x/a.html")
+	source := strings.Repeat("a", 64)
+	first := mustComment(t, s, page.ID, NewComment{Body: "one", Place: fileOn(source, []byte("<p>first</p>"))})
+	mustComment(t, s, page.ID, NewComment{Body: "two", Place: fileOn(source, []byte("<p>second</p>"))})
+
+	data, err := s.ReadSource(page.ID, source)
+	if err != nil || string(data) != "<p>first</p>" || len(sourcesOf(t, home, page.ID)) != 1 {
+		t.Fatalf("source = %q, %v, %v", data, err, sourcesOf(t, home, page.ID))
+	}
+	if s.Places(page.ID)[first.ID].File != "1x2y" || s.Places(page.ID)[first.ID].Reading != "" {
+		t.Errorf("place = %+v", s.Places(page.ID)[first.ID])
+	}
+	err = s.DeleteComment(page.ID, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.DropUnusedBlobs(page.ID)
+	if err != nil || len(sourcesOf(t, home, page.ID)) != 1 {
+		t.Fatalf("dropped what a place names: %v %v", err, sourcesOf(t, home, page.ID))
+	}
+	err = s.SetPlaces(page.ID, &NewPlace{Source: source, Reading: []byte(aReading)}, map[string]json.RawMessage{
+		s.Threads(page.ID)[0].ID: json.RawMessage(`{}`),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.DropUnusedBlobs(page.ID)
+	if err != nil || len(sourcesOf(t, home, page.ID)) != 0 {
+		t.Errorf("kept what nothing names: %v %v", err, sourcesOf(t, home, page.ID))
+	}
+}
+
+func TestWithoutTheFileAPlaceTakesItsCopyOrIsRefused(t *testing.T) {
+	t.Parallel()
+	s, _ := newStore(t)
+	page := mustOpenPage(t, s, "/x/a.html")
+	copied, other := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	mustAddVersion(t, s, page.ID, copied)
+
+	_, err := s.AddComment(page.ID, NewComment{Body: "lost", Author: AuthorUser, Place: fileOn(other, nil)})
+	if !errors.Is(err, ErrNoSource) || len(s.Threads(page.ID)) != 0 {
+		t.Errorf("a state nothing has: %v", err)
+	}
+	mustComment(t, s, page.ID, NewComment{Body: "on the copy", Place: fileOn(copied, nil)})
+	data, err := s.ReadSource(page.ID, copied)
+	if err != nil || string(data) != "<p>x</p>" {
+		t.Errorf("source = %q, %v", data, err)
+	}
+}
+
+// A link can hear of a copy before fusen has saved it: the comment is kept, and found by its words.
+func TestAGuestsPlaceThatNothingCanBeKeptOfIsLeftOut(t *testing.T) {
+	t.Parallel()
+	s, _ := newStore(t)
+	page := mustOpenPage(t, s, "/x/a.html")
+
+	input := NewComment{Body: "early", Author: AuthorGuest, GuestID: "0123456789abcdef", Place: fileOn(strings.Repeat("a", 64), nil)}
+	mustComment(t, s, page.ID, input)
+
+	if len(s.Threads(page.ID)) != 1 || len(s.Places(page.ID)) != 0 {
+		t.Errorf("threads %+v, places %+v", s.Threads(page.ID), s.Places(page.ID))
 	}
 }

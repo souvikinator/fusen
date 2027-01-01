@@ -41,6 +41,26 @@ func (s *Server) guestReading(w http.ResponseWriter, r *http.Request) {
 	s.sendReading(w, r, share.PageID)
 }
 
+// guestSource serves the page of the copy the link shows, for that copy's source only.
+func (s *Server) guestSource(w http.ResponseWriter, r *http.Request) {
+	share, err := s.share(r)
+	if err != nil {
+		fail(s.log, w, r, err)
+		return
+	}
+	version, ok := s.store.LatestVersion(share.PageID)
+	if !ok || version.Source != r.PathValue("source") {
+		fail(s.log, w, r, store.ErrNoSource)
+		return
+	}
+	html, err := readPageFile(s.store.VersionFile(version))
+	if err != nil {
+		fail(s.log, w, r, err)
+		return
+	}
+	sendSource(w, r, html)
+}
+
 // guestPhoto serves a photo that a message the guest sees has.
 func (s *Server) guestPhoto(w http.ResponseWriter, r *http.Request) {
 	share, err := s.share(r)

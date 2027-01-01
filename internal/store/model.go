@@ -104,11 +104,13 @@ type Page struct {
 // Anchor is where on the page a comment points, in the overlay's shape.
 type Anchor = json.RawMessage
 
-// Place is how a comment's thing is remembered on one state of the page's source. Reading names the text of the page
-// there, and Memory says where in it the thing is, in the overlay's shape.
+// Place is how a comment's thing is remembered on one state of the page's source. Memory says where in the page's text
+// there the thing is, in the overlay's shape. Reading names that text, saved; where it is just what the file of Source
+// says, it is not saved, and File is its fingerprint. A place has one of the two.
 type Place struct {
 	Source  string          `json:"source"`
-	Reading string          `json:"reading"`
+	Reading string          `json:"reading,omitempty"`
+	File    string          `json:"file,omitempty"`
 	Memory  json.RawMessage `json:"memory"`
 }
 

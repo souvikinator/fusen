@@ -64,8 +64,8 @@ func (d *state) usedPhotos(pageID string) map[string]bool {
 	return used
 }
 
-// DropUnusedBlobs removes the page's readings that no place lies in, neither on the page nor on its copy, and its
-// images that no comment has.
+// DropUnusedBlobs removes the page's readings that no place lies in and its sources that no place names, neither on the
+// page nor on its copy, and its images that no comment has.
 func (s *Store) DropUnusedBlobs(pageID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -75,6 +75,7 @@ func (s *Store) DropUnusedBlobs(pageID string) error {
 	err := errors.Join(
 		s.layout.dropBlobs(pageID, readingBlobs, s.data.usedReadings(pageID)),
 		s.layout.dropBlobs(pageID, photoBlobs, s.data.usedPhotos(pageID)),
+		s.layout.dropBlobs(pageID, sourceBlobs, s.data.usedSources(pageID)),
 	)
 	if err != nil {
 		return fmt.Errorf("drop what nothing names: %w", err)

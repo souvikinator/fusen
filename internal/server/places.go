@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -13,10 +14,11 @@ import (
 type placeRequest struct {
 	Source string          `json:"source"`
 	Memory json.RawMessage `json:"memory"`
+	File   string          `json:"file"`
 }
 
 var (
-	errHalfPlace  = errorf(http.StatusBadRequest, "a place and its reading go together")
+	errHalfPlace  = errorf(http.StatusBadRequest, "a place goes with its reading or names its file")
 	errBadPlace   = errorf(http.StatusBadRequest, "a place needs a source and a memory object")
 	errBadReading = errorf(http.StatusBadRequest, "a reading must be an array")
 )
@@ -32,7 +34,7 @@ func placeSent(req *commentRequest) (place *store.NewPlace, err error) {
 // newPlace checks the place a tab sent with a comment, and its reading. Their shape is the overlay's to check, where a
 // place is taken in: it may come from anyone on a link.
 func newPlace(place *placeRequest, reading json.RawMessage) (*store.NewPlace, error) {
-	if place == nil || isAbsent(reading) {
+	if place == nil {
 		return nil, errHalfPlace
 	}
 	if place.Source == "" {
@@ -42,11 +44,61 @@ func newPlace(place *placeRequest, reading json.RawMessage) (*store.NewPlace, er
 	if err != nil {
 		return nil, err
 	}
-	err = checkReading(reading)
+	err = checkContent(reading, place.File)
 	if err != nil {
 		return nil, err
 	}
-	return &store.NewPlace{Source: place.Source, Memory: place.Memory, Reading: reading}, nil
+	return &store.NewPlace{Source: place.Source, Memory: place.Memory, Reading: reading, File: place.File}, nil
+}
+
+// checkContent checks what a place lies in: its reading, or the fingerprint of the reading its file gives.
+func checkContent(reading json.RawMessage, file string) error {
+	switch {
+	case isAbsent(reading) == (file == ""):
+		return errHalfPlace
+	case file == "":
+		return checkReading(reading)
+	case len(file) > web.Limits().PlaceKilobytes*1024:
+		return errorf(http.StatusRequestEntityTooLarge, "the place is too long")
+	default:
+		return nil
+	}
+}
+
+// placeOn is the place that came with a new comment on a page, ready to keep.
+func (s *Server) placeOn(pageID string, req *commentRequest) (*store.NewPlace, error) {
+	place, err := placeSent(req)
+	if err != nil {
+		return nil, err
+	}
+	return place, s.readFileFor(pageID, place)
+}
+
+// readFileFor gives a place that names its file the page's file, if that is in the place's state now. A file that is
+// gone is in no state.
+func (s *Server) readFileFor(pageID string, place *store.NewPlace) error {
+	if place == nil || place.File == "" {
+		return nil
+	}
+	page, ok := s.store.Page(pageID)
+	if !ok {
+		return store.ErrNoPage
+	}
+	html, err := fileInState(page.File, place.Source)
+	if errors.Is(err, store.ErrNoSource) {
+		return nil
+	}
+	place.HTML = html
+	return err
+}
+
+// fileInState is the page's file if it is in the state of source now, and otherwise, or once it is gone, ErrNoSource.
+func fileInState(file, source string) ([]byte, error) {
+	html, now, err := readSource(file)
+	if statusOf(err) == http.StatusNotFound || (err == nil && now != source) {
+		return nil, store.ErrNoSource
+	}
+	return html, err
 }
 
 // checkMemory checks how a thing is remembered as far as a server can: that it is an object, and not too long to keep.
@@ -81,6 +133,7 @@ func checkReading(reading json.RawMessage) error {
 type placesRequest struct {
 	Source   string                     `json:"source"`
 	Reading  json.RawMessage            `json:"reading"`
+	File     string                     `json:"file"`
 	Memories map[string]json.RawMessage `json:"memories"`
 }
 
@@ -91,7 +144,7 @@ func (s *Server) putPlaces(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = checkReading(req.Reading)
+	err = checkContent(req.Reading, req.File)
 	if err != nil {
 		return nil, err
 	}
@@ -105,14 +158,15 @@ func (s *Server) putPlaces(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, source, err := readSource(page.File)
+	html, source, err := readSource(page.File)
 	if err != nil {
 		return nil, err
 	}
 	if req.Source != source {
 		return nil, errStale
 	}
-	err = s.store.SetPlaces(page.ID, source, req.Reading, req.Memories)
+	taken := &store.NewPlace{Source: source, Reading: req.Reading, File: req.File, HTML: html}
+	err = s.store.SetPlaces(page.ID, taken, req.Memories)
 	if err != nil {
 		return nil, err
 	}
@@ -138,4 +192,31 @@ func (s *Server) sendReading(w http.ResponseWriter, r *http.Request, pageID stri
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+}
+
+// serveSource serves the page as it was in a state that places name, or as its file is while that is in the state.
+func (s *Server) serveSource(w http.ResponseWriter, r *http.Request) {
+	page, err := s.pageOr404(r)
+	if err != nil {
+		fail(s.log, w, r, err)
+		return
+	}
+	source := r.PathValue("source")
+	html, err := s.store.ReadSource(page.ID, source)
+	if errors.Is(err, store.ErrNoSource) {
+		html, err = fileInState(page.File, source)
+	}
+	if err != nil {
+		fail(s.log, w, r, err)
+		return
+	}
+	sendSource(w, r, html)
+}
+
+// sendSource sends a page's HTML as text, which a browser neither runs nor renders. A source never changes.
+func sendSource(w http.ResponseWriter, r *http.Request, html []byte) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(html))
 }

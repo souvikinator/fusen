@@ -21,20 +21,24 @@ import (
 //	pages/<page-id>/versions/v-*.html       the published copies
 //	pages/<page-id>/readings/<sha256>.json  the page's text as places lie in it
 //	pages/<page-id>/photos/<sha256>         the images of comments' photos
+//	pages/<page-id>/sources/<source>.html   the page's file in a state that places name
 const (
 	pagesName    = "pages"
 	pageFileName = "page.json"
 	versionsName = "versions"
 	readingsName = "readings"
 	photosName   = "photos"
+	sourcesName  = "sources"
 )
 
-// A blobKind is a folder of a page whose files are named by the sha256 of what they hold.
+// A blobKind is a folder of a page whose files are named by a sha256 and never change: that of what they hold, and for
+// a source that of the state of the page's source.
 type blobKind struct{ folder, suffix string }
 
 var (
 	readingBlobs = blobKind{folder: readingsName, suffix: ".json"}
 	photoBlobs   = blobKind{folder: photosName}
+	sourceBlobs  = blobKind{folder: sourcesName, suffix: ".html"}
 )
 
 type layout struct{ home string }
@@ -72,23 +76,28 @@ func (l layout) writeReading(pageID string, reading []byte) (string, error) {
 func (l layout) writeBlob(pageID string, kind blobKind, data []byte) (string, error) {
 	sum := sha256.Sum256(data)
 	id := hex.EncodeToString(sum[:])
+	return id, l.writeOnce(pageID, kind, id, data)
+}
+
+// writeOnce saves data as id, unless there is a file of that name already.
+func (l layout) writeOnce(pageID string, kind blobKind, id string, data []byte) error {
 	err := inside.MkdirAll(l.pagesDir(), filepath.Join(pageID, kind.folder), safefile.PrivateDir)
 	if err != nil {
-		return "", fmt.Errorf("save in %s: %w", kind.folder, err)
+		return fmt.Errorf("save in %s: %w", kind.folder, err)
 	}
 	file := filepath.Join(l.blobDir(pageID, kind), id+kind.suffix)
 	_, err = os.Stat(file)
 	if err == nil {
-		return id, nil
+		return nil
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
-		return "", fmt.Errorf("save in %s: %w", kind.folder, err)
+		return fmt.Errorf("save in %s: %w", kind.folder, err)
 	}
 	err = safefile.Write(file, data, safefile.PrivateFile)
 	if err != nil {
-		return "", fmt.Errorf("save in %s: %w", kind.folder, err)
+		return fmt.Errorf("save in %s: %w", kind.folder, err)
 	}
-	return id, nil
+	return nil
 }
 
 // readBlob is what was saved under id; missing is the error when nothing was.

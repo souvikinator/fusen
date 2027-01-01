@@ -2,26 +2,36 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"maps"
 )
 
-// NewPlace is a comment's thing as a tab remembered it, with the reading it lies in.
+// NewPlace is a comment's thing as a tab remembered it, with the reading it lies in, or with File where the file of
+// Source gives that reading. HTML is the page's file, if that is in the state of Source now.
 type NewPlace struct {
 	Source  string
 	Memory  json.RawMessage
 	Reading []byte
+	File    string
+	HTML    []byte
 }
 
-// keepPlaces saves a reading and keeps a place in it for each comment of memories, taken on source. A place goes into
-// the page's live set, and into its copy's when the copy was packed from the same source.
-func (s *Store) keepPlaces(d *state, pageID, source string, reading []byte, memories map[string]json.RawMessage) error {
-	id, err := s.layout.writeReading(pageID, reading)
+// keepPlaces saves what the places of memories lie in and keeps them, all as taken. A place goes into the page's live
+// set, and into its copy's when the copy was packed from the same source.
+func (s *Store) keepPlaces(d *state, pageID string, taken *NewPlace, memories map[string]json.RawMessage) error {
+	place := Place{Source: taken.Source, File: taken.File}
+	var err error
+	if taken.File == "" {
+		place.Reading, err = s.layout.writeReading(pageID, taken.Reading)
+	} else {
+		err = s.keepSource(d, pageID, taken)
+	}
 	if err != nil {
 		return err
 	}
 	sets := []map[string]map[string]Place{d.Places}
 	latest := d.latestVersion(pageID)
-	if latest != nil && latest.Source == source {
+	if latest != nil && latest.Source == taken.Source {
 		sets = append(sets, d.CopyPlaces)
 	}
 	for _, set := range sets {
@@ -29,10 +39,32 @@ func (s *Store) keepPlaces(d *state, pageID, source string, reading []byte, memo
 			set[pageID] = map[string]Place{}
 		}
 		for commentID, memory := range memories {
-			set[pageID][commentID] = Place{Source: source, Reading: id, Memory: memory}
+			place.Memory = memory
+			set[pageID][commentID] = place
 		}
 	}
 	return nil
+}
+
+// keepSource keeps the page as it was in the state of a place's source, once: from the page's file if that is in the
+// state, else from the published copy of it.
+func (s *Store) keepSource(d *state, pageID string, taken *NewPlace) error {
+	_, err := s.layout.readBlob(pageID, sourceBlobs, taken.Source, ErrNoSource)
+	if !errors.Is(err, ErrNoSource) {
+		return err
+	}
+	html := taken.HTML
+	if html == nil {
+		latest := d.latestVersion(pageID)
+		if latest == nil || latest.Source != taken.Source {
+			return ErrNoSource
+		}
+		html, err = s.ReadVersion(*latest)
+		if err != nil {
+			return err
+		}
+	}
+	return s.layout.writeOnce(pageID, sourceBlobs, taken.Source, html)
 }
 
 // keepNewPlace keeps the place a new comment came with, if it came with one. A link shows the copy, so a place of
@@ -48,7 +80,12 @@ func (s *Store) keepNewPlace(d *state, comment *Comment, place *NewPlace) error 
 	}
 	comment.AheadOf = ahead
 	memories := map[string]json.RawMessage{comment.ID: place.Memory}
-	return s.keepPlaces(d, comment.PageID, place.Source, place.Reading, memories)
+	err := s.keepPlaces(d, comment.PageID, place, memories)
+	// A link can hear of a copy before fusen has saved it. Its comment is not sent again, so it is kept without a place.
+	if errors.Is(err, ErrNoSource) && comment.GuestID != "" {
+		return nil
+	}
+	return err
 }
 
 // copyWithout is the number of the page's published copy if that copy does not have this state of the page's source: a
@@ -101,9 +138,9 @@ func (s *Store) PlacesOn(pageID, source string) map[string]Place {
 	return s.data.placesOn(pageID, source)
 }
 
-// SetPlaces keeps the places a tab took again, all in one reading. An id that opens no thread of this page is skipped:
-// the thread may have been deleted meanwhile.
-func (s *Store) SetPlaces(pageID, source string, reading []byte, memories map[string]json.RawMessage) error {
+// SetPlaces keeps the places a tab took again, all in one reading: that of taken, whose Memory is not used. An id that
+// opens no thread of this page is skipped: the thread may have been deleted meanwhile.
+func (s *Store) SetPlaces(pageID string, taken *NewPlace, memories map[string]json.RawMessage) error {
 	return s.write(func(d *state) ([]string, error) {
 		if d.Pages[pageID] == nil {
 			return nil, ErrNoPage
@@ -118,7 +155,7 @@ func (s *Store) SetPlaces(pageID, source string, reading []byte, memories map[st
 		if len(roots) == 0 {
 			return nil, nil
 		}
-		return []string{pageID}, s.keepPlaces(d, pageID, source, reading, roots)
+		return []string{pageID}, s.keepPlaces(d, pageID, taken, roots)
 	})
 }
 
@@ -147,6 +184,28 @@ func (s *Store) ReadReading(pageID, id string) ([]byte, error) {
 		return nil, ErrNoPage
 	}
 	return s.layout.readBlob(pageID, readingBlobs, id, ErrNoReading)
+}
+
+// ReadSource is the page as it was in the state of source, if a place had it kept.
+func (s *Store) ReadSource(pageID, source string) ([]byte, error) {
+	_, exists := s.Page(pageID)
+	if !exists {
+		return nil, ErrNoPage
+	}
+	return s.layout.readBlob(pageID, sourceBlobs, source, ErrNoSource)
+}
+
+// usedSources are the file names of the sources the page's places name.
+func (d *state) usedSources(pageID string) map[string]bool {
+	used := map[string]bool{}
+	for _, places := range []map[string]Place{d.Places[pageID], d.CopyPlaces[pageID]} {
+		for _, place := range places {
+			if place.File != "" {
+				used[place.Source+sourceBlobs.suffix] = true
+			}
+		}
+	}
+	return used
 }
 
 // usedReadings are the file names of the readings the page's places lie in.

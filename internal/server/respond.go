@@ -29,6 +29,9 @@ const (
 // out. Every other refusal shows its message.
 const codeStale = "stale"
 
+// codeSource marks the refusal of a place that names a file fusen can't keep: the tab then sends the reading instead.
+const codeSource = "source"
+
 type httpError struct {
 	status  int
 	code    string
@@ -37,6 +40,10 @@ type httpError struct {
 
 var errStale = &httpError{
 	status: http.StatusConflict, code: codeStale, message: "the page changed since you looked; check what goes out again",
+}
+
+var errOtherSource = &httpError{
+	status: http.StatusConflict, code: codeSource, message: "the page is in another state now",
 }
 
 // refusal is the body of every error answer; code is set only on refusals the panel tells apart.
@@ -58,7 +65,7 @@ func statusOf(err error) int {
 	switch {
 	case errors.As(err, &withStatus):
 		return withStatus.status
-	case errors.Is(err, store.ErrNoPage), errors.Is(err, store.ErrNoComment), errors.Is(err, store.ErrNoShare), errors.Is(err, store.ErrNoReading), errors.Is(err, store.ErrNoPhoto):
+	case errors.Is(err, store.ErrNoPage), errors.Is(err, store.ErrNoComment), errors.Is(err, store.ErrNoShare), errors.Is(err, store.ErrNoReading), errors.Is(err, store.ErrNoSource), errors.Is(err, store.ErrNoPhoto):
 		return http.StatusNotFound
 	case errors.Is(err, store.ErrBadParent), errors.Is(err, store.ErrPlaceOnReply), errors.Is(err, store.ErrNoPhotoHere):
 		return http.StatusBadRequest

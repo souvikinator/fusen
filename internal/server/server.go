@@ -108,7 +108,7 @@ func New(opts Options) (*Server, error) {
 func (s *Server) dropUnusedBlobs(pageID string) {
 	err := s.store.DropUnusedBlobs(pageID)
 	if err != nil {
-		s.log.Warn("remove unused readings and photos", "page", pageID, "err", err)
+		s.log.Warn("remove unused readings, sources and photos", "page", pageID, "err", err)
 	}
 }
 

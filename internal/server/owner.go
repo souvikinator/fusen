@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -42,6 +43,7 @@ func (s *Server) ownerHandler() http.Handler {
 	handle("POST /api/pages/{page}/comments", s.addComment)
 	handle("PUT /api/pages/{page}/places", s.putPlaces)
 	mux.HandleFunc("GET /api/pages/{page}/readings/{reading}", s.serveReading)
+	mux.HandleFunc("GET /api/pages/{page}/sources/{source}", s.serveSource)
 	handle("PUT /api/pages/{page}/comments/{comment}/photo", s.putPhoto)
 	mux.HandleFunc("GET /api/pages/{page}/photos/{photo}", s.servePhoto)
 	handle("DELETE /api/pages/{page}", s.removePage)
@@ -313,7 +315,7 @@ func (s *Server) addComment(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	place, err := placeSent(&req)
+	place, err := s.placeOn(page.ID, &req)
 	if err != nil {
 		return nil, err
 	}
@@ -321,6 +323,9 @@ func (s *Server) addComment(r *http.Request) (any, error) {
 		Body: text, Anchor: nullIfEmpty(req.Anchor), ParentID: req.ParentID, Author: store.AuthorUser,
 		Ask: req.Ask, Private: req.Private, Place: place,
 	})
+	if errors.Is(err, store.ErrNoSource) {
+		return nil, errOtherSource
+	}
 	if err != nil {
 		return nil, err
 	}
