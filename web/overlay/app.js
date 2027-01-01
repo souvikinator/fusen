@@ -56,7 +56,8 @@ function usePins({ numbered, places, ui, frame, flash }) {
   const named = useMemo(() => shown.map(({ thread }) => places[thread.id]).filter(Boolean), [shown, places]);
   const readings = useReadings(named, frame.source, flash);
   const { loads } = frame;
-  // Each time the page has loaded it is told of the threads anew: what it was told before may be of another state.
+  // Each time the page has loaded it is told of the threads anew: what it was told before may be of another state. The
+  // message says which state it was made for, as the frame may hold another page before this tab has heard of it.
   useEffect(() => {
     if (!isReady || !readings) {
       return;
@@ -64,8 +65,12 @@ function usePins({ numbered, places, ui, frame, flash }) {
     const draft = draftId
       ? [{ id: draftId, anchor: draftAnchor, status: 'draft', place: draftPlace, reading: draftReading }]
       : [];
-    post('threads', { threads: [...shown.map(({ thread }) => forProbe(thread, places)), ...draft], readings });
-  }, [shown, places, readings, draftId, draftAnchor, draftPlace, draftReading, isReady, loads, post]);
+    post('threads', {
+      source: frame.source,
+      threads: [...shown.map(({ thread }) => forProbe(thread, places)), ...draft],
+      readings,
+    });
+  }, [shown, places, readings, frame.source, draftId, draftAnchor, draftPlace, draftReading, isReady, loads, post]);
   useAsking({ frame, shown, readings });
   if (!isReady) {
     return [];

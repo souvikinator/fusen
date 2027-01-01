@@ -579,8 +579,9 @@ async function whenDrawable() {
 }
 
 const handlers = {
-  threads({ threads, readings: sent }) {
-    if (!Array.isArray(threads)) {
+  // A thing is known from the first list that names it, so a list made for another state of the page is not taken.
+  threads({ source, threads, readings: sent }) {
+    if (source !== (FILE ?? null) || !Array.isArray(threads)) {
       return;
     }
     keepReadings(sent);

@@ -307,6 +307,83 @@ test('the owner finds a guest’s thing on a newer page by the kept file', async
   await pins.expectPinIn(1, () => pins.boxOf('#thing'), 1);
 });
 
+// Runs in the tab: from its document's `hold` to its `letthrough`, the tab does not hear that its frame has another
+// document. How much it has not heard is on its root element.
+function holdNewDocuments() {
+  if (globalThis.self !== globalThis.top) {
+    return;
+  }
+  let isHolding = false;
+  const held = [];
+  globalThis.addEventListener('message', (event) => {
+    if (!isHolding || !['ready', 'leave'].includes(event.data?.fusen)) {
+      return;
+    }
+    event.stopImmediatePropagation();
+    held.push(event);
+    globalThis.document.documentElement.dataset.held = String(held.length);
+  });
+  const keepFromShell = (event) => {
+    if (isHolding) {
+      event.stopPropagation();
+    }
+  };
+  const letThrough = () => {
+    isHolding = false;
+    for (const { data, origin, source } of held.splice(0)) {
+      globalThis.dispatchEvent(new MessageEvent('message', { data, origin, source }));
+    }
+  };
+  globalThis.document.addEventListener('load', keepFromShell, { capture: true });
+  globalThis.document.addEventListener('hold', () => {
+    isHolding = true;
+  });
+  globalThis.document.addEventListener('letthrough', letThrough);
+}
+
+// Counts the threads the page that is framed now is told of.
+const countThreadsTold = (review) =>
+  review.frame.locator('html').evaluate((html) => {
+    const win = html.ownerDocument.defaultView;
+    win.addEventListener('message', ({ data }) => {
+      if (data?.fusen === 'threads') {
+        html.dataset.told = String(data.threads.length);
+      }
+    });
+  });
+
+test('threads sent for the state before are not taken by the page as it is now', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  await page.addInitScript(holdNewDocuments);
+  const { review, pins, link } = await shared(site, sandbox, page, page$());
+  const { tab } = await guestComments(join, link);
+  await pins.expectPinIn(1, () => pins.boxOf('#thing'), 1);
+  const before = await placesOf(sandbox, review.pageId);
+  const [id] = Object.keys(before);
+
+  const root = page.locator('html');
+  await root.dispatchEvent('hold');
+  site.write('page.html', page$().replace('seven weeks', 'nine weeks'));
+  await expect(root).toHaveAttribute('data-held');
+  await countThreadsTold(review);
+  await collaborator(tab).comment('Meanwhile', { on: '#intro' });
+  await expect(review.frame.locator('html')).toHaveAttribute('data-told', '2');
+  await root.dispatchEvent('letthrough');
+
+  await expect
+    .poll(async () => {
+      const places = await placesOf(sandbox, review.pageId);
+      return places[id].source;
+    })
+    .not.toBe(before[id].source);
+  const after = await placesOf(sandbox, review.pageId);
+  expect(after[id].memory.was.join(' '), 'it was found by the pieces of the copy’s file').toContain('seven');
+});
+
 test('a guest on a page whose script rewrites words the file has carries the pieces', async ({
   site,
   sandbox,
