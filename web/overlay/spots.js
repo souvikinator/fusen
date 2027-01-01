@@ -203,13 +203,15 @@ export function boxOfThing(hit) {
 
 const plain = (text) => text.replaceAll(/\s+/g, '');
 
-// A key of what a thing itself says, which is the same in a window of any width. A thing that is gone says nothing.
+// A key of what a thing itself says, which is the same in a window of any width: all of its text, and a picture's
+// source. Not its label, which is cut short. A thing that is gone says nothing.
 export function saidOf(hit) {
   if (hit.gap) {
     return '';
   }
-  const label = labelOf(elementOfHit(hit));
-  return fingerprint(plain(label));
+  const element = elementOfHit(hit);
+  const source = element.localName === 'img' ? element.getAttribute('src') : '';
+  return fingerprint(`${plain(element.textContent)} ${source}`);
 }
 
 // A thing says the same while it is labelled as it was. Selected words do while the thing they are found in says them,

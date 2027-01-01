@@ -227,3 +227,52 @@ test('two tabs on a page keep one photo of a change', async ({ site, page }) => 
 
   await expect.poll(() => answers.toSorted((a, b) => a - b)).toEqual([200, 409]);
 });
+
+const LONG = 'The tax service added a second lookup for every line item, '.repeat(3);
+const picture = (color) =>
+  `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='80'%3E%3Crect width='200' height='80' fill='${color}'/%3E%3C/svg%3E`;
+
+// What a reader sees change in a thing that the first words of its text don't show. The comment is on the thing itself:
+// a box and a table have room beside their words, where a click lands on them.
+const EDITS = [
+  {
+    name: 'a paragraph reworded far into it',
+    tag: 'p',
+    part: (end) => `<p id="cause">${LONG}${end}.</p>`,
+    ends: ['On 12 December', 'On 3 January'],
+  },
+  {
+    name: 'a cell of a commented table',
+    tag: 'table',
+    part: (owner) =>
+      `<table id="cause" style="border-spacing: 60px"><tr><td>${LONG}</td><td>${owner}</td></tr><tr><td>Due</td><td>Friday</td></tr></table>`,
+    ends: ['Payments', 'Checkout'],
+  },
+  {
+    name: 'a number in a commented box',
+    tag: 'div',
+    part: (count) => `<div id="cause" style="height: 220px; border: 1px solid #999">${LONG}<b>${count}</b></div>`,
+    ends: ['1,204', '1,310'],
+  },
+  {
+    name: 'a picture with another source',
+    tag: 'img',
+    part: (color) => `<img id="cause" alt="Latency by week" src="${picture(color)}">`,
+    ends: ['teal', 'navy'],
+  },
+];
+
+for (const { name, tag, part, ends } of EDITS) {
+  test(`${name} gets a photo, and an edit elsewhere none`, async ({ site }) => {
+    const [before, after] = ends.map((end) => part(end));
+    const review = await openWithTwo(site, { cause: before });
+
+    site.write('report.html', nextRewritten(before));
+    await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([0, 1]);
+
+    site.write('report.html', nextRewritten(after));
+    await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([1, 1]);
+    const { anchor, changes } = await review.thread(ASK);
+    expect([anchor.tag, kindOf(changes[0].photo)], 'the thing itself, still there').toEqual([tag, 'photo']);
+  });
+}
