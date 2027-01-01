@@ -79,9 +79,9 @@ type NewVersion struct {
 }
 
 // AddVersion saves a published copy in the page's versions folder and records it, with the places the page's comments
-// have on the state it was packed from, and publishes the threads that waited for it. The file is written before the store is locked, so a large page does not hold
-// up other calls. Files of the versions it replaces are removed afterwards; if that fails, the new version is saved all
-// the same and leftover says why.
+// have on the state it was packed from, and publishes the threads that waited for it. The file is written before the
+// store is locked, so a large page does not hold up other calls. Files of the versions it replaces are removed
+// afterwards; if that fails, the new version is saved all the same and leftover says why.
 func (s *Store) AddVersion(v NewVersion) (added Version, leftover, err error) {
 	_, exists := s.Page(v.PageID)
 	if !exists {
