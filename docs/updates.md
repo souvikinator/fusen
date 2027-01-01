@@ -33,8 +33,12 @@ repository variable `FUSEN_RELEASE_PUBLIC_KEY` and the `private` value as the re
 makes its own pair: its builds then only accept its own releases.
 
 To publish one, run the `release` workflow by hand from main (Actions > release > Run workflow)
-with the version. It runs the checks, builds these files, tags the commit and publishes them as the
-GitHub release.
+with the version. It builds these files, tags the commit and publishes them as the GitHub release.
+
+It releases the newest commit on main, and only if the `ci` workflow passed there for that commit. If
+`ci` is still running, the release waits for it. If `ci` failed or was cancelled, re-run it (Actions >
+ci > the run > Re-run jobs), then run the release again. A commit whose message has `[skip ci]` gets no
+`ci` run, so merge another commit and release that one.
 
 The plugin has the same version. Before a release, set it in `plugins/fusen/plugin.json` and run
 `make plugin-packages`. If the plugin's text changed since the last release, publish it after the

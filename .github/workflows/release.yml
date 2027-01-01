@@ -16,6 +16,7 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,15 +38,25 @@ jobs:
             echo "::error::$VERSION is already tagged"
             exit 1
           fi
-
-  check:
-    needs: validate
-    uses: ./.github/workflows/ci.yml
-    permissions:
-      contents: read
+      - name: Check that ci passed on this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id="$(gh run list --workflow ci.yml --event push --branch main --commit "$GITHUB_SHA" \
+            --limit 1 --json databaseId --jq '.[].databaseId')"
+          if [[ -z "$run_id" ]]; then
+            echo "::error::ci has no run on main for $GITHUB_SHA. If it was merged just now, run the release again in a minute. If its message skips ci, merge another commit and release that"
+            exit 1
+          fi
+          gh run watch "$run_id" --compact --interval 30
+          conclusion="$(gh run view "$run_id" --json conclusion --jq .conclusion)"
+          if [[ "$conclusion" != success ]]; then
+            echo "::error::ci ended with $conclusion on $GITHUB_SHA: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id. Re-run it there and then run the release again, or merge a fix and release that"
+            exit 1
+          fi
 
   release:
-    needs: check
+    needs: validate
     runs-on: ubuntu-latest
     permissions:
       contents: write
