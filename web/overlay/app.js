@@ -21,7 +21,7 @@ import { readingIdOf, useReadings } from './readings.js';
 import { BigView } from './shot.js';
 import { draftIdOf, initialUi, numberThreads, spotNote, uiReducer } from './state.js';
 import { useBarSpot, useGuestName, useRememberFold, useSeen, withRememberedFold } from './storage.js';
-import { ComposerPop, Pin, ThreadPop } from './thread.js';
+import { ComposerPop, Pin, roomFor, ThreadPop } from './thread.js';
 import { useNews, usePeopleNews, useStartHint, useToast } from './toasts.js';
 import { useServerVersion } from './update.js';
 import { NOBODY, placeAt, plural } from './util.js';
@@ -206,7 +206,7 @@ function PinLayer({ app, pins, clear, reveal }) {
           html`<${ComposerPop} composer=${ui.composer} isMoving=${frame.spots.isMoving} scroll=${scroll} clear=${clear} look=${look} guest=${guest}
             onPost=${(text, mode, name) => actions.post(text, ui.composer, name, mode)} onCancel=${close} />`
         }
-        ${ui.bubble && html`<${SelectionBubble} bubble=${ui.bubble} onComment=${onComment} />`}
+        ${ui.bubble && html`<${SelectionBubble} bubble=${ui.bubble} room=${roomFor(scroll, clear)} onComment=${onComment} />`}
       </div>
     </div>
   `;

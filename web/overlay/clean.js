@@ -105,7 +105,8 @@ export function cleanBubble(bubble) {
   const at = point(bubble);
   const pin = point(bubble?.pin);
   const anchor = cleanAnchor(bubble?.anchor);
-  return at && pin && anchor ? { ...at, pin, anchor, ...cleanRemembered(bubble) } : null;
+  const isWhole = at && pin && anchor && isNumber(bubble.bottom);
+  return isWhole ? { ...at, bottom: bubble.bottom, pin, anchor, ...cleanRemembered(bubble) } : null;
 }
 
 const count = (value) => (isNumber(value) ? Math.max(0, Math.floor(value)) : 0);

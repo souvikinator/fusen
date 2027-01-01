@@ -31,7 +31,7 @@ const KEY_GROWTH = {
   ArrowUp: { x: 0, y: -RESIZE_STEP },
 };
 
-const roomFor = (scroll, clear) => cardRoom(scroll, { width: innerWidth, height: innerHeight }, clear);
+export const roomFor = (scroll, clear) => cardRoom(scroll, { width: innerWidth, height: innerHeight }, clear);
 
 const boxStyle = (box, isSized) =>
   isSized ? `${placeAt(box.left, box.top)}; width:${box.width}px; height:${box.height}px` : placeAt(box.left, box.top);

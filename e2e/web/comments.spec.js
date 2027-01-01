@@ -213,6 +213,17 @@ test('ask about selected text, choosing who sees it with the keyboard', async ({
   await expect(review.card.getByRole('button', { name: 'Delete message' })).toHaveCount(1);
 });
 
+test('text on the top line of the window can be commented on', async ({ site, page }) => {
+  site.write('report.html', PAGE);
+  const review = await site.open('report.html');
+  const text = review.frame.locator('#first');
+  await text.evaluate((element) => globalThis.scrollTo(0, element.offsetTop));
+  await text.click({ clickCount: 3 });
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await review.send('Since when?', 'Comment');
+  await expect.poll(async () => Boolean(await review.thread('Since when?'))).toBe(true);
+});
+
 test('opening a thread or a panel lets go of the text selected in the page', async ({ site, page }) => {
   site.write('report.html', PAGE);
   const review = await site.open('report.html');

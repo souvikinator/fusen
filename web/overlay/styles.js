@@ -5,6 +5,7 @@ const RESTORE = 'contrast(1.1628) hue-rotate(180deg) invert(1)';
 
 // A pin is drawn to the right of its point and above it.
 export const PIN_SIZE = 28;
+export const BUBBLE_HEIGHT = 30;
 
 const QUOTED = `text-decoration: underline 2px ${LIGHT.red}; text-underline-offset: 4px; text-decoration-skip-ink: none`;
 const GREEN = (percent) => `color-mix(in srgb, ${LIGHT.green} ${percent}%, transparent)`;
@@ -192,7 +193,7 @@ const BASE = `
 
   .away { position: fixed; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 16px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); font-weight: 500; white-space: nowrap; pointer-events: auto; }
   .away u { text-underline-offset: 3px; text-decoration-color: var(--faint); }
-  .bubble { position: absolute; transform: translate(-50%, -100%); margin-top: -8px; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; background: var(--ink); color: var(--card); font-weight: 500; box-shadow: var(--shadow); }
+  .bubble { position: absolute; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; height: ${BUBBLE_HEIGHT}px; padding: 0 12px; border-radius: 8px; background: var(--ink); color: var(--card); font-weight: 500; box-shadow: var(--shadow); }
   .peek { position: absolute; max-width: 260px; margin: -30px 0 0 34px; padding: 6px 9px; border-radius: 8px; background: var(--ink); color: var(--card); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   .pin { position: absolute; width: ${PIN_SIZE}px; height: ${PIN_SIZE}px; margin-top: -${PIN_SIZE}px; border-radius: 14px 14px 14px 3px; display: grid; place-items: center; font: 600 12px/1 var(--mono); background: var(--ink); color: var(--card); box-shadow: 0 0 0 2px var(--card), 0 3px 10px rgba(0,0,0,.28); transition: transform .12s; }

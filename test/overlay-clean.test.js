@@ -84,9 +84,10 @@ test('a distance is a real number, never negative', () => {
   }
 });
 
-test('a selection bubble needs a place, a pin and an anchor', () => {
-  const bubble = { x: 1, y: 2, pin: { x: 3, y: 4 }, anchor: { quote: 'text' } };
-  assert.deepEqual(cleanBubble(bubble), { x: 1, y: 2, pin: { x: 3, y: 4 }, anchor: { quote: 'text' } });
+test('a selection bubble needs a place, an end, a pin and an anchor', () => {
+  const bubble = { x: 1, y: 2, bottom: 9, pin: { x: 3, y: 4 }, anchor: { quote: 'text' } };
+  assert.deepEqual(cleanBubble(bubble), bubble);
+  assert.equal(cleanBubble({ ...bubble, bottom: 'low' }), null);
   assert.equal(cleanBubble({ ...bubble, pin: null }), null);
   assert.equal(cleanBubble({ ...bubble, anchor: 'text' }), null);
   assert.equal(cleanBubble(null), null);
@@ -180,7 +181,7 @@ test('a place from the page is kept only whole and with its reading', () => {
   for (const message of broken) {
     assert.deepEqual(cleanRemembered(message), {}, JSON.stringify(message));
   }
-  const bubble = { x: 1, y: 2, pin: { x: 3, y: 4 }, anchor: { quote: 'text' } };
+  const bubble = { x: 1, y: 2, bottom: 9, pin: { x: 3, y: 4 }, anchor: { quote: 'text' } };
   assert.deepEqual(cleanBubble({ ...bubble, place: PLACE, reading: READING }), {
     ...bubble,
     place: PLACE,

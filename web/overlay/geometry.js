@@ -1,3 +1,5 @@
+import { BUBBLE_HEIGHT } from './styles.js';
+
 const BAR_MARGIN = 12;
 const BAR_BOTTOM = 16;
 const POP_GAP = 8;
@@ -114,6 +116,19 @@ export function cardBox(pin, size, room, side) {
     side: isRight ? 'right' : 'left',
     edge: top < natural ? 'top' : 'bottom',
   };
+}
+
+const BUBBLE_GAP = 8;
+
+// bubbleTop places the Comment button of selected text, which lies from y down to bottom: above it, or under it where
+// there is no room above. While any of the text is in the window, so is the button.
+export function bubbleTop({ y, bottom }, room) {
+  const above = y - BUBBLE_GAP - BUBBLE_HEIGHT;
+  const isSeen = y < room.view.bottom && bottom > room.view.top;
+  if (!isSeen) {
+    return above;
+  }
+  return clamp(above < room.top ? bottom + BUBBLE_GAP : above, room.top, room.bottom - BUBBLE_HEIGHT);
 }
 
 // A pin hides another when it covers more than half of it.

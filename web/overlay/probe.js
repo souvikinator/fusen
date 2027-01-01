@@ -400,8 +400,10 @@ function selectionBubble(view) {
   const anchor = { ...quoted, ...opensFor(range.startContainer) };
   const taken = rememberedAt({ range }, besideWords(range).held, view);
   const box = range.getBoundingClientRect();
-  const at = onPage({ x: box.left + box.width / 2, y: box.top }, view);
-  return { anchor, ...taken, ...at, pin: onPage(besideWords(range), view) };
+  const middle = box.left + box.width / 2;
+  const at = onPage({ x: middle, y: box.top }, view);
+  const end = onPage({ x: middle, y: box.bottom }, view);
+  return { anchor, ...taken, ...at, bottom: end.y, pin: onPage(besideWords(range), view) };
 }
 
 function onMouseUp(event) {

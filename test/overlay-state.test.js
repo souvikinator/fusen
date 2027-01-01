@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { newPositions } from '../web/overlay/diff.js';
 import {
   barBox,
+  bubbleTop,
   cardBox,
   cardRoom,
   centredCard,
@@ -20,6 +21,7 @@ import {
   spotOf,
   unionOf,
 } from '../web/overlay/geometry.js';
+import { BUBBLE_HEIGHT } from '../web/overlay/styles.js';
 import { firstLine } from '../web/overlay/markdown.js';
 import deletionCases from './rules/deletions.json' with { type: 'json' };
 import {
@@ -691,6 +693,24 @@ test('a card with no pin sits at the top of the room, in the middle, and may be 
     [(ROOM.left + ROOM.right) / 2, ROOM.top, 'right', 'bottom'],
   );
   assert.equal(fitCard({ width: 5000, height: 300 }, ROOM, null).width, ROOM.right - ROOM.left);
+});
+
+test('the Comment button stands above the selected text, or under it where there is no room above', () => {
+  const above = bubbleTop({ y: 300, bottom: 325 }, ROOM);
+  assert.ok(above < 300 && above > 250);
+  const under = bubbleTop({ y: 0, bottom: 25 }, ROOM);
+  assert.equal(under - 25, 300 - above - BUBBLE_HEIGHT, 'as far under it as above it');
+  const underBar = cardRoom({ x: 0, y: 0 }, WINDOW, { top: 64, bottom: 0 });
+  assert.ok(bubbleTop({ y: 80, bottom: 105 }, underBar) > 105, 'the bar takes the room above');
+});
+
+test('the Comment button is in the window while any of the selected text is', () => {
+  const scrolled = cardRoom({ x: 0, y: 1000 }, WINDOW, { top: 0, bottom: 68 });
+  const isIn = (top) => top >= scrolled.top && top + BUBBLE_HEIGHT <= scrolled.bottom;
+  assert.ok(isIn(bubbleTop({ y: 900, bottom: 1900 }, scrolled)), 'text that fills the window');
+  assert.ok(isIn(bubbleTop({ y: 1780, bottom: 1805 }, scrolled)), 'text beside the bar');
+  const away = bubbleTop({ y: 300, bottom: 325 }, scrolled);
+  assert.ok(away < 300, 'text that is scrolled away keeps it');
 });
 
 const spotsOf = ({ points = {}, gone = [], away = [], marks = {} } = {}) => ({
