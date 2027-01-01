@@ -16,6 +16,7 @@ type AnchorLimits struct {
 	Text     int `json:"text"`
 	Frame    int `json:"frame"`
 	Tag      int `json:"tag"`
+	Said     int `json:"said"`
 }
 
 // OpensLimits bound the controls an anchor remembers clicking to show its part of the page.

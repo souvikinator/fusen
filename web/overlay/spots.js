@@ -169,6 +169,7 @@ export function spotAt(target, x, y, view) {
   const rect = boxOf({ element: target });
   const anchor = {
     ...anchorOfElement(target),
+    said: saidOf({ element: target }),
     x: share(x - rect.left, rect.width),
     y: share(y - rect.top, rect.height),
   };
@@ -203,20 +204,31 @@ export function boxOfThing(hit) {
 
 const plain = (text) => text.replaceAll(/\s+/g, '');
 
-// A key of what a thing itself says, which is the same in a window of any width: all of its text, and a picture's
-// source. Not its label, which is cut short. A thing that is gone says nothing.
+// Where a picture's file is. A shared copy has the file itself in it, and the address the page gave it beside that.
+function sourceOf(element) {
+  return element.localName === 'img' ? (element.dataset.fusenSrc ?? element.getAttribute('src')) : '';
+}
+
+// A key of what a thing itself says, which is the same in a window of any width and in a shared copy: all of its text,
+// and a picture's source. Selected words say themselves, whatever else their sentence says. A thing that is gone says
+// nothing.
 export function saidOf(hit) {
   if (hit.gap) {
     return '';
   }
-  const element = elementOfHit(hit);
-  const source = element.localName === 'img' ? element.getAttribute('src') : '';
-  return fingerprint(`${plain(element.textContent)} ${source}`);
+  if (hit.range) {
+    return fingerprint(plain(hit.range.toString()));
+  }
+  return fingerprint(`${plain(hit.element.textContent)} ${sourceOf(hit.element)}`);
 }
 
-// A thing says the same while it is labelled as it was. Selected words do while the thing they are found in says them,
-// also once it is found as a whole because it said something else in between.
+// A thing says the same while its key is the one it had at the click. A comment from before that was kept has its label
+// alone, which is cut short. Selected words say the same while the thing they are found in says them, also once it is
+// found as a whole because it said something else in between.
 function isSaidAsCommented(hit, anchor) {
+  if (anchor.said) {
+    return saidOf(hit) === anchor.said;
+  }
   if (!anchor.quote) {
     return plain(labelOf(elementOfHit(hit))) === plain(anchor.text ?? '');
   }

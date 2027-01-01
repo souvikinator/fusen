@@ -65,7 +65,7 @@ func TestInlinesLocalFilesAndLeavesTheRestAlone(t *testing.T) {
 		`<link rel="canonical" href="page.html">`,
 		`<script type="module" src="data:text/javascript;base64,`,
 		`<!-- <img src="img/a.png"> in a comment stays -->`,
-		`<img src="data:image/png;base64,UE5H" alt="A &amp; B" data-x="y">`,
+		`<img src="data:image/png;base64,UE5H" alt="A &amp; B" data-x="y" data-fusen-src="img/a.png">`,
 		`<img src="https://example.com/x.png">`,
 		`<img src="data:image/gif;base64,R0lG">`,
 		`<img src="/rooted.png">`,
@@ -332,7 +332,7 @@ func TestTakesAPictureItCannotPackOffTheSrcset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `<img srcset="data:image/png;base64,QQ== 1x"><img src="data:image/png;base64,QQ==" srcset="">`
+	want := `<img srcset="data:image/png;base64,QQ== 1x"><img src="data:image/png;base64,QQ==" srcset="" data-fusen-src="a.png">`
 	if string(result.HTML) != want {
 		t.Errorf("got  %s\nwant %s", result.HTML, want)
 	}

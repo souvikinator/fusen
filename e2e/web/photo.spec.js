@@ -203,6 +203,26 @@ test('a removed part gets a photo of where it was, and another when it is back',
   expect(changes.map(({ photo }) => kindOf(photo))).toEqual(['gap', 'photo']);
 });
 
+const slowIn = (month) => `<p id="cause">The <span>tax service</span> was slow in ${month}.</p>`;
+
+test('selected words that stay are no change, whatever else their sentence says now', async ({ site, page }) => {
+  site.write('report.html', report({ cause: slowIn('May') }));
+  const review = await site.open('report.html');
+  await review.frame.getByText('The tax service was slow').dblclick({ position: { x: 12, y: 12 } });
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await review.send(ASK, 'Comment');
+  await expect(review.card).toHaveCount(0);
+  await review.leave(OTHER, { on: '#next', mode: 'Comment' });
+  await expect.poll(() => hasPhoto(review, OTHER), 'the first photos').toBe(true);
+  const { anchor } = await review.thread(ASK);
+  expect(anchor.quote.trim()).toBe('The');
+
+  site.write('report.html', nextRewritten(slowIn('June')));
+
+  await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([0, 1]);
+  await expect(review.pin(1)).not.toHaveClass(/changed/);
+});
+
 // Both tabs photograph the change, each after the first photo, and the server keeps one.
 test('two tabs on a page keep one photo of a change', async ({ site, page }) => {
   await openWithComment(site, { on: '#cause' });

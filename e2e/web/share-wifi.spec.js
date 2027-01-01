@@ -723,6 +723,43 @@ test('a part the owner rewords and removes by hand has its photos, for the guest
   await expectChangesForBoth({ site, page, review, guest });
 });
 
+const withPicture = (end) => `<!doctype html><title>Report</title><style>body{margin:40px}</style>
+<h1>Report</h1><img id="chart" alt="Latency" src="chart.svg"><p id="end">${end}</p>`;
+
+// A shared copy has the picture's file in it, and the owner's page its address.
+test('an edit elsewhere is no change of a picture, commented on by the owner or by a guest', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  site.write('chart.svg', square(80));
+  const review = await openReport(site, sandbox, withPicture('The end.'));
+  await review.leave('Which weeks?', { on: '#chart', mode: 'Comment' });
+  const guest = await invite(join, await shareOnWifi(page));
+  await expect(guest.pins).toHaveCount(1);
+  await expect(guest.pins).not.toHaveClass(/changed/);
+  await guest.comment('Which region?', { on: '#chart', name: 'Ana' });
+  await review.leave('And then?', { on: '#end', mode: 'Comment' });
+  const bodies = ['Which weeks?', 'Which region?', 'And then?'];
+  const threads = () => Promise.all(bodies.map((body) => review.thread(body)));
+  await expect
+    .poll(async () => {
+      const all = await threads();
+      return all.map((thread) => Boolean(thread?.photo));
+    }, 'the first photos')
+    .toEqual([true, true, true]);
+
+  site.write('report.html', withPicture('The end, for now.'));
+
+  await expect
+    .poll(async () => {
+      const all = await threads();
+      return all.map(({ changes }) => changes?.length ?? 0);
+    })
+    .toEqual([0, 0, 1]);
+});
+
 test("a guest's comment is pinned by its place for everyone", async ({ site, sandbox, page, join }) => {
   const review = await openReport(site, sandbox);
   const link = await shareOnWifi(page);

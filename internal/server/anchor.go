@@ -20,6 +20,7 @@ type anchorTexts struct {
 	Text     string `json:"text,omitempty"`
 	Frame    string `json:"frame,omitempty"`
 	Tag      string `json:"tag,omitempty"`
+	Said     string `json:"said,omitempty"`
 }
 
 type anchorMeasure struct {
@@ -89,6 +90,7 @@ func (texts *anchorTexts) targets() map[string]any {
 	return map[string]any{
 		"quote": &texts.Quote, "prefix": &texts.Prefix, "suffix": &texts.Suffix,
 		"selector": &texts.Selector, "text": &texts.Text, "frame": &texts.Frame, "tag": &texts.Tag,
+		"said": &texts.Said,
 	}
 }
 
@@ -105,6 +107,7 @@ func (texts *anchorTexts) fit() bool {
 		{texts.Text, limits.Text},
 		{texts.Frame, limits.Frame},
 		{texts.Tag, limits.Tag},
+		{texts.Said, limits.Said},
 	} {
 		if utf8.RuneCountInString(field.text) > field.limit {
 			return false

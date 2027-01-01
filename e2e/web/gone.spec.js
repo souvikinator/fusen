@@ -15,6 +15,7 @@ const pageOf = (...sections) => `<!doctype html><title>Rollout</title>
 
 const GONE = 'Can’t find this part on the page anymore';
 const REMOVED = 'This part was removed or moved';
+const CHANGED = 'This part changed since the comment';
 
 async function openPage(site, ...sections) {
   site.write('plan.html', pageOf(...sections));
@@ -177,6 +178,25 @@ test('a line that a script draws keeps its pin after an edit, in whatever order 
   await expect(review.frame.locator('li').first()).toHaveText('Alpha is small');
   await review.expectPinOn(1, 'Zeta is large');
   await expect(review.pin(1)).not.toHaveClass(/removed|changed/);
+});
+
+const rotaDue = (end) =>
+  `${'Every night the rota covers the northern yard and the coast team. '.repeat(3)}Due in ${end}.`;
+
+test('a paragraph that is reworded far into it says that it changed, and an edit elsewhere says nothing', async ({
+  site,
+}) => {
+  const review = await openPage(site, section('Rota', rotaDue('May')), NEXT);
+  await review.click(rotaDue('May'));
+
+  review.edit(section('Rota', rotaDue('May')), section('Next steps', 'Ask the data team.', 'Pick another date.'));
+  await expect(review.on('Pick another date.')).toBeVisible();
+  await expect(review.pin(1)).not.toHaveClass(/changed/);
+
+  review.edit(section('Rota', rotaDue('June')), NEXT);
+  await expect(review.pin(1)).toHaveClass(/changed/);
+  await review.openList();
+  await expect(review.list.getByRole('button', { name: CHANGED })).toHaveCount(1);
 });
 
 test('a comment whose saved place only holds other parts loses its pin with its text', async ({ site }) => {
