@@ -588,5 +588,68 @@
     "expect": {
       "status": 400
     }
+  },
+  {
+    "name": "a key of what the thing said at the limit",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef",
+      "says": {
+        "$repeat": "é",
+        "times": 16
+      }
+    },
+    "expect": {
+      "kept": true
+    }
+  },
+  {
+    "name": "a key of what the thing said over the limit",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef",
+      "says": {
+        "$repeat": "a",
+        "times": 17
+      }
+    },
+    "expect": {
+      "status": 400
+    }
+  },
+  {
+    "name": "a key of what the thing said that is no text",
+    "photo": {
+      "image": "UklGRgAAAABXRUJQ",
+      "width": 360,
+      "height": 200,
+      "mark": {
+        "x": 0.25,
+        "y": 0.25,
+        "width": 0.5,
+        "height": 0.25
+      },
+      "shows": "0123456789abcdef",
+      "says": 1
+    },
+    "expect": {
+      "status": 400
+    }
   }
 ]

@@ -144,11 +144,13 @@ const isImage = (image) =>
 export function cleanPhoto(photo) {
   const mark = cleanBox(photo?.mark);
   const isSized = isSide(photo?.width) && isSide(photo?.height);
-  const isNamed = typeof photo?.shows === 'string' && photo.shows.length <= limits.photoShowsRunes;
+  const isNamed = [photo?.shows, photo?.says].every(
+    (key) => typeof key === 'string' && key.length <= limits.photoShowsRunes,
+  );
   if (!mark || !isSized || !isNamed || !isImage(photo.image)) {
     return null;
   }
-  const { image, width, height, shows } = photo;
+  const { image, width, height, shows, says } = photo;
   const lines = cleanLines(photo.lines);
-  return withoutMissing({ image, width, height, mark, lines, isGap: photo.isGap === true || undefined, shows });
+  return withoutMissing({ image, width, height, mark, lines, isGap: photo.isGap === true || undefined, shows, says });
 }

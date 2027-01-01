@@ -27,7 +27,7 @@ import { controlOf, opensFor, watchOpen } from './opens.js';
 import { areaAround, linesOf, photoOf, sizesOf } from './photo.js';
 import { piecesIfNamed, readingFrom } from './reading.js';
 import { bringIntoSight } from './sight.js';
-import { besideWords, boxOfThing, findSpot, markOf, sightOf, spotAt } from './spots.js';
+import { besideWords, boxOfThing, findSpot, markOf, saidOf, sightOf, spotAt } from './spots.js';
 import { FRAME as FRAME_CSS, MARKS as MARKS_CSS, PAGE as PAGE_CSS, PIN_SIZE } from './styles.js';
 import { surfaceColor, themePlan } from './theme.js';
 import { allViews, viewFor, viewOf, watchFrames } from './views.js';
@@ -589,7 +589,7 @@ async function photograph(id, { since, source }) {
     return null;
   }
   const photo = await photoOf({ ...paintedFor(hit, view), area, pin, boxes, marks: marksStyle });
-  return photo && { ...photo, ...(hit.gap && { isGap: true }), shows };
+  return photo && { ...photo, ...(hit.gap && { isGap: true }), shows, says: saidOf(hit) };
 }
 
 // A photo that fails is told to the shell, and the next one is taken all the same.

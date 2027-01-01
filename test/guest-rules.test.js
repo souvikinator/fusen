@@ -181,6 +181,11 @@ test('a guest’s photo is checked like on the wifi link', () => {
   }
 });
 
+test('a guest’s photo keeps what its thing said', () => {
+  const [{ photo }] = photoCases;
+  assert.equal(photoSent({ ...expand(photo), says: 'abc' }).facts.says, 'abc');
+});
+
 test('a guest may reply only to what they see, like on the wifi link', () => {
   for (const { name, threads, parent, expect } of replyCases) {
     const status = refusal(() => parentOf(threads, parent, false));

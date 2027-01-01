@@ -213,6 +213,7 @@ const taken = (fields) => ({
   height: 312,
   mark: { x: 0.1, y: 0.2, width: 0.3, height: 0.4 },
   shows: 'abc',
+  says: 'def',
   ...fields,
 });
 
@@ -233,6 +234,8 @@ test('a photo is taken from the page only as an image of a kind fusen keeps, wit
     { mark: null },
     { shows: 'a'.repeat(limits.photoShowsRunes + 1) },
     { shows: 7 },
+    { says: 'a'.repeat(limits.photoShowsRunes + 1) },
+    { says: 7 },
   ];
   for (const fields of refused) {
     assert.equal(cleanPhoto(taken(fields)), null, Object.keys(fields)[0]);

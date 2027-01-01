@@ -47,8 +47,8 @@ type SharedLimits struct {
 	ReadingKilobytes int `json:"readingKilobytes"`
 	// PlaceKilobytes bounds how one comment's thing is remembered in a reading.
 	PlaceKilobytes int `json:"placeKilobytes"`
-	// What a photo may hold: its image, its sides in page pixels, its lines of selected words, and the key of what it
-	// shows.
+	// What a photo may hold: its image, its sides in page pixels, its lines of selected words, and the keys of what
+	// it shows and of what its thing says.
 	PhotoKilobytes  int `json:"photoKilobytes"`
 	PhotoSide       int `json:"photoSide"`
 	PhotoLines      int `json:"photoLines"`

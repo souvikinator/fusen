@@ -283,13 +283,15 @@ export function photoSent(input) {
   return { image, facts: photoFacts(input) };
 }
 
-function photoFacts({ width, height, mark, lines, isGap, shows }) {
+const isKey = (key) => typeof key === 'string' && runes(key) <= limits.photoShowsRunes;
+
+function photoFacts({ width, height, mark, lines, isGap, shows, says }) {
   if (!isSide(width) || !isSide(height)) {
     throw badPhoto();
   }
   const gap = isGap ?? false;
-  const key = shows ?? '';
-  if (typeof gap !== 'boolean' || typeof key !== 'string' || runes(key) > limits.photoShowsRunes) {
+  const keys = { shows: shows ?? '', says: says ?? '' };
+  if (typeof gap !== 'boolean' || Object.values(keys).some((key) => !isKey(key))) {
     throw badPhoto();
   }
   const boxes = linesIn(lines);
@@ -299,7 +301,7 @@ function photoFacts({ width, height, mark, lines, isGap, shows }) {
     mark: boxIn(mark),
     ...(boxes.length > 0 && { lines: boxes }),
     ...(gap && { isGap: gap }),
-    shows: key,
+    ...keys,
   };
 }
 

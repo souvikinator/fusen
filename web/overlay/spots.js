@@ -23,6 +23,7 @@ import {
   isIn,
   styleOf,
 } from './boxes.js';
+import { fingerprint } from './changes.js';
 
 const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
 const DRAWN = { opacityProperty: true, visibilityProperty: true };
@@ -201,6 +202,15 @@ export function boxOfThing(hit) {
 }
 
 const plain = (text) => text.replaceAll(/\s+/g, '');
+
+// A key of what a thing itself says, which is the same in a window of any width. A thing that is gone says nothing.
+export function saidOf(hit) {
+  if (hit.gap) {
+    return '';
+  }
+  const label = labelOf(elementOfHit(hit));
+  return fingerprint(plain(label));
+}
 
 // A thing says the same while it is labelled as it was. Selected words do while the thing they are found in says them,
 // also once it is found as a whole because it said something else in between.
