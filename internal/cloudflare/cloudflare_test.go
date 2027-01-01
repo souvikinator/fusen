@@ -308,3 +308,15 @@ func TestPlacesGoWithTheListsAndComeBackWithAnEntry(t *testing.T) {
 		t.Errorf("entry: %+v", taken)
 	}
 }
+
+func TestAWorkerWithNoPlaceForFilesIsAnOlderOne(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+
+	_, err := NewClient(&Connection{URL: srv.URL, Secret: "s3cret"}).Blobs(context.Background(), "p_1")
+
+	if !errors.Is(err, ErrOldWorker) || !errors.Is(err, ErrWorker) {
+		t.Errorf("%v", err)
+	}
+}

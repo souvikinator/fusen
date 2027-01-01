@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,6 +59,28 @@ func TestAPublishSendsWhatItsListsNameBeforeThem(t *testing.T) {
 		}
 		if len(worker.blobs) != 3 {
 			t.Errorf("the Worker has %d files, want the reading and the photos of the public thread", len(worker.blobs))
+		}
+	})
+}
+
+// The released Worker has nowhere to put a photo, and would take the lists and drop what they name.
+func TestAPublishToAnOlderWorkerSaysToDeployItAgain(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	worker := newFakeWorker(t)
+	worker.connect(h.server)
+	id := h.open("plan.html", "<p>Total</p>")
+	h.putPhoto(id, h.postPlaced(id, h.liveSource(id)), photoBody(webpImage))
+	worker.seen(func() { worker.isOld = true })
+
+	status, out := h.publish(id, targetCloudflare)
+
+	if status != http.StatusBadGateway || !strings.Contains(out.Error, "fusen connect cloudflare") {
+		t.Errorf("publish: %d %q", status, out.Error)
+	}
+	worker.seen(func() {
+		if len(worker.pages) != 0 {
+			t.Errorf("the page was sent: %v", worker.pages)
 		}
 	})
 }

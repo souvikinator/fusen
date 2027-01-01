@@ -47,6 +47,8 @@ type fakeWorker struct {
 	asked     cloudflare.SyncRequest
 	sockets   []*websocket.Conn
 	failSyncs int
+	// isOld is a Worker from before pages had files.
+	isOld bool
 	// midSync, when set, runs once, while the next sync is on its way.
 	midSync func()
 	forgot  bool
@@ -159,6 +161,8 @@ func (f *fakeWorker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	pageID := strings.TrimPrefix(r.URL.Path, "/_owner/pages/")
 	pageOfPhone, isPhone := strings.CutSuffix(pageID, "/phone")
 	switch {
+	case strings.Contains(pageID, "/blobs") && f.isOld:
+		w.WriteHeader(http.StatusNotFound)
 	case strings.Contains(pageID, "/blobs"):
 		f.serveBlobs(w, r, pageID)
 		return

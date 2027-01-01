@@ -34,6 +34,8 @@ var (
 		"run `fusen connect cloudflare` again")
 	// ErrNoBlob means the Worker doesn't have the file asked for.
 	ErrNoBlob = errors.New("the Worker doesn't have this file")
+	// ErrOldWorker means the Worker was deployed by a fusen whose pages had no files, and would drop them.
+	ErrOldWorker = errors.New("it is from an older fusen and would drop photos; run `fusen connect cloudflare` again")
 )
 
 // The kinds of blob a page's lists name: immutable files, each named by the sha256 of its bytes.
@@ -322,6 +324,11 @@ func (c *Client) Sync(ctx context.Context, req *SyncRequest) (SyncResponse, erro
 func (c *Client) Blobs(ctx context.Context, pageID string) (BlobIDs, error) {
 	var out BlobIDs
 	err := c.call(ctx, http.MethodGet, pagePath(pageID)+"/blobs", nil, &out)
+	// The Worker answers this for a page it doesn't know, so only one without the route says there is none.
+	var answer *refused
+	if errors.As(err, &answer) && answer.status == http.StatusNotFound {
+		return out, fmt.Errorf("%w at %s: %w", ErrWorker, c.conn.Host(), ErrOldWorker)
+	}
 	return out, err
 }
 
