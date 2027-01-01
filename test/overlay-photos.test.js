@@ -10,6 +10,7 @@ import {
   tagOf,
   windowOf,
 } from '../web/overlay/photos.js';
+import { isChangeDue } from '../web/overlay/photo.js';
 
 const photo = (shows, fields) => ({ id: shows, shows, ...fields });
 const message = (id, author, fields) => ({ id, author, ...fields });
@@ -49,6 +50,8 @@ test('the newest answer may get the next change, on the state it was written on'
     for: 'root a2',
     after: 'one',
     shows: 'one',
+    says: undefined,
+    isGap: false,
     source: 's2',
     answer: 'a2',
   });
@@ -56,21 +59,69 @@ test('the newest answer may get the next change, on the state it was written on'
   assert.equal(changeRequestOf(later, 's2').after, 'two', 'after the latest photo');
 });
 
-test('no change is asked for where no answer waits for one', () => {
-  const open = thread([answered()], { photo: ONE });
-  assert.equal(changeRequestOf(open, 's3'), null, 'the tab shows another state than the answer was written on');
-  assert.equal(changeRequestOf(open, null), null, 'a tab that takes none');
-  const unstamped = thread([answered({ source: undefined })], { photo: ONE });
-  assert.equal(changeRequestOf(unstamped, 's2'), null);
-  const bare = thread([answered()]);
-  assert.equal(changeRequestOf(bare, 's2'), null, 'a thread without a first photo');
+const loose = (fields) => ({
+  id: 'root',
+  for: 'root ',
+  after: 'one',
+  shows: 'one',
+  says: 'what',
+  isGap: false,
+  source: 's2',
+  ...fields,
+});
+const SAID = photo('one', { says: 'what' });
+
+test('with no answer waiting, a change is asked for with what the latest photo tells', () => {
+  for (const replies of [[], [message('u', 'user')]]) {
+    const open = thread(replies, { photo: SAID });
+    assert.deepEqual(changeRequestOf(open, 's2'), loose());
+  }
+  const gone = photo('two', { says: '', isGap: true });
+  const removed = thread([], { photo: SAID, changes: [change(gone, T1)] });
+  assert.deepEqual(changeRequestOf(removed, 's2'), loose({ after: 'two', shows: 'two', says: '', isGap: true }));
+});
+
+const answerAsked = (replies, fields, source = 's2') => {
+  const open = thread(replies, { photo: SAID, ...fields });
+  return changeRequestOf(open, source).answer;
+};
+
+test('an answer waits only on the state it was written on, after the latest change, and unnamed', () => {
+  assert.equal(answerAsked([answered()], {}, 's3'), undefined);
+  const unstamped = answered({ source: undefined });
+  assert.equal(answerAsked([unstamped]), undefined);
+  const named = { changes: [change(TWO, T1, 'a2'), change(THREE, T2)] };
+  assert.equal(answerAsked([answered()], named), undefined, 'an answer that has its change');
+  const past = { changes: [change(TWO, T3)] };
+  assert.equal(answerAsked([answered()], past), undefined, 'an answer from before the latest change');
+});
+
+test('no change is asked for a resolved thread, one without a first photo, or by a tab that takes none', () => {
+  const open = thread([], { photo: SAID });
+  assert.equal(changeRequestOf(open, null), null);
   assert.equal(changeRequestOf({ ...open, status: 'resolved' }, 's2'), null);
-  const unanswered = thread([message('u', 'user')], { photo: ONE });
-  assert.equal(changeRequestOf(unanswered, 's2'), null);
-  const named = thread([answered()], { photo: ONE, changes: [change(TWO, T1, 'a2'), change(THREE, T2)] });
-  assert.equal(changeRequestOf(named, 's2'), null, 'an answer that has its change');
-  const past = thread([answered()], { photo: ONE, changes: [change(TWO, T3)] });
-  assert.equal(changeRequestOf(past, 's2'), null, 'an answer from before the latest change');
+  const bare = thread([answered()]);
+  assert.equal(changeRequestOf(bare, 's2'), null);
+});
+
+const seen = (fields) => ({ isGap: false, isSure: true, shows: 'one', says: 'what', ...fields });
+
+test('after an answer a change is due when the area shows something else', () => {
+  const asked = loose({ answer: 'a2' });
+  assert.equal(isChangeDue(asked, seen()), false);
+  assert.equal(isChangeDue(asked, seen({ says: 'other' })), false);
+  assert.equal(isChangeDue(asked, seen({ shows: 'two' })), true);
+});
+
+test('with no answer a change is due when the thing says something else, is gone or is back', () => {
+  assert.equal(isChangeDue(loose(), seen({ shows: 'two' })), false, 'another window shows the area differently');
+  assert.equal(isChangeDue(loose(), seen({ says: 'other' })), true);
+  assert.equal(isChangeDue(loose(), seen({ says: 'other', isSure: false })), false, 'it may be another thing');
+  const gone = seen({ isGap: true, says: '', isSure: undefined });
+  assert.equal(isChangeDue(loose(), gone), true);
+  const after = loose({ says: '', isGap: true });
+  assert.equal(isChangeDue(after, gone), false, 'still gone');
+  assert.equal(isChangeDue(after, seen()), true, 'back');
 });
 
 test('a tab asks for a first photo once, and for a change once in each load of the page', () => {
@@ -85,11 +136,24 @@ test('a tab asks for a first photo once, and for a change once in each load of t
   assert.deepEqual(book.requests([posted], 2, 's2'), [], 'not again after a reload');
   assert.equal(book.asked('root'), undefined);
 
+  const unchanged = thread([], { photo: ONE });
+  assert.equal(book.requests([unchanged], 2, 's2').length, 1);
   const waiting = thread([answered()], { photo: ONE });
   const [request] = book.requests([waiting], 2, 's2');
-  assert.deepEqual(book.asked('root a2'), request);
+  assert.deepEqual(book.asked('root a2'), request, 'an answer that came is asked about in the same load');
   assert.deepEqual(book.requests([waiting], 2, 's2'), []);
   assert.deepEqual(book.requests([waiting], 3, 's2'), [request]);
+  const both = book.requests([unchanged], 3, 's2').map((next) => next.for);
+  assert.deepEqual(both, ['root ']);
+});
+
+test('changes with and without an answer are counted and captioned alike', () => {
+  const answer = message('a1', 'agent');
+  const gone = photo('b', { isGap: true });
+  const list = [change(TWO, T1), change(gone, T2, 'a1'), change(THREE, T3)];
+  const { changes } = changesOf(thread([answer], { photo: ONE, changes: list }));
+  assert.equal(tagOf(changes, 2), 'Removed');
+  assert.equal(captionOf(changes), '3 changes, before and after');
 });
 
 test('a change is named by its place, and a removal by what it is', () => {

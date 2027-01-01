@@ -171,6 +171,8 @@ func (s *Store) AddComment(pageID string, input NewComment) (Comment, error) {
 			return nil, err
 		}
 		d.Comments[comment.ID] = comment
+		// An answer of the agent's may be the one a change was waiting for.
+		d.nameChange(d.rootOf(comment.ID))
 		added = *comment
 		return []string{pageID}, nil
 	})

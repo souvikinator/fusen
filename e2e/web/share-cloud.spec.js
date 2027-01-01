@@ -8,6 +8,7 @@ import {
   expectOnlyACommentToPublish,
   expectResolvedNeverPublished,
 } from '../lib/held.js';
+import { expectChangesForBoth, WHOLE } from '../lib/changed.js';
 import { A_SECTION, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
 import { expectMarked, reportPage } from '../lib/page-text.js';
 import { middleOf, pinsOf } from '../lib/pins.js';
@@ -752,6 +753,17 @@ test('on a Cloudflare link, a section that is removed is pinned where it stood f
   const { review, link } = await openShared(site, page, A_SECTION.whole);
   const guest = await invite(join, link);
   await expectRemovedPartPinnedForBoth({ site, sandbox, page, review, guest, thing: A_SECTION });
+});
+
+test('on a Cloudflare link, a part the owner rewords and removes by hand has its photos once published', async ({
+  site,
+  page,
+  cloud: _cloud,
+  join,
+}) => {
+  const { review, link } = await openShared(site, page, WHOLE);
+  const guest = await invite(join, link);
+  await expectChangesForBoth({ site, page, review, guest });
 });
 
 test("on a Cloudflare link, a collaborator's comment is pinned by its place for everyone", async ({

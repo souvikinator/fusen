@@ -16,6 +16,8 @@ ${cause}
 <p id="next">Next we cache the tax answer per cart.</p>`;
 
 const ASK = 'Show the last 7 days here';
+const OTHER = 'And the next step?';
+const LATER = 'One more';
 const GIVE = 2;
 
 const kindOf = (photo) => (photo.isGap ? 'gap' : 'photo');
@@ -27,8 +29,8 @@ async function photosOf(review) {
   return [photo, ...replies.map((reply) => madeBy(reply))].map((taken) => (taken ? kindOf(taken) : 'none'));
 }
 
-async function openWithComment(site, { on = '#p95 b' } = {}) {
-  site.write('report.html', report());
+async function openWithComment(site, { on = '#p95 b', cause } = {}) {
+  site.write('report.html', report({ cause }));
   const review = await site.open('report.html');
   await review.leave(ASK, { on, mode: 'Comment' });
   await expect.poll(() => photosOf(review), 'a first photo').toEqual(['photo']);
@@ -107,4 +109,111 @@ test('the answer that removed the thing shows where it was', async ({ site, agen
   await expect(review.card.getByRole('button', { name: 'Removed' })).toBeVisible();
   await review.card.getByRole('button', { name: 'After' }).click();
   await expect(shownLens(review).locator('.gapmark')).toBeVisible();
+});
+
+// How many changes each of these threads has.
+const countsOf = async (review, ...bodies) => {
+  const threads = await Promise.all(bodies.map((body) => review.thread(body)));
+  return threads.map((thread) => thread.changes?.length ?? 0);
+};
+
+const hasPhoto = async (review, body) => {
+  const thread = await review.thread(body);
+  return Boolean(thread.photo);
+};
+
+// A comment on the cause, and one on the next step, which the tests rewrite to know that the page has been looked at:
+// photos are taken one at a time, in the order of the threads.
+async function openWithTwo(site, { cause } = {}) {
+  const { review } = await openWithComment(site, { on: '#cause', cause });
+  await review.leave(OTHER, { on: '#next', mode: 'Comment' });
+  await expect.poll(() => hasPhoto(review, OTHER), 'a photo of the second').toBe(true);
+  return review;
+}
+
+const REWORDED = '<p id="cause">A slow disk on the tax service, since 12 December.</p>';
+const nextRewritten = (cause = CAUSE) => report({ cause }).replace('per cart', 'per region');
+
+test('a part that is reworded by hand gets a photo, once', async ({ site, page }) => {
+  const review = await openWithTwo(site);
+
+  site.write('report.html', report({ cause: REWORDED }));
+  await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([1, 0]);
+  await review.showThread(1);
+  await expect(review.card.getByRole('button', { name: 'Before' })).toBeVisible();
+  await expect(review.card.locator('.tag')).toHaveCount(0);
+  await review.card.getByRole('button', { name: 'Open big' }).click();
+  const big = page.getByRole('dialog', { name: 'Before and after' });
+  await expect(big.locator('.lens img')).toHaveCount(2);
+  await expect(big.locator('.vsaid')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  site.write('report.html', nextRewritten(REWORDED));
+  await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([1, 1]);
+});
+
+test('an edit elsewhere on the page is no change', async ({ site }) => {
+  const review = await openWithTwo(site);
+  site.write('report.html', nextRewritten());
+  await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([0, 1]);
+});
+
+// A note beside the cause in a wide window, out of the area its photo shows, and under it in a narrow one.
+const BESIDE = `<div style="display: flex; flex-wrap: wrap; column-gap: 200px">
+<p id="cause" style="width: 440px">The tax service added a second lookup on 12 December.</p>
+<p>Owner: the payments team.</p>
+</div>`;
+
+// What the area around a thing shows differs from one window width to another, and what the thing says does not.
+test('another window width is no change', async ({ site, page }) => {
+  const review = await openWithTwo(site, { cause: BESIDE });
+
+  await page.setViewportSize({ width: 700, height: 900 });
+  await page.reload();
+  await expect(review.pins).toHaveCount(2);
+  await review.leave(LATER, { on: 'h1', mode: 'Comment' });
+  await expect.poll(() => hasPhoto(review, LATER), 'the photos asked for at the load are taken').toBe(true);
+  site.write('report.html', nextRewritten(BESIDE));
+
+  await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([0, 1]);
+});
+
+test('a removed part gets a photo of where it was, and another when it is back', async ({ site }) => {
+  const { review } = await openWithComment(site, { on: '#cause' });
+
+  site.write('report.html', report({ cause: '' }));
+  await expect.poll(() => countsOf(review, ASK)).toEqual([1]);
+  await review.showThread(1);
+  await review.card.getByRole('button', { name: 'Show or hide the photo' }).click();
+  await expect(review.card.locator('.shot')).toContainText('Removed, before and after');
+
+  site.write('report.html', report());
+  await expect.poll(() => countsOf(review, ASK)).toEqual([2]);
+  const { changes } = await review.thread(ASK);
+  expect(changes.map(({ photo }) => kindOf(photo))).toEqual(['gap', 'photo']);
+});
+
+// Both tabs photograph the change, each after the first photo, and the server keeps one.
+test('two tabs on a page keep one photo of a change', async ({ site, page }) => {
+  await openWithComment(site, { on: '#cause' });
+  const held = [];
+  const answers = [];
+  await page.context().route('**/changes', async (route) => {
+    held.push(route);
+    if (held.length === 2) {
+      await Promise.all(held.map((one) => one.continue()));
+    }
+  });
+  page.context().on('response', (response) => {
+    if (response.url().endsWith('/changes')) {
+      answers.push(response.status());
+    }
+  });
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await expect(other.getByRole('button', { name: 'Comment 1', exact: true })).toBeVisible();
+
+  site.write('report.html', report({ cause: REWORDED }));
+
+  await expect.poll(() => answers.toSorted((a, b) => a - b)).toEqual([200, 409]);
 });

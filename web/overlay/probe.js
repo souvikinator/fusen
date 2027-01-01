@@ -24,7 +24,7 @@ import { followPage } from './follow.js';
 import { isSeenDown } from './geometry.js';
 import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
 import { controlOf, opensFor, watchOpen } from './opens.js';
-import { areaAround, linesOf, photoOf, sizesOf } from './photo.js';
+import { areaAround, isChangeDue, linesOf, photoOf, sizesOf } from './photo.js';
 import { piecesIfNamed, readingFrom } from './reading.js';
 import { bringIntoSight } from './sight.js';
 import { besideWords, boxOfThing, findSpot, markOf, saidOf, sightOf, spotAt } from './spots.js';
@@ -567,9 +567,9 @@ function paintedFor(hit, view) {
 }
 
 // A thing can be photographed where its pin is: found on this screen of the page and not cut away. A change is of the
-// state of the page it was asked for (source), and there is none when the area around the thing shows what it did in
-// the latest photo.
-async function photograph({ id, after, shows: latest, source }) {
+// state of the page it was asked for (source), and is photographed only when it is due.
+async function photograph(asked) {
+  const { id, after, source } = asked;
   const isOfAnotherState = after !== undefined && source !== FILE;
   const spot = foundSpots().find(({ thread }) => thread.id === id);
   const sight = spot ? sightOf(spot.hit, spot.thread.anchor) : null;
@@ -584,12 +584,16 @@ async function photograph({ id, after, shows: latest, source }) {
   const pin = onPage(sight.held, view);
   const area = areaAround(boxes.thing, pin, sizesOf(document));
   addMoving(movedSince(state.loaded, document, WRITTEN));
-  const shows = showsIn(document, WRITTEN, area, state.moving);
-  if (shows === latest) {
+  const told = {
+    isGap: Boolean(hit.gap),
+    shows: showsIn(document, WRITTEN, area, state.moving),
+    says: saidOf(hit),
+  };
+  if (after !== undefined && !isChangeDue(asked, { ...told, isSure: hit.isSure })) {
     return null;
   }
   const photo = await photoOf({ ...paintedFor(hit, view), area, pin, boxes, marks: marksStyle });
-  return photo && { ...photo, ...(hit.gap && { isGap: true }), shows, says: saidOf(hit) };
+  return photo && { ...photo, ...told };
 }
 
 // A photo that fails is told to the shell, and the next one is taken all the same. asked.for names the request, for the

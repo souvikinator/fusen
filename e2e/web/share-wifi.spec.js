@@ -9,6 +9,7 @@ import {
   expectOnlyACommentToPublish,
   expectResolvedNeverPublished,
 } from '../lib/held.js';
+import { expectChangesForBoth, WHOLE } from '../lib/changed.js';
 import { A_DRAWN_BAR, A_SECTION, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
 import { expectMarked, reportPage } from '../lib/page-text.js';
 import { middleOf, pinsOf } from '../lib/pins.js';
@@ -710,6 +711,17 @@ for (const [name, thing] of [
     await expectRemovedPartPinnedForBoth({ site, sandbox, page, review, guest, thing });
   });
 }
+
+test('a part the owner rewords and removes by hand has its photos, for the guest once published', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  const review = await openReport(site, sandbox, WHOLE);
+  const guest = await invite(join, await shareOnWifi(page));
+  await expectChangesForBoth({ site, page, review, guest });
+});
 
 test("a guest's comment is pinned by its place for everyone", async ({ site, sandbox, page, join }) => {
   const review = await openReport(site, sandbox);

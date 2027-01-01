@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -125,6 +126,74 @@ func TestAChangeOnAStateTheCopyDoesNotHaveIsAheadOfIt(t *testing.T) {
 		change := mustAddChange(t, s, page.ID, root.ID, changeOf(first.ID, "two"))
 		if change.AheadOf != c.ahead {
 			t.Errorf("%s: ahead of %d, want %d", name, change.AheadOf, c.ahead)
+		}
+	}
+}
+
+// answerOn is an answer of the agent's, written on this state of the page.
+func answerOn(t *testing.T, s *Store, pageID, rootID, source string) Comment {
+	t.Helper()
+	return mustComment(t, s, pageID, NewComment{Body: "done", ParentID: rootID, Author: AuthorAgent, Source: source})
+}
+
+func namesOf(t *testing.T, s *Store, commentID string) []string {
+	t.Helper()
+	comment, _ := s.Comment(commentID)
+	names := make([]string, 0, len(comment.Changes))
+	for _, change := range comment.Changes {
+		names = append(names, change.Answer)
+	}
+	return names
+}
+
+// The agent edits the page and then says what it did, and the owner's tab may photograph the edit before or after it
+// hears the answer. Both times the change is that answer's.
+func TestAChangeAndTheAnswerThatMadeItFindEachOtherInEitherOrder(t *testing.T) {
+	t.Parallel()
+	for name, isAnswerFirst := range map[string]bool{"the change first": false, "the answer first": true} {
+		s, _ := newStore(t)
+		page := mustOpenPage(t, s, "/x/a.html")
+		root := mustComment(t, s, page.ID, NewComment{Body: "root"})
+		first := mustSetPhoto(t, s, page.ID, root.ID, "one")
+		var answer Comment
+		if isAnswerFirst {
+			answer = answerOn(t, s, page.ID, root.ID, "two")
+		}
+		change := mustAddChange(t, s, page.ID, root.ID, changeOf(first.ID, "two"))
+		if !isAnswerFirst {
+			answer = answerOn(t, s, page.ID, root.ID, "two")
+		}
+		// A second answer has no claim on a change that is named.
+		answerOn(t, s, page.ID, root.ID, "two")
+		got := namesOf(t, s, root.ID)
+		if !slices.Equal(got, []string{answer.ID}) {
+			t.Errorf("%s: %+v is named %v, want %s", name, change, got, answer.ID)
+		}
+	}
+}
+
+func TestAnAnswerDoesNotClaimAChangeThatIsNotItsOwn(t *testing.T) {
+	t.Parallel()
+	s, _ := newStore(t)
+	page := mustOpenPage(t, s, "/x/a.html")
+	elsewhere := mustComment(t, s, page.ID, NewComment{Body: "another state"})
+	before := mustComment(t, s, page.ID, NewComment{Body: "changed before it was asked"})
+	firstOfElsewhere := mustSetPhoto(t, s, page.ID, elsewhere.ID, "one")
+	firstOfBefore := mustSetPhoto(t, s, page.ID, before.ID, "one")
+
+	mustAddChange(t, s, page.ID, elsewhere.ID, changeOf(firstOfElsewhere.ID, "two"))
+	answerOn(t, s, page.ID, elsewhere.ID, "three")
+
+	answerOn(t, s, page.ID, before.ID, "one")
+	mustAddChange(t, s, page.ID, before.ID, changeOf(firstOfBefore.ID, "two"))
+	// The change was there before the owner wrote again, so what answers that did not make it.
+	mustComment(t, s, page.ID, NewComment{Body: "why?", ParentID: before.ID})
+	answerOn(t, s, page.ID, before.ID, "two")
+
+	for name, id := range map[string]string{"an answer on another state": elsewhere.ID, "a change from before": before.ID} {
+		got := namesOf(t, s, id)
+		if !slices.Equal(got, []string{""}) {
+			t.Errorf("%s: named %v", name, got)
 		}
 	}
 }

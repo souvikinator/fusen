@@ -282,3 +282,16 @@ export async function photoOf({ element, area, pin, boxes, isThing, marks }) {
   const size = { width: Math.round(cut.width), height: Math.round(cut.height) };
   return image.size > limits.photoKilobytes * 1024 ? null : { image, ...size, ...marksIn(cut, placed) };
 }
+
+// After an answer a change is due when the area shows something else. With no answer it is due when the thing itself is
+// gone, says something else or is back: what an area shows also differs from one window to another. A thing that is not
+// surely found may be another one.
+export function isChangeDue(asked, { isGap, isSure, shows, says }) {
+  if (asked.answer) {
+    return shows !== asked.shows;
+  }
+  if (isGap) {
+    return !asked.isGap;
+  }
+  return isSure === true && (asked.isGap || says !== asked.says);
+}

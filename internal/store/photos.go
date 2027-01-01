@@ -51,8 +51,49 @@ func (s *Store) AddChange(pageID, commentID string, change NewChange) error {
 			Photo: Photo{ID: id, PhotoFacts: change.PhotoFacts}, Answer: change.Answer, Source: change.Source,
 			AheadOf: d.copyWithout(pageID, change.Source), CreatedAt: d.now(),
 		})
+		d.nameChange(comment)
 		return []string{pageID}, nil
 	})
+}
+
+// nameChange gives the thread's newest change the answer that made it. The agent edits the page and then says so, and
+// the owner's tab may photograph the edit before or after the answer comes, so this is looked at when either does. The
+// change is the answer's when it is of the state the answer was written on, and came since the answer was asked for.
+func (d *state) nameChange(root *Comment) {
+	if len(root.Changes) == 0 || root.Changes[len(root.Changes)-1].Answer != "" {
+		return
+	}
+	newest := len(root.Changes) - 1
+	change := root.Changes[newest]
+	asked, answer := d.latestExchange(root)
+	if answer == nil || answer.Source != change.Source || change.CreatedAt.Before(asked.Time) ||
+		d.mayName(root, answer.ID) != nil {
+		return
+	}
+	// A thread read earlier shares the list.
+	root.Changes = slices.Clone(root.Changes)
+	root.Changes[newest].Answer = answer.ID
+}
+
+// latestExchange is the agent's newest answer in a thread, or nil, and when it was asked for: the time of the first
+// message of anyone else since the answer before it.
+func (d *state) latestExchange(root *Comment) (asked Time, answer *Comment) {
+	thread := d.threadOf(root)
+	var waiting *Time
+	for _, message := range thread.Messages() {
+		switch {
+		case message.Author != AuthorAgent:
+			if waiting == nil {
+				waiting = &message.CreatedAt
+			}
+		case message.IsReply():
+			if waiting != nil {
+				asked, waiting = *waiting, nil
+			}
+			answer = d.Comments[message.ID]
+		}
+	}
+	return asked, answer
 }
 
 // mayName checks that a change of the thread may name this message: none, or an answer of the agent's there that no

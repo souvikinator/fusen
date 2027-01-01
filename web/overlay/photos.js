@@ -33,24 +33,24 @@ function waitingAnswer(thread, source) {
   return !isNamed && isAfter && answer?.source === source ? answer : null;
 }
 
-// What the page is asked for the thread's next change, with what the latest photo shows. source is the state of the
-// page the tab shows, and null in a tab that takes no changes.
+// What the page is asked for the thread's next change: what the latest photo tells, and the answer that waits for one.
+// source is the state of the page the tab shows, and null in a tab that takes no changes.
 export function changeRequestOf(thread, source) {
   if (!source || thread.status === 'resolved' || !thread.photo) {
     return null;
   }
-  const latest = thread.changes?.at(-1)?.photo ?? thread.photo;
+  const { id: after, shows, says, isGap } = thread.changes?.at(-1)?.photo ?? thread.photo;
   const answer = waitingAnswer(thread, source);
-  return answer
-    ? {
-        id: thread.id,
-        for: `${thread.id} ${answer.id}`,
-        after: latest.id,
-        shows: latest.shows,
-        source,
-        answer: answer.id,
-      }
-    : null;
+  return {
+    id: thread.id,
+    for: `${thread.id} ${answer?.id ?? ''}`,
+    after,
+    shows,
+    says,
+    isGap: isGap === true,
+    source,
+    ...(answer && { answer: answer.id }),
+  };
 }
 
 // Keeps what a tab asks the page to photograph: a first photo of each thread it posted, once, and a change once in each
