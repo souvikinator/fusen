@@ -132,8 +132,8 @@ export function boxesInCopy(patch, { corner, boxes, isThing }) {
   return { thing: moved(boxes.thing, shift), ...(lines && { lines }) };
 }
 
-const THING = 'data-fusen-thing';
-const THING_SELECTOR = '[data-fusen-thing]';
+// Marks an element's copy with how many steps above the thing it is.
+const ABOVE = 'data-fusen-above';
 
 const LABELS = ['data-fusen-invert', 'data-fusen-changed', 'data-fusen-flash', 'data-fusen-updated'];
 
@@ -151,9 +151,18 @@ const show = (marks) => {
   marks.disabled = false;
 };
 
-// Marks the copy of one element, so that it can be told where the copy stands, and keeps fusen's own marks out of the
+// An element and all that hold it, from the inside out.
+function withHolders(element) {
+  const line = [];
+  for (let at = element; at; at = at.parentElement) {
+    line.push(at);
+  }
+  return line;
+}
+
+// Marks the copies of some elements, so that it can be told where they stand, and keeps fusen's own marks out of the
 // copy. They are off only while the copy is made, so nobody sees them go.
-const copyOf = (element, marks) => ({
+const copyOf = (elements, marks) => ({
   name: 'fusen-thing',
   beforeClone() {
     marks.disabled = true;
@@ -161,14 +170,16 @@ const copyOf = (element, marks) => ({
   afterClone({ clone, nodeMap }) {
     show(marks);
     dropLabels(clone);
-    const copy = [...nodeMap].find(([node, source]) => source === element && clone.contains(node))?.[0];
-    copy?.setAttribute(THING, '');
+    const copies = [...nodeMap].filter(([node, source]) => elements.includes(source) && clone.contains(node));
+    for (const [copy, source] of copies) {
+      copy.setAttribute(ABOVE, String(elements.indexOf(source)));
+    }
   },
 });
 
-async function capturedWith(snapdom, root, { clip, element, marks }) {
+async function capturedWith(snapdom, root, { clip, elements, marks }) {
   try {
-    return await snapdom(root, { clip, dpr: 1, plugins: [copyOf(element, marks)] });
+    return await snapdom(root, { clip, dpr: 1, plugins: [copyOf(elements, marks)] });
   } finally {
     // A copy that failed never reaches the plugin's second step.
     show(marks);
@@ -195,10 +206,10 @@ const SOLID = {
 
 const HIDE_ALL = 'foreignObject *, foreignObject *::before, foreignObject *::after { visibility: hidden !important; }';
 
-// A drawing with nothing left in it but the marked copy, as one solid patch.
-function onlyThingIn(drawing) {
+// A drawing with nothing left in it but one marked copy, as one solid patch.
+function onlyOneIn(drawing, above) {
   const picture = new DOMParser().parseFromString(drawing, 'image/svg+xml');
-  const copy = picture.querySelector(THING_SELECTOR);
+  const copy = picture.querySelector(`[${CSS.escape(ABOVE)}="${CSS.escape(above)}"]`);
   if (!copy) {
     return null;
   }
@@ -231,10 +242,10 @@ async function painted(url, { whole, part, scale, paper }) {
   return canvas;
 }
 
-// Where the marked copy stands in the copy. It is drawn the way the photo is, alone, and looked for in the picture.
-async function patchIn({ url, meta }, copy) {
+// Where a marked copy stands in the copy. It is drawn the way the photo is, alone, and looked for in the picture.
+async function patchIn({ url, meta }, above, copy) {
   const drawing = decodeURIComponent(url.slice(url.indexOf(',') + 1));
-  const alone = onlyThingIn(drawing);
+  const alone = onlyOneIn(drawing, above);
   if (!alone) {
     return null;
   }
@@ -242,6 +253,18 @@ async function patchIn({ url, meta }, copy) {
   const canvas = await painted(asPicture(alone), { whole, part: { x: 0, y: 0, ...whole }, scale: 1 });
   const pixels = canvas.getContext('2d').getImageData(0, 0, whole.width, whole.height);
   return patchOf(pixels, { x: meta.contentX, y: meta.contentY }, copy);
+}
+
+// The patch of the nearest of the elements that paints anything of its own. Some never do, such as the rows of a table,
+// which show in their cells, and the groups of a drawing.
+async function nearestPatch(capture, elements, copy) {
+  for (const [above, element] of elements.entries()) {
+    const patch = await patchIn(capture, above, copy);
+    if (patch) {
+      return { patch, element };
+    }
+  }
+  return null;
 }
 
 // A browser that can't make WebP answers with another type.
@@ -252,24 +275,26 @@ async function imageOf(canvas) {
 
 // A photo of the page around a thing, taken by drawing the page's own elements again inside the browser. What is drawn
 // again is the element the page scrolls in: the body of a page that names no document type, the root of any other.
-// element is the one painted to find the thing in the copy, and isThing says it is the thing itself. The area, the pin
-// and the boxes are where the page has them. Returns nothing when the thing can't be found in the copy or the photo is
-// too big to keep.
+// The thing is found in the copy by painting element, or the nearest around it that paints anything, and isThing says
+// that element is the thing itself. The area, the pin and the boxes are where the page has them. Returns nothing when
+// none of them can be found in the copy or the photo is too big to keep.
 export async function photoOf({ element, area, pin, boxes, isThing, marks }) {
   const { snapdom } = await import('/_fusen/vendor/snapdom.js');
   const sizes = sizesOf(document);
   const clip = widened(area, sizes);
-  const capture = await capturedWith(snapdom, scrollerOf(document), { clip, element, marks });
-  const patch = await patchIn(capture, clip);
-  if (!patch) {
+  const elements = withHolders(element);
+  const capture = await capturedWith(snapdom, scrollerOf(document), { clip, elements, marks });
+  const found = await nearestPatch(capture, elements, clip);
+  if (!found) {
     return null;
   }
   const back = { x: -clip.x, y: -clip.y };
-  const seen = asShownWithin(element);
+  const seen = asShownWithin(found.element);
   const corner = { x: seen.left + scrollX - clip.x, y: seen.top + scrollY - clip.y };
   const lines = boxes.lines?.map((line) => moved(line, back));
   const real = { thing: moved(boxes.thing, back), ...(lines && { lines }) };
-  const placed = boxesInCopy(patch, { corner, boxes: real, isThing });
+  const isItself = isThing && found.element === element;
+  const placed = boxesInCopy(found.patch, { corner, boxes: real, isThing: isItself });
   const cut = areaAround(placed.thing, { x: pin.x + back.x, y: pin.y + back.y }, { screen: sizes.screen, page: clip });
   const { meta } = capture;
   const canvas = await painted(capture.url, {

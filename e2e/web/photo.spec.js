@@ -203,6 +203,22 @@ test('a removed part gets a photo of where it was, and another when it is back',
   expect(changes.map(({ photo }) => kindOf(photo))).toEqual(['gap', 'photo']);
 });
 
+// A row of a table paints nothing of its own: it shows in its cells.
+const rows = (row) => `<table><tbody><tr><td>Search</td></tr>${row}<tr><td>Mail</td></tr></tbody></table>`;
+
+test('a table row that is removed gets a photo of where it was', async ({ site }) => {
+  const { review } = await openWithComment(site, {
+    on: '#cause td',
+    cause: rows('<tr id="cause"><td>Checkout</td></tr>'),
+  });
+
+  site.write('report.html', report({ cause: rows('') }));
+
+  await expect.poll(() => countsOf(review, ASK)).toEqual([1]);
+  const { changes } = await review.thread(ASK);
+  expect(kindOf(changes[0].photo)).toBe('gap');
+});
+
 const slowIn = (month) => `<p id="cause">The <span>tax service</span> was slow in ${month}.</p>`;
 
 test('selected words that stay are no change, whatever else their sentence says now', async ({ site, page }) => {
