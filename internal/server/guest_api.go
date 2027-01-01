@@ -196,7 +196,6 @@ type guestComment struct {
 	ResolvedAt *store.Time         `json:"resolvedAt,omitempty"`
 	Mine       bool                `json:"mine"`
 	Photo      *store.Photo        `json:"photo,omitempty"`
-	IsAhead    bool                `json:"isAhead,omitempty"`
 }
 
 type guestThread struct {
@@ -205,17 +204,20 @@ type guestThread struct {
 	Replies []guestComment `json:"replies"`
 }
 
+// isAhead reports whether comment was written on a state of the page that the copy of this number doesn't have.
+func isAhead(comment *store.Comment, copyNumber int) bool {
+	return comment.AheadOf != 0 && comment.AheadOf >= copyNumber
+}
+
 // asGuest is comment as viewer gets it on a link to the copy of this number.
 func asGuest(comment store.Comment, viewer string, copyNumber int) guestComment {
 	status := store.CommentPosted
 	if comment.Status == store.CommentResolved {
 		status = store.CommentResolved
 	}
-	isAhead := comment.AheadOf != 0 && comment.AheadOf >= copyNumber
 	photo := comment.Photo
-	// An answer's photo shows its change, which this copy doesn't have. A first message's is all that says what it is
-	// about, so it stays.
-	if isAhead && comment.IsReply() {
+	// An answer's photo shows its change, which this copy doesn't have.
+	if isAhead(&comment, copyNumber) {
 		photo = nil
 	}
 	return guestComment{
@@ -232,7 +234,6 @@ func asGuest(comment store.Comment, viewer string, copyNumber int) guestComment 
 		ResolvedAt: comment.ResolvedAt,
 		Mine:       viewer != "" && comment.GuestID == viewer,
 		Photo:      photo,
-		IsAhead:    isAhead,
 	}
 }
 
@@ -276,6 +277,17 @@ func seenOf(version *store.Version) seenVersion {
 	}
 }
 
+// onCopy leaves out the threads started ahead of the copy of this number: a link to it is not told of them at all.
+// Must match onCopy in web/worker/rules.js.
+func onCopy(threads []store.Thread, copyNumber int) []store.Thread {
+	return slices.DeleteFunc(threads, func(thread store.Thread) bool { return isAhead(&thread.Comment, copyNumber) })
+}
+
+// linkThreads are the threads a wifi link to the copy of this number is told of.
+func (s *Server) linkThreads(pageID string, copyNumber int) []store.Thread {
+	return onCopy(s.sharedThreads(pageID, false), copyNumber)
+}
+
 func forPublic(comment store.Comment) store.Comment {
 	comment.HandoffID, comment.HandedAt = "", nil
 	// Nobody on a link is told the state an answer was written on, so no tab there takes its photo.
@@ -284,7 +296,7 @@ func forPublic(comment store.Comment) store.Comment {
 }
 
 func (s *Server) guestThreads(pageID, viewer string, copyNumber int) []guestThread {
-	public := s.sharedThreads(pageID, false)
+	public := s.linkThreads(pageID, copyNumber)
 	threads := make([]guestThread, 0, len(public))
 	for _, thread := range public {
 		view := guestThread{
@@ -315,7 +327,7 @@ func (s *Server) guestView(r *http.Request) (any, error) {
 	return map[string]any{
 		pageKey:    map[string]any{"id": page.ID, "title": page.Title},
 		"threads":  s.guestThreads(page.ID, viewer, version.Number),
-		"places":   s.guestPlaces(page.ID),
+		"places":   s.guestPlaces(page.ID, version.Number),
 		"people":   s.peopleSeen(page.ID, people.KeyOf(viewer)),
 		"agent":    agentView{State: sessions.Offline},
 		versionKey: seenOf(&version),
@@ -453,7 +465,9 @@ func (s *Server) isHidden(comment *store.Comment) bool {
 		return true
 	}
 	public, ok := sharedThread(&thread, false)
-	if !ok {
+	// With no copy the number is 0, and nothing is ahead of no copy.
+	version, _ := s.store.LatestVersion(thread.PageID)
+	if !ok || isAhead(&thread.Comment, version.Number) {
 		return true
 	}
 	return !slices.ContainsFunc(public.Replies, func(reply store.Comment) bool { return reply.ID == comment.ID }) &&

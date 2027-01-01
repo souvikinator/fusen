@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import jsQR from 'jsqr';
+import { expectHeldUntilPublished } from '../lib/held.js';
 import { expectMarked, reportPage } from '../lib/page-text.js';
 import { middleOf, pinsOf } from '../lib/pins.js';
 import { expect, PHONE, test } from '../lib/share-fixtures.js';
@@ -657,36 +658,28 @@ test('a guest of a page that changes by itself sees only the edit marked', async
 });
 
 // Someone on the link, with what tells where their pins are on the page.
-async function invite(join, link) {
+async function invite(join, link, watch) {
   const guest = collaborator(await join());
+  watch?.(guest.page);
   await visit(guest.page, link);
   const pin = (number) => guest.page.getByRole('button', { name: `Comment ${number}`, exact: true });
   return { ...guest, ...pinsOf({ page: guest.page, frame: guest.content, pin }) };
 }
 
-test('a comment made after an unpublished edit waits for the copy', async ({ site, sandbox, page, join }) => {
+test('a thread started on an unpublished version is told to no guest until it is published', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
   const review = await openReport(site, sandbox);
-  const guest = await invite(join, await shareOnWifi(page));
-  site.write('report.html', reportPage({ extra: '<p id="added">A second cache is next.</p>' }));
-  await expect(review.frame.locator('#added')).toBeVisible();
-
-  await review.leave('About the new part', { on: '#added', mode: 'Comment' });
-
-  await guest.page.getByRole('button', { name: /^Comments/ }).click();
-  const row = guest.page.getByRole('dialog', { name: 'Comments' }).locator('.citem');
-  await expect(row.locator('small')).toHaveText('On a newer version of this page');
-  await expect(guest.pins).toHaveCount(0);
-  await row.click();
-  await expect(guest.page.locator('.card .spot-gone'), 'it is news, not something that broke').toHaveClass(
-    'note spot-gone',
-  );
-  await guest.page.keyboard.press('Escape');
-
-  await sharePanel(page).pill.getByRole('button', { name: 'Publish', exact: true }).click();
-
-  await expect(guest.content.locator('#added')).toBeVisible();
-  await expect(guest.pins).toHaveCount(1);
-  await guest.expectPinIn(1, () => guest.boxOf('#added'));
+  const link = await shareOnWifi(page);
+  await expectHeldUntilPublished({
+    site,
+    page,
+    review,
+    invite: (watch) => invite(join, link, watch),
+  });
 });
 
 test("a guest's comment is pinned by its place for everyone", async ({ site, sandbox, page, join }) => {

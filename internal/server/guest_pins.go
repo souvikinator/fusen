@@ -9,8 +9,8 @@ import (
 )
 
 // guestPlaces are the copy's places of the threads a guest sees: all a guest is told about where the pins are.
-func (s *Server) guestPlaces(pageID string) map[string]store.Place {
-	return placesOf(s.sharedThreads(pageID, false), s.store.CopyPlaces(pageID))
+func (s *Server) guestPlaces(pageID string, copyNumber int) map[string]store.Place {
+	return placesOf(s.linkThreads(pageID, copyNumber), s.store.CopyPlaces(pageID))
 }
 
 // placesOf picks the places of these threads: a link is told of no other.
@@ -33,7 +33,12 @@ func (s *Server) guestReading(w http.ResponseWriter, r *http.Request) {
 		fail(s.log, w, r, err)
 		return
 	}
-	places := slices.Collect(maps.Values(s.guestPlaces(share.PageID)))
+	version, ok := s.store.LatestVersion(share.PageID)
+	if !ok {
+		fail(s.log, w, r, store.ErrNoVersion)
+		return
+	}
+	places := slices.Collect(maps.Values(s.guestPlaces(share.PageID, version.Number)))
 	if !slices.ContainsFunc(places, func(place store.Place) bool { return place.Reading == r.PathValue("reading") }) {
 		fail(s.log, w, r, store.ErrNoReading)
 		return

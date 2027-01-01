@@ -11,6 +11,5 @@
   "createdAt",
   "resolvedAt",
   "photo",
-  "mine",
-  "isAhead"
+  "mine"
 ]

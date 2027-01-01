@@ -695,13 +695,6 @@ const spotsOf = ({ points = {}, gone = [], away = [], marks = {} } = {}) => ({
 const warning = (words) => ({ words, isWarning: true });
 const quiet = (words) => ({ words, isWarning: false });
 
-test('a thread written ahead of the copy says so, whatever the page tells of its spot', () => {
-  const ahead = { id: 'c_1', anchor: { selector: '#p' }, isAhead: true };
-  const spots = spotsOf({ points: { c_1: null }, gone: ['c_1'] });
-  assert.deepEqual(spotNote(ahead, spots), quiet('On a newer version of this page'));
-  assert.equal(spotChange(ahead, spotsOf()), 'On a newer version of this page', 'it is never looked for');
-});
-
 test('a spot that the page can’t find is told apart from one that is hidden on it', () => {
   const onText = { id: 'c_1', anchor: { quote: 'The new retry line' } };
   const onElement = { id: 'c_1', anchor: { selector: '#chart' } };

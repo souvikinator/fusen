@@ -50,7 +50,7 @@ function usePins({ numbered, places, ui, frame, flash }) {
   const draftId = draftIdOf(ui);
   const { anchor: draftAnchor, place: draftPlace, reading: draftReading } = ui.composer ?? {};
   const shown = useMemo(
-    () => numbered.filter(({ thread }) => !thread.isAhead && (thread.status !== 'resolved' || thread.id === ui.openId)),
+    () => numbered.filter(({ thread }) => thread.status !== 'resolved' || thread.id === ui.openId),
     [numbered, ui.openId],
   );
   const named = useMemo(() => shown.map(({ thread }) => places[thread.id]).filter(Boolean), [shown, places]);
@@ -156,16 +156,14 @@ function useRevealOnPhone(isPhone, id, y, reveal) {
 }
 
 // openOf is the open thread beside its pin, or, when the page has no place for it, with no point: it opens all the same,
-// and moves to its pin if its spot comes back. The page has none for a thread it looked for and couldn't place, nor for
-// one that is ahead of the copy, which it is never asked about.
+// and moves to its pin if its spot comes back. The page has none for a thread it looked for and couldn't place.
 function openOf({ pins, numbered, openId, points }) {
   const pinned = pins.find(({ thread }) => thread.id === openId);
   if (pinned) {
     return pinned;
   }
   const unplaced = numbered.find(({ thread }) => thread.id === openId);
-  const hasNone = points[openId] === null || unplaced?.thread.isAhead;
-  return hasNone && unplaced ? { ...unplaced, point: null } : undefined;
+  return unplaced && points[openId] === null ? { ...unplaced, point: null } : undefined;
 }
 
 // viewFor is the view a card is placed for: where the page is, or where it will be while it's on its way to the open thread.

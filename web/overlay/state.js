@@ -173,7 +173,6 @@ export const NO_SPOTS = { points: {}, marks: new Map(), away: new Set(), gone: n
 // What the comment layer says about a spot that isn't as it was when the comment was made. It warns when the spot broke
 // or changed, not when it only says where the comment is.
 const SPOT_NOTES = {
-  ahead: { words: 'On a newer version of this page', isWarning: false },
   gone: { words: 'Can’t find this part on the page anymore', isWarning: true },
   away: { words: 'On another screen of this page', isWarning: false },
   removed: { words: 'This part was changed or removed', isWarning: true },
@@ -189,10 +188,6 @@ const SPOT_HIDDEN = { words: 'Its spot isn’t on the page now', isWarning: fals
 const hasSpot = (thread) => Boolean(thread.anchor?.quote || thread.anchor?.selector);
 
 function spotState(thread, { gone, away, marks }) {
-  // Its spot isn't on the copy shown here, so the page is never asked for it.
-  if (thread.isAhead) {
-    return 'ahead';
-  }
   if (!hasSpot(thread)) {
     return '';
   }

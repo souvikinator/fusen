@@ -18,6 +18,7 @@ import {
   RateLimiter,
   versionSeen,
   writeBuckets,
+  messagesIn,
 } from '../web/worker/rules.js';
 import aheadCases from './rules/guest-ahead.json' with { type: 'json' };
 import anchorCases from './rules/guest-anchor.json' with { type: 'json' };
@@ -121,16 +122,17 @@ test('a guest sees what they see on the wifi link', () => {
   }
 });
 
-test('a guest is given an answer’s photo like on the wifi link', () => {
+test('a guest is told of a thread and of an answer’s photo by the copy, like on the wifi link', () => {
   for (const { name, copy, thread, expect } of aheadCases) {
-    const [seen] = forViewer([thread], 'g1', false, copy);
-    const photos = [seen, ...seen.replies].flatMap((message) => message.photo?.id ?? []);
-    assert.deepEqual(photos, expect, name);
+    const messages = messagesIn(forViewer([thread], 'g1', false, copy));
+    const told = messages.map((message) => message.id);
+    const photos = messages.flatMap((message) => message.photo?.id ?? []);
+    assert.deepEqual({ told, photos }, expect, name);
   }
 });
 
 test('a guest gets exactly the shared fields', () => {
-  const worked = new Set(['mine', 'isAhead']);
+  const worked = new Set(['mine']);
   const copied = guestFields.filter((field) => !worked.has(field));
   assert.deepEqual([...GUEST_FIELDS].toSorted(byName), copied.toSorted(byName));
   const at = '2026-12-03T10:00:00.000Z';
@@ -157,7 +159,7 @@ test('a guest gets exactly the shared fields', () => {
     aheadOf: 2,
     replies: [{ id: 'c_2', author: 'user', createdAt: at }],
   };
-  const [seen] = forViewer([everything], 'g1', false, 2);
+  const [seen] = forViewer([everything], 'g1', false, 3);
   assert.deepEqual(Object.keys(seen).toSorted(byName), [...guestFields, 'replies'].toSorted(byName));
 });
 

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '../lib/local-worker.js';
+import { expectHeldUntilPublished } from '../lib/held.js';
 import { expectMarked, reportPage } from '../lib/page-text.js';
 import { middleOf, pinsOf } from '../lib/pins.js';
 import { PHONE } from '../lib/share-fixtures.js';
@@ -681,8 +682,11 @@ async function openShared(site, page) {
 }
 
 // Someone on the link, with what tells where their pins are on the page.
-async function invite(join, link) {
-  const guest = await arrive(join, link);
+async function invite(join, link, watch) {
+  const page = await join();
+  watch?.(page);
+  await visit(page, link);
+  const guest = collaborator(page);
   const pin = (number) => guest.page.getByRole('button', { name: `Comment ${number}`, exact: true });
   return { ...guest, ...pinsOf({ page: guest.page, frame: guest.content, pin }) };
 }
@@ -694,30 +698,19 @@ const hasPhoto = async (review, body) => {
 };
 const isLoaded = (image) => image.complete && image.naturalWidth > 0;
 
-test('on a Cloudflare link, a comment made after an unpublished edit waits for the copy', async ({
+test('on a Cloudflare link, a thread started on an unpublished version is told to nobody until it is published', async ({
   site,
   page,
   cloud: _cloud,
   join,
 }) => {
   const { review, link } = await openShared(site, page);
-  const guest = await invite(join, link);
-  site.write('report.html', reportPage({ extra: '<p id="added">A second cache is next.</p>' }));
-  await expect(review.frame.locator('#added')).toBeVisible();
-
-  await review.leave('About the new part', { on: '#added', mode: 'Comment' });
-
-  await guest.page.getByRole('button', { name: /^Comments/ }).click();
-  const row = guest.page.getByRole('dialog', { name: 'Comments' }).locator('.citem');
-  await expect(row.locator('small')).toHaveText('On a newer version of this page');
-  await expect(guest.pins).toHaveCount(0);
-  await guest.page.keyboard.press('Escape');
-
-  await sharePanel(page).pill.getByRole('button', { name: 'Publish', exact: true }).click();
-
-  await expect(guest.content.locator('#added')).toBeVisible();
-  await expect(guest.pins).toHaveCount(1);
-  await guest.expectPinIn(1, () => guest.boxOf('#added'));
+  await expectHeldUntilPublished({
+    site,
+    page,
+    review,
+    invite: (watch) => invite(join, link, watch),
+  });
 });
 
 test("on a Cloudflare link, a collaborator's comment is pinned by its place for everyone", async ({

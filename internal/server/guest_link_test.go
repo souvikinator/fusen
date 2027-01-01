@@ -32,14 +32,12 @@ func (g *guest) seen() linkView {
 	return view
 }
 
-func (v *linkView) ahead() []string {
-	ahead := []string{}
+func (v *linkView) told() []string {
+	told := make([]string, 0, len(v.Threads))
 	for _, thread := range v.Threads {
-		if thread.IsAhead {
-			ahead = append(ahead, thread.ID)
-		}
+		told = append(told, thread.ID)
 	}
-	return ahead
+	return told
 }
 
 func (v *linkView) placed() []string { return slices.Sorted(maps.Keys(v.Places)) }
@@ -95,7 +93,7 @@ func private(fields map[string]any) map[string]any {
 	return fields
 }
 
-func TestALinkHasThePlacesOfItsCopyAndSaysWhatIsAhead(t *testing.T) {
+func TestALinkIsNotToldOfAThreadStartedAheadOfItsCopy(t *testing.T) {
 	t.Parallel()
 	h, id, ana := sharedPage(t)
 	copied := h.liveSource(id)
@@ -103,19 +101,45 @@ func TestALinkHasThePlacesOfItsCopyAndSaysWhatIsAhead(t *testing.T) {
 	h.ownerPosts(id, private(placedOn(copied, "secret")))
 	h.write("plan.html", "<p>Total</p><p>New</p>")
 	early := h.ownerPosts(id, placedOn(h.liveSource(id), "early"))
+	h.putPhoto(id, early, photoBody(webpImage))
+	photo := h.photoOf(id, early).ID
+	// The file is put back as it was, and a tab takes the thread's place again: the copy's state now has one of it.
+	h.write("plan.html", "<p>Total</p>")
+	err := h.server.store.SetPlaces(id, &store.NewPlace{Source: copied, Reading: []byte(`[["early",false,true]]`)},
+		map[string]json.RawMessage{early: json.RawMessage(`{"from":0}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reading := h.server.store.CopyPlaces(id)[early].Reading
 
 	view := ana.seen()
-	if !slices.Equal(view.placed(), []string{public}) || view.Places[public].Source != copied {
-		t.Errorf("places = %+v", view.Places)
+	if !slices.Equal(view.told(), []string{public}) || !slices.Equal(view.placed(), []string{public}) {
+		t.Errorf("told %v, places %v, want only %s", view.told(), view.placed(), public)
 	}
-	if !slices.Equal(view.ahead(), []string{early}) {
-		t.Errorf("ahead = %v, want %s", view.ahead(), early)
+	for _, path := range []string{"api/photos/" + photo, "api/readings/" + reading} {
+		status, data := ana.request("GET", path, nil)
+		if status != http.StatusNotFound {
+			t.Errorf("%s: %d %s, want 404", path, status, data)
+		}
+	}
+	status := ana.post("api/comments", map[string]any{"body": "guessed", "parentId": early}, nil)
+	if status != http.StatusNotFound {
+		t.Errorf("a reply to a held thread: %d, want 404", status)
+	}
+	status, data := ana.request("DELETE", "api/comments/"+early, nil)
+	if status != http.StatusNotFound {
+		t.Errorf("deleting a held thread: %d %s, want 404", status, data)
 	}
 
-	status, _ := h.publish(id)
+	h.write("plan.html", "<p>Total</p><p>New</p>")
+	status, _ = h.publish(id)
 	view = ana.seen()
-	if status != http.StatusOK || !slices.Equal(view.placed(), []string{early}) || len(view.ahead()) != 0 {
-		t.Errorf("after publishing: %d, places %v, ahead %v", status, view.placed(), view.ahead())
+	if status != http.StatusOK || !slices.Equal(view.told(), []string{public, early}) {
+		t.Errorf("after publishing: %d, told %v", status, view.told())
+	}
+	status, data = ana.request("GET", "api/photos/"+photo, nil)
+	if status != http.StatusOK {
+		t.Errorf("its photo after publishing: %d %s", status, data)
 	}
 }
 

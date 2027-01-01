@@ -269,7 +269,7 @@ func loadFields(t *testing.T) []string {
 // guestKeys is the names of the fields a guest gets for comment, as sent.
 func guestKeys(t *testing.T, comment *store.Comment, viewer string) []string {
 	t.Helper()
-	data, err := json.Marshal(asGuest(*comment, viewer, comment.AheadOf))
+	data, err := json.Marshal(asGuest(*comment, viewer, comment.AheadOf+1))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -580,35 +580,42 @@ func TestIdleBucketsAreForgotten(t *testing.T) {
 	}
 }
 
-func TestAnAnswersPhotoMatchesTheSharedCases(t *testing.T) {
+func TestWhatALinkIsToldByTheCopyMatchesTheSharedCases(t *testing.T) {
 	t.Parallel()
+	type toldCase struct {
+		Told   []string `json:"told"`
+		Photos []string `json:"photos"`
+	}
 	type aheadCase struct {
 		Name   string       `json:"name"`
 		Copy   int          `json:"copy"`
 		Thread store.Thread `json:"thread"`
-		Expect []string     `json:"expect"`
+		Expect toldCase     `json:"expect"`
 	}
 	for _, c := range loadCases[aheadCase](t, "guest-ahead.json") {
-		got := []string{}
-		for _, message := range c.Thread.Messages() {
-			photo := asGuest(message, "g1", c.Copy).Photo
-			if photo != nil {
-				got = append(got, photo.ID)
+		got := toldCase{Told: []string{}, Photos: []string{}}
+		for _, thread := range onCopy([]store.Thread{c.Thread}, c.Copy) {
+			for _, message := range thread.Messages() {
+				view := asGuest(message, "g1", c.Copy)
+				got.Told = append(got.Told, view.ID)
+				if view.Photo != nil {
+					got.Photos = append(got.Photos, view.Photo.ID)
+				}
 			}
 		}
-		if !slices.Equal(got, c.Expect) {
-			t.Errorf("%s: photos %v, want %v", c.Name, got, c.Expect)
+		if !reflect.DeepEqual(got, c.Expect) {
+			t.Errorf("%s: told %+v, want %+v", c.Name, got, c.Expect)
 		}
 	}
 }
 
-func TestACommentIsAheadOfTheCopyItWasWrittenAfterAndOfOlderOnes(t *testing.T) {
+func TestAMessageIsAheadOfTheCopyItWasWrittenAfterAndOfOlderOnes(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		aheadOf, copy int
 		want          bool
 	}{{0, 1, false}, {1, 1, true}, {2, 1, true}, {1, 2, false}} {
-		got := asGuest(store.Comment{AheadOf: c.aheadOf}, "", c.copy).IsAhead
+		got := isAhead(&store.Comment{AheadOf: c.aheadOf}, c.copy)
 		if got != c.want {
 			t.Errorf("written ahead of copy %d, seen on copy %d: ahead = %v", c.aheadOf, c.copy, got)
 		}

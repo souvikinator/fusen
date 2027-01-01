@@ -543,7 +543,7 @@ test('a message that is withdrawn loses its photo', () => {
   assert.equal(root.photo, undefined);
 });
 
-test('a viewer is told the places of the threads they see, and what is ahead of the copy', () => {
+test('a viewer is told neither a thread started ahead of the copy nor its place', () => {
   const threads = [
     thread(comment('c_1', { aheadOf: 3 })),
     thread(comment('c_2', { author: 'user', guestId: 'phone', private: true, aheadOf: 2 })),
@@ -551,21 +551,20 @@ test('a viewer is told the places of the threads they see, and what is ahead of 
   const inbox = [entry('c_3', { place: place('waiting') }), entry('c_1', { place: place('older') })];
   const list = { threads: merge(threads, inbox), places: { c_1: place('one'), c_2: place('secret') }, inbox };
   const guest = viewOf(list, { viewer: 'ana', isOwner: false, version: 3, source: 's1' });
-  assert.deepEqual(guest.places, { c_1: place('one'), c_3: place('waiting') });
+  assert.deepEqual(guest.places, { c_3: place('waiting') });
   assert.deepEqual(
-    guest.threads.map((root) => [root.id, root.isAhead ?? false]),
-    [
-      ['c_1', true],
-      ['c_3', false],
-    ],
+    guest.threads.map((root) => root.id),
+    ['c_3'],
   );
   const phone = viewOf(list, { viewer: 'phone', isOwner: true, version: 2, source: 's1' });
-  assert.deepEqual(phone.places, { c_1: place('one'), c_2: place('secret'), c_3: place('waiting') });
+  assert.deepEqual(phone.places, { c_3: place('waiting') }, 'nor is the phone, which is on the link too');
   assert.deepEqual(
-    phone.threads.map((root) => root.isAhead ?? false),
-    [true, true, false],
-    'a comment ahead of a newer copy is ahead of this one too',
+    phone.threads.map((root) => root.id),
+    ['c_3'],
+    'a thread ahead of a newer copy is ahead of this one too',
   );
+  const published = viewOf(list, { viewer: 'ana', isOwner: false, version: 4, source: 's1' });
+  assert.deepEqual(published.places, { c_1: place('one'), c_3: place('waiting') });
 });
 
 test('a viewer is told no place taken on another state than the copy shows', () => {
