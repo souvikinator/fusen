@@ -337,7 +337,9 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
 
     return {
       post: action(async (body, { anchor, place, reading }, name, mode) => {
-        const send = (placed) => say(signed({ body, anchor, source, ...placed }, name), mode);
+        // The state an author's tab shows says whether their thread is ahead of the published copy. A link's is not.
+        const shown = IS_ON_LINK ? undefined : source;
+        const send = (placed) => say(signed({ body, anchor, source: shown, ...placed }, name), mode);
         const { id } = await sendPlaced(send, { place, reading }, copy);
         onPosted(id);
         dispatch({ type: 'posted' });
