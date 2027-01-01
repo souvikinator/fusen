@@ -101,18 +101,30 @@ func (s *Server) entryPlace(ctx context.Context, client *cloudflare.Client, entr
 	if entry.Place == nil {
 		return sent, nil
 	}
-	reading, err := s.store.ReadReading(entry.PageID, entry.Place.Reading)
-	if errors.Is(err, store.ErrNoReading) {
-		reading, err = fetchBlob(ctx, client, entry.PageID, cloudflare.BlobReadings, entry.Place.Reading)
+	reading, err := s.entryReading(ctx, client, entry)
+	if err == nil {
+		sent, err = newPlace(&placeRequest{Source: entry.Place.Source, Memory: entry.Place.Memory, File: entry.Place.File}, reading)
 	}
 	if err == nil {
-		sent, err = newPlace(&placeRequest{Source: entry.Place.Source, Memory: entry.Place.Memory}, reading)
+		err = s.readFileFor(entry.PageID, sent)
 	}
 	if err != nil && !isUnexpected(err) {
 		s.log.Info("skipped the place of a guest comment from cloudflare", "id", entry.ID, "page", entry.PageID, "why", err)
-		return sent, nil
+		sent, err = nil, nil
 	}
 	return sent, err
+}
+
+// entryReading is the reading an entry's place names; a place that names its file has none.
+func (s *Server) entryReading(ctx context.Context, client *cloudflare.Client, entry *cloudflare.Entry) ([]byte, error) {
+	if entry.Place.File != "" {
+		return nil, nil
+	}
+	reading, err := s.store.ReadReading(entry.PageID, entry.Place.Reading)
+	if errors.Is(err, store.ErrNoReading) {
+		return fetchBlob(ctx, client, entry.PageID, cloudflare.BlobReadings, entry.Place.Reading)
+	}
+	return reading, err
 }
 
 func (s *Server) takePhoneAction(entry *cloudflare.Entry) error {

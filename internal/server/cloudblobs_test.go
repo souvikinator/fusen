@@ -247,3 +247,40 @@ func TestAFailedRequestForAFileIsTriedAgain(t *testing.T) {
 		t.Errorf("places = %+v", places)
 	}
 }
+
+// A place that names its file has no reading to send to the Worker, or to fetch from it.
+func TestAPlaceThatNamesItsFileNeedsNoFileOnTheWorker(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	worker := newFakeWorker(t)
+	worker.connect(h.server)
+	id := h.open("plan.html", "<p>Total</p>")
+	source := h.liveSource(id)
+	placed := h.postFilePlaced(id, source)
+
+	status, out := h.publish(id, targetCloudflare)
+	if status != http.StatusOK || len(out.Missed) != 0 {
+		t.Fatalf("publish: %d %+v", status, out)
+	}
+	h.syncs()
+
+	entry := entryFor(id, "c_0000000a")
+	entry.Place = &store.Place{Source: source, File: aFile, Memory: json.RawMessage(`{"from":0}`)}
+	worker.write(entry)
+	h.syncs()
+
+	// A sync after the guest's comment sends the lists that hold its place too.
+	h.syncs()
+	worker.seen(func() {
+		if len(worker.blobs) != 0 || len(worker.places[id]) != 2 || worker.places[id]["c_0000000a"].File != aFile {
+			t.Errorf("blobs %d, places %+v", len(worker.blobs), worker.places[id])
+		}
+	})
+	copied := h.server.store.CopyPlaces(id)
+	if copied["c_0000000a"].File != aFile || copied["c_0000000a"].Reading != "" || copied[placed].File != aFile {
+		t.Errorf("places = %+v", copied)
+	}
+	if len(h.kept(id, "sources")) != 1 || len(h.kept(id, "readings")) != 0 {
+		t.Errorf("sources %v, readings %v", h.kept(id, "sources"), h.kept(id, "readings"))
+	}
+}

@@ -28,7 +28,9 @@ type blobRef struct{ kind, id string }
 func (l *cloudLists) named() map[blobRef]bool {
 	named := map[blobRef]bool{}
 	for _, place := range l.Places {
-		named[blobRef{cloudflare.BlobReadings, place.Reading}] = true
+		if place.Reading != "" {
+			named[blobRef{cloudflare.BlobReadings, place.Reading}] = true
+		}
 	}
 	for i := range l.Threads {
 		for _, message := range l.Threads[i].Messages() {

@@ -295,7 +295,7 @@ func (f *fakeWorker) hasBlobs(pageID string, threads, places any) bool {
 		f.t.Error(err)
 	}
 	for _, place := range lists.Places {
-		if f.blobs[pageID+"/readings/"+place.Reading] == nil {
+		if place.File == "" && f.blobs[pageID+"/readings/"+place.Reading] == nil {
 			return false
 		}
 	}
