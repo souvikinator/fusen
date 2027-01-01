@@ -90,5 +90,5 @@ export async function expectChangesForBoth({ site, page, review, guest }) {
   await expect(guest.card.locator('.views .lens:not(.off) .gapmark')).toBeVisible();
   await expectServed(guest.card);
   await guest.card.getByRole('button', { name: 'Show or hide the photo' }).click();
-  await expect(guest.card.locator('.shot')).toContainText('Removed, before and after');
+  await expect(guest.card.locator('.shot')).toContainText('Removed or moved, before and after');
 }

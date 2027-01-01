@@ -147,7 +147,7 @@ test('changes with and without an answer are counted and captioned alike', () =>
   const gone = photo('b', { isGap: true });
   const list = [change(TWO, T1), change(gone, T2, 'a1'), change(THREE, T3)];
   const { changes } = changesOf(thread([answer], { photo: ONE, changes: list }));
-  assert.equal(tagOf(changes, 2), 'Removed');
+  assert.equal(tagOf(changes, 2), 'Removed or moved');
   assert.equal(captionOf(changes), '3 changes, before and after');
 });
 
@@ -156,10 +156,10 @@ test('a change is named by its place, and a removal by what it is', () => {
   const removed = { after: photo('b', { isGap: true }) };
   assert.equal(tagOf([changed], 1), 'Changed');
   assert.equal(tagOf([changed, changed], 2), 'Change 2');
-  assert.equal(tagOf([changed, removed], 2), 'Removed');
+  assert.equal(tagOf([changed, removed], 2), 'Removed or moved');
   assert.equal(captionOf([changed]), '1 change, before and after');
   assert.equal(captionOf([removed, changed]), '2 changes, before and after');
-  assert.equal(captionOf([changed, removed]), 'Removed, before and after');
+  assert.equal(captionOf([changed, removed]), 'Removed or moved, before and after');
 });
 
 const shot = (mark, fields) => ({ width: 720, height: 600, mark, ...fields });

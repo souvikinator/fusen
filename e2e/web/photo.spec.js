@@ -107,7 +107,7 @@ test('the answer that removed the thing shows where it was', async ({ site, agen
   await expect.poll(() => photosOf(review)).toEqual(['photo', 'gap']);
 
   await review.showThread(1);
-  await expect(review.card.getByRole('button', { name: 'Removed' })).toBeVisible();
+  await expect(review.card.getByRole('button', { name: 'Removed or moved' })).toBeVisible();
   await review.card.getByRole('button', { name: 'After' }).click();
   await expect(shownLens(review).locator('.gapmark')).toBeVisible();
 });
@@ -195,7 +195,7 @@ test('a removed part gets a photo of where it was, and another when it is back',
   await expect.poll(() => countsOf(review, ASK)).toEqual([1]);
   await review.showThread(1);
   await review.card.getByRole('button', { name: 'Show or hide the photo' }).click();
-  await expect(review.card.locator('.shot')).toContainText('Removed, before and after');
+  await expect(review.card.locator('.shot')).toContainText('Removed or moved, before and after');
 
   site.write('report.html', report());
   await expect.poll(() => countsOf(review, ASK)).toEqual([2]);

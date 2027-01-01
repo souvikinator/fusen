@@ -204,7 +204,7 @@ test('comments, replies and published updates travel between the owner and a col
   await expect(guest.pins).toHaveText(['1', '2']);
   await expect(guest.page.getByRole('button', { name: 'Comment 2', exact: true })).toHaveClass(/removed/);
   await guest.page.getByRole('button', { name: /^Comments, 2 open/ }).click();
-  const gone = guest.page.getByRole('button', { name: 'This part was changed or removed' });
+  const gone = guest.page.getByRole('button', { name: 'This part was removed or moved' });
   await expect(gone).toHaveCount(1);
   await expect(gone).toContainText('I do, from the runbook.');
 });

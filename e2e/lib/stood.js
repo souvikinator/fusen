@@ -5,7 +5,7 @@ import { pinsOf } from './pins.js';
 import { sharePanel } from './sharing.js';
 
 const BODY = 'Is this still the plan?';
-const REMOVED = 'This part was changed or removed';
+const REMOVED = 'This part was removed or moved';
 
 const pageOf = (middle) => `<!doctype html><title>Latency RCA</title>
 <style>body{font:16px/1.6 system-ui;margin:40px}</style>

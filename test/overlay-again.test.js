@@ -489,12 +489,52 @@ test('a saved place without a reading or a memory counts as no place', () => {
 });
 
 // The thing as it is found once the page was edited and says these texts.
-function findAfterEdit(before, index, after) {
+function findAfterEdit(before, index, after, saidBefore = []) {
   const page = pageSaying(...before);
   const { memory, pieces } = rememberOn(page, { element: page.paragraphs[index] });
-  const thing = thingFrom({ source: 'one', memory }, pieces);
+  const thing = thingFrom({ source: 'one', memory: { ...memory, was: saidBefore } }, pieces);
   return findAgain(thing, pageSaying(...after).index, { ...PAGE, file: 'two', commented: new Set() });
 }
+
+const textOf = (element) => element?.childNodes[0].data;
+const gapBetween = ({ gap }) => [textOf(gap?.above), textOf(gap?.below)];
+
+test('after an edit that moved a text, its comment stays between the texts that stayed', () => {
+  const before = ['Intro', 'Rent', 'Food', 'Travel', 'Outro'];
+  const after = ['Intro', 'Food', 'Travel', 'Rent', 'Outro'];
+  assert.deepEqual(gapBetween(findAfterEdit(before, 1, after)), ['Intro', 'Food']);
+  assert.equal(textOf(findAfterEdit(before, 2, after).element), 'Food', 'what stayed has its own');
+});
+
+test('after an edit that moved a whole part, a comment inside it stays where the part stood', () => {
+  const part = ['Costs', 'Rent', 'Food'];
+  const rest = ['Risks', 'The rollback is slow', 'The queue is full', 'The cache is cold'];
+  const found = findAfterEdit(['Plan', ...part, ...rest, 'End'], 2, ['Plan', ...rest, ...part, 'End']);
+  assert.deepEqual(gapBetween(found), ['Plan', 'Risks']);
+});
+
+test('after an edit, other words on the spot are the thing, though its own words are elsewhere now', () => {
+  const before = ['Draft', 'Save', 'Discard', 'Settings', 'Reset', 'Apply'];
+  const after = ['Draft', 'Save', 'Send', 'Settings', 'Reset', 'Discard', 'Apply'];
+  const found = findAfterEdit(before, 2, after);
+  assert.equal(found.gap, undefined);
+  assert.equal(textOf(found.element), 'Send');
+});
+
+test('after an edit that rewrote the lines around it too, the new line in its place is the thing', () => {
+  const before = ['Intro', 'Save the draft', 'Discard', 'Reset all fields', 'Outro'];
+  const after = ['Intro', 'Save it now', 'Send', 'Reset the form', 'Outro', 'Discard'];
+  assert.equal(textOf(findAfterEdit(before, 2, after).element), 'Send');
+});
+
+test('after an edit that undid a rewording, what the thing said before is the thing, though it was elsewhere too', () => {
+  const reworded = ['Draft', 'Save', 'Send', 'Settings', 'Reset', 'Discard', 'Apply'];
+  const undone = ['Draft', 'Save', 'Discard', 'Settings', 'Reset', 'Apply'];
+  const gap = findAfterEdit(reworded, 2, undone);
+  assert.deepEqual(gapBetween(gap), ['Save', 'Settings'], 'a text that never was the thing');
+  const found = findAfterEdit(reworded, 2, undone, ['Discard']);
+  assert.equal(textOf(found.element), 'Discard');
+});
 
 test('a thing that is gone stands as far down its gap as it stood between the things that stayed', () => {
   const before = ['Intro', 'Aaaa', 'Bbbb', 'Cccc', 'Outro'];

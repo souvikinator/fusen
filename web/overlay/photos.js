@@ -86,17 +86,20 @@ export function photoBook() {
   };
 }
 
+// Nothing stands where the thing stood. Whether the same words are elsewhere on the page now is not told.
+const REMOVED = 'Removed or moved';
+
 // What the tag on the answer that made change number k says.
 export function tagOf(changes, k) {
   if (changes[k - 1].after.isGap) {
-    return 'Removed';
+    return REMOVED;
   }
   return changes.length === 1 ? 'Changed' : `Change ${k}`;
 }
 
 // What the folded photo of a thread with changes says.
 export function captionOf(changes) {
-  const what = changes.at(-1).after.isGap ? 'Removed' : plural(changes.length, 'change');
+  const what = changes.at(-1).after.isGap ? REMOVED : plural(changes.length, 'change');
   return `${what}, before and after`;
 }
 

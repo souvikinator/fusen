@@ -14,7 +14,7 @@ const pageOf = (...sections) => `<!doctype html><title>Rollout</title>
 <main><h1>Rollout plan</h1>${sections.join('\n')}</main>`;
 
 const GONE = 'Can’t find this part on the page anymore';
-const REMOVED = 'This part was changed or removed';
+const REMOVED = 'This part was removed or moved';
 
 async function openPage(site, ...sections) {
   site.write('plan.html', pageOf(...sections));
@@ -125,16 +125,58 @@ test('a pin stays on its spot when the words there are rewritten', async ({ site
   await review.expectPinOn(3, 'Four thousand requests a day.');
 });
 
-test('a pin follows its text when sections swap places', async ({ site }) => {
-  const review = await openPage(site, COST, WATCH, SCHEMA);
-  await review.click('One new column.');
+test('the pin of a section that is moved stays where it stood, and comes back with the section', async ({ site }) => {
+  const review = await openPage(site, COST, WATCH, SCHEMA, NEXT);
   await review.select('Four thousand requests a day.');
+  await review.click('One new column.');
 
-  review.edit(SCHEMA, WATCH, COST);
+  review.edit(SCHEMA, COST, WATCH, NEXT);
 
   await expect(review.frame.locator('h2').first()).toHaveText('Schema');
-  await review.expectPinOn(1, 'One new column.');
-  await review.expectPinOn(2, 'Four thousand requests a day.');
+  await expect(review.pin(2)).toHaveClass(/removed/);
+  await expect(async () => {
+    const { y, height } = await review.pin(2).boundingBox();
+    const above = await review.on('Then the clients.').boundingBox();
+    const below = await review.on('Next steps').boundingBox();
+    expect(y + height).toBeGreaterThanOrEqual(above.y + above.height);
+    expect(y + height).toBeLessThanOrEqual(below.y);
+  }).toPass();
+  await expect(review.pin(1)).not.toHaveClass(/removed|changed/);
+  await review.expectPinOn(1, 'Four thousand requests a day.');
+  await review.openList();
+  await expect(review.list.getByRole('button', { name: REMOVED })).toHaveCount(1);
+  await review.page.keyboard.press('Escape');
+
+  review.edit(COST, WATCH, SCHEMA, NEXT);
+
+  await expect(review.pin(2)).not.toHaveClass(/removed/);
+  await review.expectPinOn(2, 'One new column.');
+});
+
+// A list that a script draws from its data, in the order it was last asked for.
+const DRAWN = `<section class="s"><h2>Sizes</h2><button type="button" id="turn">Largest first</button><ul id="sizes"></ul>
+<script>
+  const sizes = ['Alpha is small', 'Mid is medium', 'Zeta is large'];
+  const list = document.getElementById('sizes');
+  const draw = (lines) => list.replaceChildren(...lines.map((line) => Object.assign(document.createElement('li'), { textContent: line })));
+  draw(sizes);
+  document.getElementById('turn').addEventListener('click', () => draw(sizes.toReversed()));
+</script></section>`;
+
+test('a line that a script draws keeps its pin after an edit, in whatever order the script draws it', async ({
+  site,
+}) => {
+  const review = await openPage(site, DRAWN, NEXT);
+  await review.on('Largest first').click();
+  await expect(review.frame.locator('li').first()).toHaveText('Zeta is large');
+  await review.click('Zeta is large');
+
+  review.edit(DRAWN, section('Next steps', 'Ask the data team.', 'Pick another date.'));
+
+  await expect(review.on('Pick another date.')).toBeVisible();
+  await expect(review.frame.locator('li').first()).toHaveText('Alpha is small');
+  await review.expectPinOn(1, 'Zeta is large');
+  await expect(review.pin(1)).not.toHaveClass(/removed|changed/);
 });
 
 test('a comment whose saved place only holds other parts loses its pin with its text', async ({ site }) => {
@@ -171,8 +213,11 @@ test('a comment on one common word is marked as removed with its paragraph, thou
   await expect(review.list.getByRole('button', { name: REMOVED })).toHaveCount(1);
   await page.keyboard.press('Escape');
 
-  // Its paragraph comes back in another place: the pin is on its word there, not on the same word elsewhere.
+  // Its paragraph comes back in another place: the pin stays where it was until the paragraph is there again.
   review.edit(COST, cache, slow);
+  await expect(review.on('Second, the rollback is slow.')).toBeVisible();
+  await expect(review.pin(1)).toHaveClass(/removed/);
+  review.edit(COST, slow, cache);
   await expect(review.pin(1)).not.toHaveClass(/removed/);
   await review.expectPinOn(1, 'Second, the rollback is slow.');
 });

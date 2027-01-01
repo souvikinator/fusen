@@ -728,7 +728,7 @@ test('a spot on another screen, and one that changed, say so whether or not they
   assert.deepEqual(spotNote(onText, away), quiet('On another screen of this page'));
   assert.equal(spotChange(onText, away), 'On another screen of this page');
   const notes = {
-    removed: 'This part was changed or removed',
+    removed: 'This part was removed or moved',
     changed: 'This part changed since the comment',
     unsure: 'Another copy of this part was added or removed, so it may be about the one beside it',
   };

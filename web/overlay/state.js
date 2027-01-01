@@ -175,7 +175,7 @@ export const NO_SPOTS = { points: {}, marks: new Map(), away: new Set(), gone: n
 const SPOT_NOTES = {
   gone: { words: 'Can’t find this part on the page anymore', isWarning: true },
   away: { words: 'On another screen of this page', isWarning: false },
-  removed: { words: 'This part was changed or removed', isWarning: true },
+  removed: { words: 'This part was removed or moved', isWarning: true },
   changed: { words: 'This part changed since the comment', isWarning: true },
   unsure: {
     words: 'Another copy of this part was added or removed, so it may be about the one beside it',
