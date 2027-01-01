@@ -21,6 +21,7 @@ import {
   writeBuckets,
 } from '../web/worker/rules.js';
 import aheadCases from './rules/guest-ahead.json' with { type: 'json' };
+import answerCases from './rules/guest-answers.json' with { type: 'json' };
 import anchorCases from './rules/guest-anchor.json' with { type: 'json' };
 import askCases from './rules/guest-asks.json' with { type: 'json' };
 import countCases from './rules/guest-count.json' with { type: 'json' };
@@ -276,5 +277,13 @@ test('a place that names its file names no reading', () => {
 test('a guest’s photo is of the copy the link shows, like on the wifi link', () => {
   for (const { name, sent, copy, expect } of photoSourceCases) {
     assert.equal(ofCopy({ source: sent }, copy).source, expect, name);
+  }
+});
+
+test('a change names no answer a link isn’t told of, like on the wifi link', () => {
+  for (const { name, isOwner, thread, expect } of answerCases) {
+    const [seen] = forViewer([thread], 'g1', isOwner, 1);
+    const answers = seen.changes.map((change) => change.answer ?? '');
+    assert.deepEqual(answers, expect, name);
   }
 });

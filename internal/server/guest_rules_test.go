@@ -646,3 +646,24 @@ func TestAGuestsPhotoIsOfTheCopyAsTheSharedCasesSay(t *testing.T) {
 		}
 	}
 }
+
+// A link must not learn from a change that there is an answer it isn't told of.
+func TestTheAnswersAChangeNamesMatchTheSharedCases(t *testing.T) {
+	t.Parallel()
+	type answerCase struct {
+		Name    string       `json:"name"`
+		IsOwner bool         `json:"isOwner"`
+		Thread  store.Thread `json:"thread"`
+		Expect  []string     `json:"expect"`
+	}
+	for _, c := range loadCases[answerCase](t, "guest-answers.json") {
+		shared, _ := sharedThread(&c.Thread, c.IsOwner)
+		got := []string{}
+		for _, change := range asGuest(shared.Comment, "g1", 1).Changes {
+			got = append(got, change.Answer)
+		}
+		if !slices.Equal(got, c.Expect) {
+			t.Errorf("%s: answers %q, want %q", c.Name, got, c.Expect)
+		}
+	}
+}

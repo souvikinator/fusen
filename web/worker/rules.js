@@ -466,10 +466,16 @@ export function find(threads, id) {
 const isPrivateIn = (comment, thread) => Boolean(comment.private || thread.private);
 
 // Hidden when nothing public is left, so guests never learn a private reply exists.
+// A change names no answer the replies don't have: the name alone would tell of a private one. It must match
+// withoutUntold in internal/server/guest_api.go (test/rules/guest-answers.json).
+const withoutUntold = (changes, replies) =>
+  changes.map(({ answer, ...change }) => (replies.some(({ id }) => id === answer) ? { ...change, answer } : change));
+
 function sharedPart(thread) {
   const replies = thread.replies.filter((reply) => !isPrivateIn(reply, thread));
   const isShown = !isPrivateIn(thread, thread) && (!thread.withdrawn || replies.length > 0);
-  return isShown ? { ...thread, replies } : null;
+  const changes = thread.changes && withoutUntold(thread.changes, replies);
+  return isShown ? { ...thread, replies, ...(changes && { changes }) } : null;
 }
 
 // The only fields of a comment a guest receives. Listing them, instead of removing the owner-only
