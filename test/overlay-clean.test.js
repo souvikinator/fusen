@@ -191,7 +191,10 @@ test('a place from the page is kept only whole and with its reading', () => {
 
 test('places taken again are kept with a source, a reading and memories that are objects', () => {
   const sent = { source: 'abc', reading: READING, memories: { c_1: { from: 0 }, c_2: 'there', c_3: [] }, extra: 1 };
-  assert.deepEqual(cleanPlaces(sent), { source: 'abc', reading: READING, memories: { c_1: { from: 0 } } });
+  const kept = { source: 'abc', reading: READING, memories: { c_1: { from: 0 } }, isStood: false };
+  assert.deepEqual(cleanPlaces(sent), kept);
+  assert.deepEqual(cleanPlaces({ ...sent, isStood: true }), { ...kept, isStood: true });
+  assert.deepEqual(cleanPlaces({ ...sent, isStood: 'yes' }), kept);
   for (const message of [
     { ...sent, source: '' },
     { ...sent, reading: {} },

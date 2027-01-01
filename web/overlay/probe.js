@@ -1,4 +1,12 @@
-import { commentedBy, pointInGap, remember, rememberedAfter, thingFrom, writtenPieces } from './again.js';
+import {
+  commentedBy,
+  pointInGap,
+  remember,
+  rememberedAfter,
+  rememberStood,
+  thingFrom,
+  writtenPieces,
+} from './again.js';
 import { anchorFromSelection, elementOfHit, textIndex } from './anchors.js';
 import {
   changed,
@@ -199,6 +207,34 @@ function rememberedAgain({ thread, hit, index }, thing, page) {
   return next && rememberedAfter(thing, next);
 }
 
+// Each place that was taken is told with the others in its reading.
+function sendPlaces(taken, source, { isStood }) {
+  const byReading = Map.groupBy(taken, ({ next }) => next.pieces);
+  for (const [reading, together] of byReading) {
+    const memories = Object.fromEntries(together.map(({ id, next }) => [id, next.memory]));
+    send('places', { source, reading, memories, isStood });
+  }
+}
+
+// A thing that is gone is told where it stood, once for each state: a link has neither what the thing was nor the state
+// it was seen on.
+function learnGaps(found, page) {
+  const untold = found
+    .map((spot) => ({ spot, thing: known.get(spot.thread.id) }))
+    .filter(({ spot: { hit }, thing }) => thing && hit.gap)
+    .filter(({ thing: { place } }) => place.source !== page.file && place.stood?.source !== page.file);
+  const taken = untold
+    .map(({ spot, thing }) => {
+      const next = rememberStood(spot.hit, thing.place.memory, spot.index, page);
+      return { id: spot.thread.id, thing, next };
+    })
+    .filter(({ next }) => next);
+  for (const { thing } of taken) {
+    thing.place = { ...thing.place, stood: { source: page.file } };
+  }
+  sendPlaces(taken, page.file, { isStood: true });
+}
+
 // A memory is of one state of the page's source. Once the source is another, the thing is remembered again where it is
 // first surely found. What a click or the page itself changes moves no memory: a pin would wander from one screen to the
 // next that looks like it. A comment from before things were remembered is remembered where it is first found.
@@ -217,11 +253,7 @@ function learn(found, page) {
     thing.place = { source: next.source, memory: next.memory };
     thing.old = readingFrom(next.pieces);
   }
-  const byReading = Map.groupBy(retaken, ({ next }) => next.pieces);
-  for (const [pieces, together] of byReading) {
-    const memories = Object.fromEntries(together.map(({ id, next }) => [id, next.memory]));
-    send('places', { source: page.file, reading: pieces, memories });
-  }
+  sendPlaces(retaken, page.file, { isStood: false });
 }
 
 function findSpots() {
@@ -235,6 +267,7 @@ function findSpots() {
   });
   state.found = looked.filter(({ hit }) => hit);
   learn(state.found, page);
+  learnGaps(state.found, page);
   const marks = state.found
     .filter(({ thread }) => isPosted(thread))
     .map(({ thread, hit }) => [thread.id, markOf(hit, thread.anchor)]);

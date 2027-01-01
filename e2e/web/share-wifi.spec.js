@@ -9,6 +9,7 @@ import {
   expectOnlyACommentToPublish,
   expectResolvedNeverPublished,
 } from '../lib/held.js';
+import { A_DRAWN_BAR, A_SECTION, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
 import { expectMarked, reportPage } from '../lib/page-text.js';
 import { middleOf, pinsOf } from '../lib/pins.js';
 import { expect, PHONE, test } from '../lib/share-fixtures.js';
@@ -696,6 +697,17 @@ for (const [name, expectation] of [
   test(`a thread started on an unpublished version ${name}`, async ({ site, sandbox, page, join }) => {
     const { review, invite: someone } = await openOnWifi({ site, sandbox, page, join });
     await expectation({ site, page, review, invite: someone });
+  });
+}
+
+for (const [name, thing] of [
+  ['a section', A_SECTION],
+  ['a bar that a script draws', A_DRAWN_BAR],
+]) {
+  test(`${name} that is removed is pinned where it stood for the guest too`, async ({ site, sandbox, page, join }) => {
+    const review = await openReport(site, sandbox, thing.whole);
+    const guest = await invite(join, await shareOnWifi(page));
+    await expectRemovedPartPinnedForBoth({ site, sandbox, page, review, guest, thing });
   });
 }
 

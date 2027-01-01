@@ -67,10 +67,10 @@ export function cleanRemembered(message) {
 }
 
 // The places the page took again, all in one reading.
-export function cleanPlaces({ source, reading, memories }) {
+export function cleanPlaces({ source, reading, memories, isStood }) {
   const kept = isObject(memories) ? Object.entries(memories).filter(([, memory]) => isObject(memory)) : [];
   return isSource(source) && cleanReading(reading) && kept.length > 0
-    ? { source, reading, memories: Object.fromEntries(kept) }
+    ? { source, reading, memories: Object.fromEntries(kept), isStood: isStood === true }
     : null;
 }
 

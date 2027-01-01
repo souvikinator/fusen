@@ -46,9 +46,9 @@ async function keepPlaces(places, flash) {
     return;
   }
   try {
-    const { source, reading, memories } = places;
+    const { source, reading, memories, isStood } = places;
     const content = await travellingFor(source, reading);
-    await request('PUT', `${PAGE_API}/places`, { source, memories, ...content });
+    await request('PUT', `${PAGE_API}/places`, { source, memories, isStood, ...content });
   } catch (error) {
     if (error.code === STALE) {
       return;

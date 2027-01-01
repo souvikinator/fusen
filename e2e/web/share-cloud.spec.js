@@ -8,6 +8,7 @@ import {
   expectOnlyACommentToPublish,
   expectResolvedNeverPublished,
 } from '../lib/held.js';
+import { A_SECTION, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
 import { expectMarked, reportPage } from '../lib/page-text.js';
 import { middleOf, pinsOf } from '../lib/pins.js';
 import { PHONE } from '../lib/share-fixtures.js';
@@ -680,8 +681,8 @@ test('a link that ran out is simply off, and turning it on brings it back', asyn
 });
 
 // A page with no comments, out on Cloudflare.
-async function openShared(site, page) {
-  site.write('report.html', reportPage());
+async function openShared(site, page, text = reportPage()) {
+  site.write('report.html', text);
   const review = await site.open('report.html', { title: 'Rollout plan' });
   return { review, link: await shareOnCloudflare(page) };
 }
@@ -739,6 +740,18 @@ for (const [name, expectation] of [
     await expectation({ site, page, review, invite: someone });
   });
 }
+
+test('on a Cloudflare link, a section that is removed is pinned where it stood for the guest too', async ({
+  site,
+  sandbox,
+  page,
+  cloud: _cloud,
+  join,
+}) => {
+  const { review, link } = await openShared(site, page, A_SECTION.whole);
+  const guest = await invite(join, link);
+  await expectRemovedPartPinnedForBoth({ site, sandbox, page, review, guest, thing: A_SECTION });
+});
 
 test("on a Cloudflare link, a collaborator's comment is pinned by its place for everyone", async ({
   site,
