@@ -46,6 +46,39 @@ func (s *Store) keepPlaces(d *state, pageID string, taken *NewPlace, memories ma
 	return nil
 }
 
+// keepStood keeps where the things of memories stood on the state of taken, beside their places on other states. A
+// comment without such a place is skipped: nothing of its thing is gone.
+func (s *Store) keepStood(d *state, pageID string, taken *NewPlace, memories map[string]json.RawMessage) error {
+	stood := Place{Source: taken.Source, File: taken.File}
+	if taken.File == "" {
+		var err error
+		stood.Reading, err = s.layout.writeReading(pageID, taken.Reading)
+		if err != nil {
+			return err
+		}
+	}
+	latest := d.latestVersion(pageID)
+	isCopys := latest != nil && latest.Source == taken.Source
+	for commentID, memory := range memories {
+		place, isPlaced := d.Places[pageID][commentID]
+		if !isPlaced || place.Source == taken.Source {
+			continue
+		}
+		beside := stood
+		beside.Memory = memory
+		place.Stood = &beside
+		d.Places[pageID][commentID] = place
+		if !isCopys {
+			continue
+		}
+		if d.CopyPlaces[pageID] == nil {
+			d.CopyPlaces[pageID] = map[string]Place{}
+		}
+		d.CopyPlaces[pageID][commentID] = beside
+	}
+	return nil
+}
+
 // keepSource keeps the page as it was in the state of a place's source, once: from the page's file if that is in the
 // state, else from the published copy of it.
 func (s *Store) keepSource(d *state, pageID string, taken *NewPlace) error {
@@ -106,13 +139,17 @@ func (d *state) dropPlace(pageID, commentID string) {
 	}
 }
 
-// placesOn are the places a copy of this state of the page has: those taken on it. A link is told no other, since the
-// reading of another state holds text the copy may not have.
+// placesOn are the places a copy of this state of the page has: those taken on it, and where things stood on it that are
+// gone there. A link is told no other, since the reading of another state holds text the copy may not have.
 func (d *state) placesOn(pageID, source string) map[string]Place {
 	places := map[string]Place{}
 	for commentID, place := range d.Places[pageID] {
-		if place.Source == source {
+		switch {
+		case place.Source == source:
+			place.Stood = nil
 			places[commentID] = place
+		case place.Stood != nil && place.Stood.Source == source:
+			places[commentID] = *place.Stood
 		}
 	}
 	return places
@@ -138,6 +175,18 @@ func (s *Store) PlacesOn(pageID, source string) map[string]Place {
 // SetPlaces keeps the places a tab took again, all in one reading: that of taken, whose Memory is not used. An id that
 // opens no thread of this page is skipped: the thread may have been deleted meanwhile.
 func (s *Store) SetPlaces(pageID string, taken *NewPlace, memories map[string]json.RawMessage) error {
+	return s.setOnThreads(pageID, taken, memories, s.keepPlaces)
+}
+
+// SetStood keeps where a tab found that things it does not find stood, as SetPlaces keeps those it finds.
+func (s *Store) SetStood(pageID string, taken *NewPlace, memories map[string]json.RawMessage) error {
+	return s.setOnThreads(pageID, taken, memories, s.keepStood)
+}
+
+func (s *Store) setOnThreads(
+	pageID string, taken *NewPlace, memories map[string]json.RawMessage,
+	keep func(*state, string, *NewPlace, map[string]json.RawMessage) error,
+) error {
 	return s.write(func(d *state) ([]string, error) {
 		if d.Pages[pageID] == nil {
 			return nil, ErrNoPage
@@ -152,7 +201,7 @@ func (s *Store) SetPlaces(pageID string, taken *NewPlace, memories map[string]js
 		if len(roots) == 0 {
 			return nil, nil
 		}
-		return []string{pageID}, s.keepPlaces(d, pageID, taken, roots)
+		return []string{pageID}, keep(d, pageID, taken, roots)
 	})
 }
 
@@ -211,6 +260,9 @@ func (d *state) usedReadings(pageID string) map[string]bool {
 	for _, places := range []map[string]Place{d.Places[pageID], d.CopyPlaces[pageID]} {
 		for _, place := range places {
 			used[place.Reading+readingBlobs.suffix] = true
+			if place.Stood != nil {
+				used[place.Stood.Reading+readingBlobs.suffix] = true
+			}
 		}
 	}
 	return used

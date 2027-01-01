@@ -135,9 +135,11 @@ type placesRequest struct {
 	Reading  json.RawMessage            `json:"reading"`
 	File     string                     `json:"file"`
 	Memories map[string]json.RawMessage `json:"memories"`
+	// IsStood says that the memories are of where things stood on Source, which the tab does not find there.
+	IsStood bool `json:"isStood"`
 }
 
-// putPlaces keeps the places the owner's tab took again, if the page's file is still what the tab took them on.
+// putPlaces keeps the places the owner's tab took again, or where it found gone things stood, if the page's file is still what the tab took them on.
 func (s *Server) putPlaces(r *http.Request) (any, error) {
 	var req placesRequest
 	err := decode(r, &req)
@@ -166,7 +168,11 @@ func (s *Server) putPlaces(r *http.Request) (any, error) {
 		return nil, errStale
 	}
 	taken := &store.NewPlace{Source: source, Reading: req.Reading, File: req.File, HTML: html}
-	err = s.store.SetPlaces(page.ID, taken, req.Memories)
+	keep := s.store.SetPlaces
+	if req.IsStood {
+		keep = s.store.SetStood
+	}
+	err = keep(page.ID, taken, req.Memories)
 	if err != nil {
 		return nil, err
 	}

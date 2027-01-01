@@ -107,11 +107,15 @@ type Anchor = json.RawMessage
 // Place is how a comment's thing is remembered on one state of the page's source. Memory says where in the page's text
 // there the thing is, in the overlay's shape. Reading names that text, saved; where it is just what the file of Source
 // says, it is not saved, and File is its fingerprint. A place has one of the two.
+//
+// Stood is where the thing stood on the state it names, while it is not found there: a copy of that state has this
+// place in place of the thing's, which it could do nothing with.
 type Place struct {
 	Source  string          `json:"source"`
 	Reading string          `json:"reading,omitempty"`
 	File    string          `json:"file,omitempty"`
 	Memory  json.RawMessage `json:"memory"`
+	Stood   *Place          `json:"stood,omitempty"`
 }
 
 // Box is a box in a photo, in shares of the photo.
