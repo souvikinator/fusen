@@ -13,6 +13,7 @@ import {
   pointInGap,
   remember,
   rememberedAfter,
+  rememberStood,
   sameWords,
   saysTheSame,
   surroundingsOf,
@@ -513,4 +514,95 @@ test('the pin of a thing that is gone stands its share of the way down from the 
   const [above, below] = [paragraph(80, 100), paragraph(400, 420)];
   const gap = { above, below, x: 0.5, y: 0.25, isBesideBefore: false };
   assert.equal(pointInGap({ gap }).y, 175);
+});
+
+const pageOf = (file) => ({ file, isWritten: () => true, commented: new Set() });
+const THREE = ['Rent', 'Food and drinks', 'Travel'];
+const lookFor = ({ source, memory, pieces }, { index }, file) =>
+  findAgain(thingFrom({ source, memory }, structuredClone(pieces)), index, pageOf(file));
+const gapTexts = ({ gap: { above, below, ...rest } }) => ({
+  ...rest,
+  above: above?.childNodes[0].data,
+  below: below?.childNodes[0].data,
+});
+
+// A thing remembered on state one, removed on state two, and where it stood there.
+function removed(index = 1) {
+  const before = pageSaying(...THREE);
+  const taken = structuredClone(rememberOn(before, { element: before.paragraphs[index] }));
+  const now = pageSaying(...THREE.toSpliced(index, 1));
+  const gap = lookFor(taken, now, 'two');
+  const stood = structuredClone(rememberStood(gap, taken.memory, now.index, pageOf('two')));
+  return { taken, gap, stood };
+}
+
+test('where a removed thing stood gives the same gap again, on the same state alone', () => {
+  const { taken, gap, stood } = removed();
+  assert.deepEqual(gapTexts(gap), { above: 'Rent', below: 'Travel', x: 0.1, y: 0.5, isBesideBefore: true });
+  assert.equal(stood.source, 'two');
+  assert.deepEqual(stood.memory, {
+    box: null,
+    stood: { before: 0, after: 1, y: gap.gap.y },
+    x: taken.memory.x,
+    isBesideBefore: taken.memory.isBesideBefore,
+    was: [],
+  });
+  assert.equal(isMemory(stood.memory, stood.pieces), true);
+  const found = lookFor(stood, pageSaying('Rent', 'Travel'), 'two');
+  assert.deepEqual(gapTexts(found), gapTexts(gap));
+  assert.equal(lookFor(stood, pageSaying('Rent', 'Travel'), 'three'), null);
+});
+
+test('where a removed thing stood at an edge has one neighbour', () => {
+  const { stood } = removed(0);
+  assert.equal(stood.memory.stood.before, null);
+  const found = lookFor(stood, pageSaying('Food and drinks', 'Travel'), 'two');
+  assert.deepEqual(gapTexts(found), {
+    above: undefined,
+    below: 'Food and drinks',
+    x: stood.memory.x,
+    y: stood.memory.stood.y,
+    isBesideBefore: stood.memory.isBesideBefore,
+  });
+});
+
+test('where a removed thing stood is not shown when a neighbour is not there once', () => {
+  const { stood } = removed();
+  assert.equal(lookFor(stood, pageSaying('Rent', 'Books'), 'two'), null);
+  assert.equal(lookFor(stood, pageSaying('Rent', 'Travel', 'Rent'), 'two'), null);
+});
+
+test('what people commented on includes what a thing said before, as where it stood keeps it', () => {
+  const { stood } = removed();
+  const memory = { ...stood.memory, was: ['Food'] };
+  const thing = thingFrom({ source: 'two', memory }, stood.pieces);
+  assert.deepEqual([...commentedBy([thing])], ['Food']);
+});
+
+test('where a thing stood that is damaged is no memory', () => {
+  const { stood } = removed();
+  const { memory, pieces } = stood;
+  const ends = memory.stood;
+  const changes = [
+    { box: 1 },
+    { was: null },
+    { was: [1] },
+    { x: null },
+    { isBesideBefore: 1 },
+    { stood: null },
+    { stood: {} },
+    { stood: { ...ends, before: -1 } },
+    { stood: { ...ends, before: '0' } },
+    { stood: { ...ends, after: 2 } },
+    { stood: { ...ends, after: undefined } },
+    { stood: { ...ends, y: null } },
+    { stood: { before: null, after: null, y: 0.5 } },
+  ];
+  for (const change of changes) {
+    assert.equal(isMemory({ ...memory, ...change }, pieces), false, JSON.stringify(change));
+  }
+  for (const field of Object.keys(memory)) {
+    const rest = Object.fromEntries(Object.entries(memory).filter(([name]) => name !== field));
+    assert.equal(isMemory(rest, pieces), false, field);
+  }
 });

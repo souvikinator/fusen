@@ -165,9 +165,10 @@ export function sameWords(memory, old, now, around) {
 }
 
 // What people commented on is what an agent is asked to change, so it says nothing about the things around it.
+// Where a thing stood has none of its words in its reading.
 const saidBy = ({ place: { memory }, old }) => [
   ...memory.was,
-  ...old.pieces.slice(memory.from, memory.to).map((piece) => letters(piece)),
+  ...(memory.stood ? [] : old.pieces.slice(memory.from, memory.to).map((piece) => letters(piece))),
 ];
 export const commentedBy = (things) => new Set(things.flatMap((thing) => saidBy(thing)));
 
@@ -331,8 +332,16 @@ function shareDown(memory, { starts, text }, { before, after }) {
   return bottom > top ? ((startOf(memory.from) + startOf(memory.to)) / 2 - top) / (bottom - top) : 0.5;
 }
 
-function gapAt(memory, old, now, around) {
-  const { before, after } = around;
+// Where a thing that is gone stood in a reading: the positions of the pieces it lay between, null at an edge, and how far
+// down between them.
+const standingOf = (memory, old, around) => ({
+  before: around.before.isEdge ? null : around.before.is,
+  after: around.after.isEdge ? null : around.after.is,
+  y: shareDown(memory, old, around),
+});
+
+// The gap at a place where a thing stood, on the page as it is shown.
+function gapAt(stood, { x, isBesideBefore }, now) {
   const shownFrom = (first, step) => {
     for (let at = first; at >= 0 && at < now.pieces.length; at += step) {
       if (isShown(now.pieces[at].element)) {
@@ -341,11 +350,19 @@ function gapAt(memory, old, now, around) {
     }
     return null;
   };
-  const above = before.isEdge ? null : shownFrom(before.is, -1);
-  const below = after.isEdge ? null : shownFrom(after.is, 1);
-  const { x, isBesideBefore } = memory;
-  const y = shareDown(memory, old, around);
-  return above || below ? { element: above ?? below, gap: { above, below, x, y, isBesideBefore } } : null;
+  const above = stood.before === null ? null : shownFrom(stood.before, -1);
+  const below = stood.after === null ? null : shownFrom(stood.after, 1);
+  const gap = { above, below, x, y: stood.y, isBesideBefore };
+  return above || below ? { element: above ?? below, gap, stood } : null;
+}
+
+// Where a thing stood was worked out on one state, by the tab that still had what the thing was. Its neighbours there are
+// looked for as any other piece that stayed.
+function gapWhereStood(memory, old, now) {
+  const { before, after, y } = memory.stood;
+  const [above, below] = [before, after].map((at) => (at === null ? null : stayed(old, now, at)));
+  const isLost = (before !== null && above === null) || (after !== null && below === null);
+  return isLost ? null : gapAt({ before: above, after: below, y }, memory, now);
 }
 
 const hitOf = (memory, now, place) =>
@@ -442,18 +459,24 @@ function findInEditedSource(memory, old, now, isTold) {
   if (!isStillItsScreen({ was: memory, is: element && spanOf(now, element) }, old, now, isTold)) {
     return null;
   }
-  return element ? hitOn(element) : gapAt(memory, old, now, around);
+  return element ? hitOn(element) : gapAt(standingOf(memory, old, around), memory, now);
 }
+
+const rootOf = ({ box }, index) => (box === null ? index.doc.body : queryOrNull(index.doc, box));
+const readingIn = (root, { box }, index, isWritten) => readingOf(index, root, { isDrawn: box !== null, isWritten });
 
 // A thing is known by how it is remembered and, while the page stays loaded, by the element it was last surely seen in.
 // The page is known by the state of its source, the elements its file has, and what people commented on.
 export function findAgain({ place, old, element }, index, { file, isWritten, commented }) {
   const { memory } = place;
-  const root = memory.box === null ? index.doc.body : queryOrNull(index.doc, memory.box);
+  const root = rootOf(memory, index);
   if (!root) {
     return null;
   }
-  const now = readingOf(index, root, { isDrawn: memory.box !== null, isWritten });
+  const now = readingIn(root, memory, index, isWritten);
+  if (memory.stood) {
+    return place.source === file ? gapWhereStood(memory, old, now) : null;
+  }
   return place.source === file
     ? findInSameSource(memory, old, now, root.contains(element) ? element : null)
     : findInEditedSource(memory, old, now, tellingAfterEdit(commented));
@@ -573,6 +596,15 @@ export function remember(hit, point, index, { file, isWritten }) {
   return isWithin(memory, limits.placeKilobytes) ? { source: file, memory, pieces } : null;
 }
 
+// Where a thing is gone on the page as it is now, for those who get this state of it and no other. hit is the gap found
+// there, by the thing remembered as memory.
+export function rememberStood(hit, memory, index, { file, isWritten }) {
+  const { box, x, isBesideBefore, was } = memory;
+  const pieces = piecesOf(readingIn(rootOf(memory, index), memory, index, isWritten));
+  const stood = { box, stood: hit.stood, x, isBesideBefore, was };
+  return pieces && isWithin(stood, limits.placeKilobytes) ? { source: file, memory: stood, pieces } : null;
+}
+
 const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
 const isString = (value) => typeof value === 'string';
 const isListOf = (value, isOne) => Array.isArray(value) && value.every((item) => isOne(item));
@@ -601,20 +633,37 @@ function isFitting(memory, pieces) {
   );
 }
 
-// Whether this is a memory as remember makes one, of a reading of these pieces. A memory a guest sent may be anything.
-export function isMemory(memory, pieces) {
-  if (!memory || !isFitting(memory, pieces)) {
+// What a thing's memory and one of where it stood both say.
+const isOfAThing = ({ box, was, x, isBesideBefore }) =>
+  (box === null || isString(box)) &&
+  isListOf(was, isString) &&
+  Number.isFinite(x) &&
+  typeof isBesideBefore === 'boolean';
+
+// It stood between two pieces of the reading, or between one and an edge.
+function isStanding(stood, pieces) {
+  if (!stood) {
     return false;
   }
-  const { box, words, layer, was, x, isBesideBefore } = memory;
-  return (
-    (box === null || isString(box)) &&
-    isString(words) &&
-    isCount(layer) &&
-    isListOf(was, isString) &&
-    Number.isFinite(x) &&
-    typeof isBesideBefore === 'boolean'
-  );
+  const { before, after, y } = stood;
+  const isEnd = (at) => at === null || (isCount(at) && at < pieces.length);
+  return isEnd(before) && isEnd(after) && (before !== null || after !== null) && Number.isFinite(y);
+}
+
+// Whether this is a memory as remember or rememberStood makes one, of a reading of these pieces. A memory a guest sent
+// may be anything.
+export function isMemory(memory, pieces) {
+  if (!memory) {
+    return false;
+  }
+  if ('stood' in memory) {
+    return isOfAThing(memory) && isStanding(memory.stood, pieces);
+  }
+  if (!isFitting(memory, pieces)) {
+    return false;
+  }
+  const { words, layer } = memory;
+  return isOfAThing(memory) && isString(words) && isCount(layer);
 }
 
 // A thing as it is known from a saved place. A place without its reading, or with what is no reading or no memory,
