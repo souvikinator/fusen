@@ -2,6 +2,9 @@ package overlay
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
+	"io"
 	"slices"
 	"strings"
 
@@ -15,28 +18,29 @@ var scriptRules = []string{"script-src-elem", "script-src", "default-src"}
 // allowScripts adds one address to the scripts that the page's own security policies accept. Everything else in the
 // page stays byte for byte as its author wrote it. An address is the one kind of entry that leaves a page's own inline
 // scripts working: next to a nonce or a hash, browsers ignore 'unsafe-inline'.
-func allowScripts(page []byte, address string) []byte {
+func allowScripts(page []byte, address string) ([]byte, error) {
 	var out bytes.Buffer
 	tokens := html.NewTokenizer(bytes.NewReader(page))
-	copied, at := 0, 0
+	rest := page
 	for {
 		kind := tokens.Next()
 		if kind == html.ErrorToken {
-			out.Write(page[copied:])
-			return out.Bytes()
+			if !errors.Is(tokens.Err(), io.EOF) {
+				return nil, fmt.Errorf("read page: %w", tokens.Err())
+			}
+			out.Write(rest)
+			return out.Bytes(), nil
 		}
-		start := at
-		at += len(tokens.Raw())
-		if kind != html.StartTagToken && kind != html.SelfClosingTagToken {
-			continue
+		written := rest[:len(tokens.Raw())]
+		rest = rest[len(written):]
+		if kind == html.StartTagToken || kind == html.SelfClosingTagToken {
+			tag := tokens.Token()
+			if allowIn(&tag, address) {
+				out.WriteString(tag.String())
+				continue
+			}
 		}
-		tag := tokens.Token()
-		if !allowIn(&tag, address) {
-			continue
-		}
-		out.Write(page[copied:start])
-		out.WriteString(tag.String())
-		copied = at
+		out.Write(written)
 	}
 }
 
@@ -79,11 +83,12 @@ func withAddress(policy, address string) (string, bool) {
 		accepted := slices.DeleteFunc(slices.Clone(rules[at][1:]), func(entry string) bool {
 			return strings.EqualFold(entry, "'none'")
 		})
+		accepted = append(accepted, address)
 		if name == "default-src" {
-			rules = append(rules, []string{"script-src"})
-			at = len(rules) - 1
+			rules = append(rules, append([]string{"script-src"}, accepted...))
+		} else {
+			rules[at] = append(rules[at][:1], accepted...)
 		}
-		rules[at] = append(append([]string{rules[at][0]}, accepted...), address)
 		return joined(rules), true
 	}
 	return policy, false

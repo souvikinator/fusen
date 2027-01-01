@@ -6,7 +6,19 @@ import (
 	"testing"
 )
 
-const probeScripts = "http://fusen.localhost:4749/_fusen/"
+const (
+	probeOrigin  = "http://fusen.localhost:4749"
+	probeScripts = probeOrigin + "/_fusen/"
+)
+
+func withProbeAt(t *testing.T, page string) []byte {
+	t.Helper()
+	got, err := InjectProbe([]byte(page), Probe{PageID: "p", Origin: probeOrigin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
 
 func withPolicy(policy string) string {
 	return `<!doctype html><html><head><meta charset="utf-8">` +
@@ -46,8 +58,7 @@ func TestAPagesPolicyLetsTheProbeIn(t *testing.T) {
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			page := InjectProbe([]byte(withPolicy(test.policy)), Probe{PageID: "p", Scripts: probeScripts})
-			got := policiesOf(t, page)
+			got := policiesOf(t, withProbeAt(t, withPolicy(test.policy)))
 			if len(got) != 1 || got[0] != test.want {
 				t.Errorf("policy %q became %q, want %q", test.policy, got, test.want)
 			}
@@ -55,13 +66,19 @@ func TestAPagesPolicyLetsTheProbeIn(t *testing.T) {
 	}
 }
 
-func TestEveryPolicyOfAPageLetsTheProbeIn(t *testing.T) {
+func TestEveryPolicyOfAPageLetsTheProbeInAndTheRestStaysAsWritten(t *testing.T) {
 	t.Parallel()
-	page := `<META HTTP-EQUIV='content-security-policy' CONTENT="script-src 'self'">` +
-		`<meta http-equiv="Content-Security-Policy" content="default-src 'none'"><p>x</p>`
-	got := policiesOf(t, InjectProbe([]byte(page), Probe{PageID: "p", Scripts: probeScripts}))
-	if len(got) != 2 || !strings.Contains(got[0], probeScripts) || !strings.Contains(got[1], probeScripts) {
-		t.Errorf("policies: %q", got)
+	start := "<!DOCTYPE html>\r\n<HTML lang=en><HEAD>\n<title>a &amp; b &nbsp; é</title>"
+	between := "\r\n<script>if (a < b) document.title = '<meta>'</script><P CLASS=a  id='b' >x</p\n>"
+	end := "<br/><!-- never closed"
+	page := start + `<META HTTP-EQUIV='content-security-policy' CONTENT="script-src 'self'">` + between +
+		`<meta http-equiv="Content-Security-Policy" content="default-src 'none'"/>` + end
+	want := start + `<meta http-equiv="content-security-policy" content="script-src &#39;self&#39; ` + probeScripts + `">` +
+		between + `<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; script-src ` +
+		probeScripts + `"/>` + end
+	got := withProbeAt(t, page)
+	if !bytes.HasPrefix(got, []byte(want)) {
+		t.Errorf("the page became\n%s\nwant it to start with\n%s", got, want)
 	}
 }
 
@@ -82,7 +99,7 @@ func TestOnlyTheRealPolicyOfAPageIsTouched(t *testing.T) {
 	for name, page := range pages {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			got := InjectProbe([]byte(page), Probe{PageID: "p", Scripts: probeScripts})
+			got := withProbeAt(t, page)
 			if !bytes.HasPrefix(got, []byte(page)) {
 				t.Errorf("the page changed:\n%s\nbecame\n%s", page, got)
 			}
