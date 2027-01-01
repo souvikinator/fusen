@@ -129,15 +129,37 @@ test('clicking a pin toggles its popover and closes the composer and panel', () 
   assert.equal(uiReducer(opened, { type: 'togglePopover', id: 'c_2' }).openId, 'c_2');
 });
 
-test('posting closes the composer and leaves the Comment tool', () => {
-  const posted = uiReducer({ ...initialUi, mode: 'comment', composer }, { type: 'posted' });
-  assert.deepEqual([posted.composer, posted.mode], [null, 'browse']);
+const commenting = { ...initialUi, mode: 'comment' };
+const sent = (state) => ({ type: 'posted', composer: state.composer });
+
+test('posting closes the composer and leaves the Comment tool, also after the composer moved', () => {
+  const writing = uiReducer(commenting, { type: 'pin', composer });
+  const moved = uiReducer(writing, { type: 'pin', composer: { ...composer, x: 30 } });
+  for (const state of [writing, moved]) {
+    const posted = uiReducer(state, sent(writing));
+    assert.deepEqual([posted.composer, posted.mode], [null, 'browse']);
+  }
+});
+
+test('a comment that is posted leaves alone the next one, started while it was on its way', () => {
+  const writing = uiReducer(commenting, { type: 'pin', composer });
+  const closed = uiReducer(writing, { type: 'closePopovers' });
+  const next = uiReducer(closed, { type: 'pin', composer });
+  assert.equal(uiReducer(next, sent(writing)), next);
+  assert.equal(uiReducer(closed, sent(writing)).mode, 'browse', 'it puts the tool away that it was made with');
+});
+
+test('a comment on selected text that is posted leaves the Comment tool as it is', () => {
+  const writing = uiReducer(initialUi, { type: 'comment', composer });
+  const again = uiReducer(writing, { type: 'mode', mode: 'comment' });
+  assert.deepEqual([writing.mode, uiReducer(again, sent(writing)).mode], ['browse', 'comment']);
 });
 
 test('the selection bubble hands over to the composer', () => {
   const state = uiReducer(initialUi, { type: 'selection', bubble: { anchor: 'a' } });
   const next = uiReducer(state, { type: 'comment', composer });
-  assert.deepEqual([next.bubble, next.composer], [null, composer]);
+  assert.equal(next.bubble, null);
+  assert.deepEqual(next.composer, { ...composer, began: 1, isByTool: false });
 });
 
 test('opening a thread, a panel or the Comment tool takes the selection bubble away', () => {
@@ -158,14 +180,14 @@ test('opening a thread, a panel or the Comment tool takes the selection bubble a
 test('a page posting "pin" gets a comment box only while the Comment tool is on', () => {
   const pin = { type: 'pin', composer };
   assert.equal(uiReducer(initialUi, pin).composer, null);
-  assert.equal(uiReducer({ ...initialUi, mode: 'comment' }, pin).composer, composer);
+  assert.deepEqual(uiReducer(commenting, pin).composer, { ...composer, began: 1, isByTool: true });
 });
 
 test('a second "pin" moves the comment box that is open to the new spot, and the Comment tool stays on', () => {
   const placing = uiReducer({ ...initialUi, mode: 'comment' }, { type: 'pin', composer });
   const elsewhere = { anchor: { quote: 'somewhere else' }, x: 1, y: 2 };
   const moved = uiReducer(placing, { type: 'pin', composer: elsewhere });
-  assert.deepEqual([moved.composer, moved.mode], [elsewhere, 'comment']);
+  assert.deepEqual([moved.composer, moved.mode], [{ ...elsewhere, began: 1, isByTool: true }, 'comment']);
 });
 
 test('a comment being written goes where the page says its spot is, and stays when the page says nothing of it', () => {

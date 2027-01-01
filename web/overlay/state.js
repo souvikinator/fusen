@@ -36,7 +36,19 @@ const docked = { isSheetFolded: false };
 
 export const draftIdOf = ({ composer, drafts }) => (composer ? `draft_${drafts}` : null);
 
-const withDraft = (state, composer) => ({ ...state, ...docked, composer, drafts: state.drafts + 1, panel: null });
+// A comment that is being written keeps the number it began with, however often its box moves, and whether it was made
+// with the Comment tool or on selected text.
+function withDraft(state, composer) {
+  const drafts = state.drafts + 1;
+  const began = state.composer?.began ?? drafts;
+  return {
+    ...state,
+    ...docked,
+    composer: { ...composer, began, isByTool: state.mode === 'comment' },
+    drafts,
+    panel: null,
+  };
+}
 
 const togglePanel = (state, panel) => ({ ...cleared(state), panel: state.panel === panel ? null : panel });
 
@@ -86,7 +98,11 @@ const transitions = {
   closePopovers: withoutPopovers,
   viewBig: (state, action) => ({ ...state, bigChange: action.change }),
   closeBig: (state) => ({ ...state, bigChange: null }),
-  posted: (state) => ({ ...state, composer: null, mode: 'browse' }),
+  // The next comment may have been started while this one was on its way.
+  posted: (state, { composer }) =>
+    state.composer && state.composer.began !== composer.began
+      ? state
+      : { ...state, composer: null, mode: composer.isByTool ? 'browse' : state.mode },
   togglePanel: (state, action) => togglePanel(state, action.panel),
   openPanel: (state, action) => ({ ...cleared(state), panel: action.panel }),
   closePanel: (state) => ({ ...state, panel: null }),

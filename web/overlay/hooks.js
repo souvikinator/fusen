@@ -336,13 +336,14 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
     };
 
     return {
-      post: action(async (body, { anchor, place, reading }, name, mode) => {
+      post: action(async (body, composer, name, mode) => {
+        const { anchor, place, reading } = composer;
         // The state an author's tab shows says whether their thread is ahead of the published copy. A link's is not.
         const shown = IS_ON_LINK ? undefined : source;
         const send = (placed) => say(signed({ body, anchor, source: shown, ...placed }, name), mode);
         const { id } = await sendPlaced(send, { place, reading }, copy);
         onPosted(id, source);
-        dispatch({ type: 'posted' });
+        dispatch({ type: 'posted', composer });
         clearSelection();
       }),
       reply: action((id, body, mode, name) => say(signed({ body, parentId: id }, name), mode)),
