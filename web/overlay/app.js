@@ -81,7 +81,7 @@ function usePins({ numbered, places, ui, frame, flash }) {
 }
 
 // useAsking asks the page for the photos this tab wants, once it has been told about their threads. On a link that is
-// only the first photo of a thread the tab posted itself: answers come there without the state they were written on.
+// only the first photo of a thread the tab posted itself: changes are photographed on the owner's laptop alone.
 function useAsking({ frame, shown, readings }) {
   const { post, photos, isReady, loads } = frame;
   useEffect(() => {
@@ -89,10 +89,11 @@ function useAsking({ frame, shown, readings }) {
       return;
     }
     const threads = shown.map(({ thread }) => thread);
-    for (const request of photos.requests(threads, loads)) {
+    const requests = photos.requests(threads, loads, IS_ON_LINK ? null : frame.source);
+    for (const request of requests) {
       post('photo', request);
     }
-  }, [shown, readings, isReady, loads, photos, post]);
+  }, [shown, readings, isReady, loads, frame.source, photos, post]);
 }
 
 // useReveal scrolls the page to the pin of a thread, or of a comment being written (which has no id), if it's out of view.

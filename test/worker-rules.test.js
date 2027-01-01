@@ -537,10 +537,12 @@ test('a photo never brings a comment back, and a withdrawn one takes none', () =
 });
 
 test('a message that is withdrawn loses its photo', () => {
-  const threads = [thread(comment('c_1', { photo: { id: 'a' } }), comment('c_2', { guestId: 'ben' }))];
+  const changes = [{ photo: { id: 'b' } }];
+  const threads = [thread(comment('c_1', { photo: { id: 'a' }, changes }), comment('c_2', { guestId: 'ben' }))];
   const [root] = merge(threads, [entry('c_1', { deleted: true })]);
   assert.equal(root.withdrawn, true);
   assert.equal(root.photo, undefined);
+  assert.equal(root.changes, undefined);
 });
 
 test('a viewer is told the places of the threads they see', () => {
@@ -565,8 +567,9 @@ test('a viewer is told no place taken on another state than the copy shows', () 
 });
 
 test('the blobs named are the readings of the places and the photos of the messages', () => {
-  const messages = [comment('c_1', { photo: { id: 'p1' } }), comment('c_2')];
-  assert.deepEqual(namedBlobs(messages, [place('r1'), place('r2')]), { readings: ['r1', 'r2'], photos: ['p1'] });
+  const changes = [{ photo: { id: 'p2' } }];
+  const messages = [comment('c_1', { photo: { id: 'p1' }, changes }), comment('c_2')];
+  assert.deepEqual(namedBlobs(messages, [place('r1'), place('r2')]), { readings: ['r1', 'r2'], photos: ['p1', 'p2'] });
 });
 
 test('only whoever opened a thread gives it its one photo', () => {

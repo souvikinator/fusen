@@ -97,17 +97,13 @@ func (input *NewComment) check() error {
 	}
 }
 
-// writtenOn is the state of the page's source a message is about, if it counts for whether the message is ahead of the
-// copy: an answer's, and that of a thread the author starts on the laptop. Nothing from a link or the phone is ahead.
+// writtenOn is the state of the page's source that decides whether a new comment is ahead of the copy: what the tab of
+// an author showed, as it started a thread on the laptop. Nothing from a link or the phone is ahead.
 func (input *NewComment) writtenOn() string {
-	switch {
-	case input.Source != "":
-		return input.Source
-	case input.Author == AuthorUser && input.ParentID == "" && input.GuestID == "":
+	if input.Author == AuthorUser && input.ParentID == "" && input.GuestID == "" {
 		return input.Shown
-	default:
-		return ""
 	}
+	return ""
 }
 
 // ReleaseHeld publishes the page's threads that wait for it, as a publish that makes no new copy does.
@@ -289,7 +285,7 @@ func (s *Store) delete(pageID, id string, planFor func(*Thread) (deletion, error
 		}
 		if plan.withdraw != "" {
 			placeholder := d.Comments[plan.withdraw]
-			placeholder.Body, placeholder.Withdrawn, placeholder.Photo = "", true, nil
+			placeholder.Body, placeholder.Withdrawn, placeholder.Photo, placeholder.Changes = "", true, nil, nil
 		}
 		for _, goneID := range plan.remove {
 			delete(d.Comments, goneID)

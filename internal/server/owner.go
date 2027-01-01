@@ -45,6 +45,7 @@ func (s *Server) ownerHandler() http.Handler {
 	mux.HandleFunc("GET /api/pages/{page}/readings/{reading}", s.serveReading)
 	mux.HandleFunc("GET /api/pages/{page}/sources/{source}", s.serveSource)
 	handle("PUT /api/pages/{page}/comments/{comment}/photo", s.putPhoto)
+	handle("POST /api/pages/{page}/comments/{comment}/changes", s.postChange)
 	mux.HandleFunc("GET /api/pages/{page}/photos/{photo}", s.servePhoto)
 	handle("DELETE /api/pages/{page}", s.removePage)
 	handle("DELETE /api/pages/{page}/comments/{comment}", s.deleteComment)

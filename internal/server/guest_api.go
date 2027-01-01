@@ -196,6 +196,25 @@ type guestComment struct {
 	ResolvedAt *store.Time         `json:"resolvedAt,omitempty"`
 	Mine       bool                `json:"mine"`
 	Photo      *store.Photo        `json:"photo,omitempty"`
+	Changes    []guestChange       `json:"changes,omitempty"`
+}
+
+// guestChange is a change of a thread as a guest receives it.
+type guestChange struct {
+	Photo     store.Photo `json:"photo"`
+	Answer    string      `json:"answer,omitempty"`
+	CreatedAt store.Time  `json:"createdAt"`
+}
+
+// changesOn are the changes a link to the copy of this number is told of: one ahead of it shows what it doesn't have.
+func changesOn(changes []store.Change, copyNumber int) []guestChange {
+	var told []guestChange
+	for _, change := range changes {
+		if change.AheadOf == 0 || change.AheadOf < copyNumber {
+			told = append(told, guestChange{Photo: change.Photo, Answer: change.Answer, CreatedAt: change.CreatedAt})
+		}
+	}
+	return told
 }
 
 type guestThread struct {
@@ -210,11 +229,6 @@ func asGuest(comment store.Comment, viewer string, copyNumber int) guestComment 
 	if comment.Status == store.CommentResolved {
 		status = store.CommentResolved
 	}
-	photo := comment.Photo
-	// An answer's photo shows its change, which a copy it is ahead of doesn't have.
-	if comment.IsReply() && comment.AheadOf != 0 && comment.AheadOf >= copyNumber {
-		photo = nil
-	}
 	return guestComment{
 		ID:         comment.ID,
 		PageID:     comment.PageID,
@@ -228,8 +242,22 @@ func asGuest(comment store.Comment, viewer string, copyNumber int) guestComment 
 		CreatedAt:  comment.CreatedAt,
 		ResolvedAt: comment.ResolvedAt,
 		Mine:       viewer != "" && comment.GuestID == viewer,
-		Photo:      photo,
+		Photo:      comment.Photo,
+		Changes:    changesOn(comment.Changes, copyNumber),
 	}
+}
+
+// withoutUntold are the changes with no name of an answer that the replies don't have. The change itself is on the
+// page for all to see.
+func withoutUntold(changes []store.Change, replies []store.Comment) []store.Change {
+	told := slices.Clone(changes)
+	for i := range told {
+		isTold := slices.ContainsFunc(replies, func(reply store.Comment) bool { return reply.ID == told[i].Answer })
+		if !isTold {
+			told[i].Answer = ""
+		}
+	}
+	return told
 }
 
 // sharedThread is what of a thread may leave the laptop, for a link on the wifi or for the Worker: nothing of one that
@@ -243,6 +271,9 @@ func sharedThread(thread *store.Thread, withPrivate bool) (store.Thread, bool) {
 		if withPrivate || (!thread.Replies[i].Private && !thread.Private) {
 			public.Replies = append(public.Replies, forPublic(thread.Replies[i]))
 		}
+	}
+	if !withPrivate {
+		public.Changes = withoutUntold(public.Changes, public.Replies)
 	}
 	// A deleted root with nothing public under it stays hidden, so guests cannot infer private replies.
 	return public, withPrivate || !thread.Withdrawn || len(public.Replies) > 0

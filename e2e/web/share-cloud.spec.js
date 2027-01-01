@@ -817,8 +817,8 @@ test('on a Cloudflare link, a collaborator’s thread gets its photo, and Before
   await expect
     .poll(async () => {
       const found = await thread();
-      return Boolean(found.replies.at(-1)?.photo);
-    }, 'the photo of the answer')
+      return found.changes?.some((change) => change.answer === found.replies.at(-1)?.id) ?? false;
+    }, 'the change of the answer')
     .toBe(true);
 
   await ana.openThread(1);

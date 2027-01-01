@@ -1,6 +1,5 @@
 // What a thread's photos tell, and which ones a tab asks the page for.
 import { clamp } from './geometry.js';
-import { messagesOf } from './state.js';
 import { plural } from './util.js';
 
 // The windows a photo is shown through, in page pixels: in a thread's card, and in the big view.
@@ -10,57 +9,72 @@ export const BIG_VIEW = { width: 520, ratio: 0.6 };
 const LEAD = 24;
 const SIDES = 2 * LEAD;
 
-// The thread's first photo, and each change since: an answer with a photo, with the photos before and after it.
+// The thread's first photo, and each change since, with the photos before and after it and the answer that made it, if
+// one did.
 export function changesOf(thread) {
   const first = thread.photo ?? null;
-  const changes = [];
-  let before = first;
-  const photographed = first ? thread.replies.filter((message) => message.photo) : [];
-  for (const message of photographed) {
-    changes.push({ message, before, after: message.photo });
-    before = message.photo;
-  }
+  const list = first ? (thread.changes ?? []) : [];
+  const changes = list.map((change, k) => ({
+    message: thread.replies.find(({ id }) => id === change.answer),
+    before: k === 0 ? first : list[k - 1].photo,
+    after: change.photo,
+    createdAt: change.createdAt,
+  }));
   return { first, changes };
 }
 
-// The agent's answer that may get an after photo, with what the photo before it shows and the state of the page the
-// answer was written on. A change made after an answer is not that answer's, so its photo is of that state only.
-export function candidateOf(thread) {
-  if (thread.status === 'resolved' || !thread.photo) {
-    return null;
-  }
-  const messages = messagesOf(thread);
-  const latest = messages.findLastIndex((message) => message.photo);
-  const answer = messages.slice(latest + 1).findLast((message) => message.author === 'agent');
-  return answer?.source ? { message: answer, since: messages[latest].photo.shows, source: answer.source } : null;
+// The agent's newest answer, while a change may still be its: written on the state the tab shows, after the latest
+// change, and named by none. A change made after an answer is not that answer's, so its photo is of that state only.
+function waitingAnswer(thread, source) {
+  const answer = thread.replies.findLast((message) => message.author === 'agent');
+  const changes = thread.changes ?? [];
+  const isAfter = changes.length === 0 || answer?.createdAt >= changes.at(-1).createdAt;
+  const isNamed = changes.some((change) => change.answer === answer?.id);
+  return !isNamed && isAfter && answer?.source === source ? answer : null;
 }
 
-// Keeps what a tab asks the page to photograph: a first photo of each thread it posted, once, and an after photo of an
-// answer once in each load of the page.
+// What the page is asked for the thread's next change, with what the latest photo shows. source is the state of the
+// page the tab shows, and null in a tab that takes no changes.
+export function changeRequestOf(thread, source) {
+  if (!source || thread.status === 'resolved' || !thread.photo) {
+    return null;
+  }
+  const latest = thread.changes?.at(-1)?.photo ?? thread.photo;
+  const answer = waitingAnswer(thread, source);
+  return answer
+    ? {
+        id: thread.id,
+        for: `${thread.id} ${answer.id}`,
+        after: latest.id,
+        shows: latest.shows,
+        source,
+        answer: answer.id,
+      }
+    : null;
+}
+
+// Keeps what a tab asks the page to photograph: a first photo of each thread it posted, once, and a change once in each
+// load of the page.
 export function photoBook() {
   const wanted = new Set();
-  const asked = new Set();
+  const asked = new Map();
   let loaded;
-  const requestFor = (thread) => {
+  const requestFor = (thread, source) => {
     const isFirstWanted = wanted.delete(thread.id) && !thread.photo;
-    const candidate = isFirstWanted ? { message: thread } : candidateOf(thread);
-    if (!candidate || asked.has(candidate.message.id)) {
-      return null;
-    }
-    const { message, since, source } = candidate;
-    return { id: thread.id, for: message.id, ...(since !== undefined && { since, source }) };
+    const request = isFirstWanted ? { id: thread.id, for: thread.id } : changeRequestOf(thread, source);
+    return request && !asked.has(request.for) ? request : null;
   };
   return {
     want: (id) => wanted.add(id),
-    isAsked: (id) => asked.has(id),
-    requests(threads, load) {
+    asked: (key) => asked.get(key),
+    requests(threads, load, source) {
       if (load !== loaded) {
         asked.clear();
         loaded = load;
       }
-      const requests = threads.map((thread) => requestFor(thread)).filter(Boolean);
+      const requests = threads.map((thread) => requestFor(thread, source)).filter(Boolean);
       for (const request of requests) {
-        asked.add(request.for);
+        asked.set(request.for, request);
       }
       return requests;
     },

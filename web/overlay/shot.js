@@ -129,7 +129,7 @@ export function Shot({ shot, onBig }) {
 }
 
 export function ShotTag({ shot, comment }) {
-  const k = shot.changes.findIndex(({ message }) => message.id === comment.id) + 1;
+  const k = shot.changes.findIndex(({ message }) => message?.id === comment.id) + 1;
   if (k === 0) {
     return null;
   }
@@ -145,7 +145,7 @@ export function ShotTag({ shot, comment }) {
 // With more than one change, the message that made the picked one is tinted and scrolled into the list's sight.
 export function useShownMessage(shot, comment) {
   const row = useRef();
-  const isShown = shot.changes.length > 1 && shot.changes[shot.picked - 1]?.message.id === comment.id;
+  const isShown = shot.changes.length > 1 && shot.changes[shot.picked - 1]?.message?.id === comment.id;
   useEffect(() => {
     if (!isShown) {
       return;
@@ -168,20 +168,26 @@ function useHeldFocus() {
   return close;
 }
 
-const Side = ({ name, photo, message }) => html`
+const Side = ({ name, photo, at }) => html`
   <figure>
     <${Lens} photo=${photo} view=${BIG_VIEW} />
-    <figcaption><b>${name}</b> · ${timeAgo(message.createdAt)}</figcaption>
+    <figcaption><b>${name}</b> · ${timeAgo(at)}</figcaption>
   </figure>
 `;
 
 const Said = ({ comment, viewer }) => html`<span><b>${authorLabel(comment, viewer)}</b> ${bodyOf(comment)}</span>`;
 
+// A change that an answer made is told with it and what it answered.
+function WhatWasSaid({ thread, answer, viewer }) {
+  const messages = messagesOf(thread);
+  const asked = messages[messages.findIndex(({ id }) => id === answer.id) - 1];
+  return html`<p class="vsaid"><${Said} comment=${asked} viewer=${viewer} /><${Said} comment=${answer} viewer=${viewer} /></p>`;
+}
+
 export function BigView({ thread, number, changes, picked, viewer, onPick, onClose }) {
   const close = useHeldFocus();
-  const { message, before, after } = changes[picked - 1];
-  const messages = messagesOf(thread);
-  const asked = messages[messages.findIndex(({ id }) => id === message.id) - 1];
+  const { message, before, after, createdAt } = changes[picked - 1];
+  const earlier = changes[picked - 2];
   return html`
     <div class="viewer" onClick=${stopClick}>
       <div class="scrim" onClick=${onClose} />
@@ -193,10 +199,10 @@ export function BigView({ thread, number, changes, picked, viewer, onPick, onClo
           <button class="hb" ref=${close} aria-label="Close" onClick=${onClose}><${Icon.close} /></button>
         </div>
         <div class="pair">
-          <${Side} name="Before" photo=${before} message=${changes[picked - 2]?.message ?? thread} />
-          <${Side} name="After" photo=${after} message=${message} />
+          <${Side} name="Before" photo=${before} at=${earlier ? (earlier.message ?? earlier).createdAt : thread.createdAt} />
+          <${Side} name="After" photo=${after} at=${message?.createdAt ?? createdAt} />
         </div>
-        <p class="vsaid"><${Said} comment=${asked} viewer=${viewer} /><${Said} comment=${message} viewer=${viewer} /></p>
+        ${message && html`<${WhatWasSaid} thread=${thread} answer=${message} viewer=${viewer} />`}
       </div>
     </div>
   `;

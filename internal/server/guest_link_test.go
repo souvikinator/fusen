@@ -202,24 +202,22 @@ func TestALinkServesOnlyTheReadingsAndPhotosAGuestMaySee(t *testing.T) {
 	}
 }
 
-func TestAnAnswersPhotoWaitsForTheCopyThatHasItsChange(t *testing.T) {
+func TestAChangeWaitsForTheCopyThatHasIt(t *testing.T) {
 	t.Parallel()
 	h, id, ana := sharedPage(t)
 	root := h.ownerPosts(id, placedOn(h.liveSource(id), "public"))
+	h.putPhoto(id, root, photoBody(webpImage))
+	first := h.photoOf(id, root).ID
 	h.write("plan.html", "<p>Total: 12</p>")
-	var said struct {
-		Comment store.Comment `json:"comment"`
-	}
-	status := h.do("POST", "/api/comments/"+root+"/reply?session=s1", map[string]string{"body": "added"}, &said)
+	status, _ := h.postChange(id, root, changeBody(first, h.liveSource(id), jpegImage))
 	if status != http.StatusOK {
-		t.Fatalf("answer: %d", status)
+		t.Fatalf("change: %d", status)
 	}
-	h.putPhoto(id, said.Comment.ID, photoBody(webpImage))
-	photo := h.photoOf(id, said.Comment.ID).ID
-	given := func() *store.Photo { return ana.seen().Threads[0].Replies[0].Photo }
+	photo := h.changesOf(id, root)[0].Photo.ID
+	given := func() []guestChange { return ana.seen().Threads[0].Changes }
 
 	status, data := ana.request("GET", "api/photos/"+photo, nil)
-	if given() != nil || status != http.StatusNotFound || !strings.Contains(string(data), store.ErrNoPhoto.Error()) {
+	if len(given()) != 0 || status != http.StatusNotFound || !strings.Contains(string(data), store.ErrNoPhoto.Error()) {
 		t.Errorf("before publishing: told %+v, the file %d %s", given(), status, data)
 	}
 	status, _ = h.publish(id)
@@ -227,7 +225,7 @@ func TestAnAnswersPhotoWaitsForTheCopyThatHasItsChange(t *testing.T) {
 		t.Fatalf("publish: %d", status)
 	}
 	status, _ = ana.request("GET", "api/photos/"+photo, nil)
-	if given() == nil || status != http.StatusOK {
+	if len(given()) != 1 || given()[0].Photo.ID != photo || status != http.StatusOK {
 		t.Errorf("after publishing: told %+v, the file %d", given(), status)
 	}
 }

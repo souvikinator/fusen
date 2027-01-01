@@ -758,8 +758,8 @@ test("a guest's thread gets its photo, and everyone sees it", async ({ site, san
   await expect
     .poll(async () => {
       const found = await thread();
-      return Boolean(found.replies.at(-1)?.photo);
-    }, 'the photo of the answer')
+      return found.changes?.some((change) => change.answer === found.replies.at(-1)?.id) ?? false;
+    }, 'the change of the answer')
     .toBe(true);
 
   await ana.openThread(1);

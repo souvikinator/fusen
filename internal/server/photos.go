@@ -68,6 +68,23 @@ func (s *Server) putPhoto(r *http.Request) (any, error) {
 	})
 }
 
+// postChange keeps a photo the owner's tab took after the thread's thing changed.
+func (s *Server) postChange(r *http.Request) (any, error) {
+	var change store.NewChange
+	err := decode(r, &change)
+	if err != nil {
+		return nil, err
+	}
+	err = checkPhoto(&change.NewPhoto)
+	if err != nil {
+		return nil, err
+	}
+	if change.After == "" || change.Source == "" {
+		return nil, errBadPhoto
+	}
+	return kept(s.store.AddChange(r.PathValue("page"), r.PathValue("comment"), change))
+}
+
 // keepPhoto checks the photo a tab sent and keeps it with keep.
 func keepPhoto(r *http.Request, keep func(store.NewPhoto) error) (any, error) {
 	var photo store.NewPhoto
@@ -79,7 +96,11 @@ func keepPhoto(r *http.Request, keep func(store.NewPhoto) error) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	err = keep(photo)
+	return kept(keep(photo))
+}
+
+// kept answers for a photo given to the store.
+func kept(err error) (any, error) {
 	if errors.Is(err, store.ErrPhotoTaken) {
 		return nil, errTaken
 	}

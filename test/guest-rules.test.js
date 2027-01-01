@@ -121,11 +121,19 @@ test('a guest sees what they see on the wifi link', () => {
   }
 });
 
-test('a guest is given an answer’s photo like on the wifi link', () => {
+test('a guest is told a thread’s changes like on the wifi link', () => {
   for (const { name, copy, thread, expect } of aheadCases) {
-    const [seen] = forViewer([thread], 'g1', false, copy);
-    const photos = [seen, ...seen.replies].flatMap((message) => message.photo?.id ?? []);
-    assert.deepEqual(photos, expect, name);
+    for (const isOwner of [false, true]) {
+      const [seen] = forViewer([thread], 'g1', isOwner, copy);
+      const photos = [seen.photo, ...(seen.changes ?? []).map((change) => change.photo)];
+      assert.deepEqual(
+        photos.map(({ id }) => id),
+        expect,
+        name,
+      );
+      const fields = new Set((seen.changes ?? []).flatMap((change) => Object.keys(change)));
+      assert.equal(fields.has('aheadOf') || fields.has('source'), false, name);
+    }
   }
 });
 
@@ -154,6 +162,7 @@ test('a guest gets exactly the shared fields', () => {
     unansweredAt: at,
     resolvedAt: at,
     photo: { id: 'f' },
+    changes: [{ photo: { id: 'g' }, source: 's' }],
     aheadOf: 2,
     replies: [{ id: 'c_2', author: 'user', createdAt: at }],
   };

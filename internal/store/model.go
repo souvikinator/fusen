@@ -147,6 +147,18 @@ type Photo struct {
 	ID string `json:"id"`
 }
 
+// Change is a photo of the area of a thread's thing after it changed. Source is the state of the page's source that
+// was photographed, and Answer the agent's message that made the change, if one of the thread's did.
+type Change struct {
+	Photo  Photo  `json:"photo"`
+	Answer string `json:"answer,omitempty"`
+	Source string `json:"source"`
+	// AheadOf is the number of the published copy that did not have the state photographed: the change waits for a
+	// later one.
+	AheadOf   int  `json:"aheadOf,omitempty"`
+	CreatedAt Time `json:"createdAt"`
+}
+
 // Comment is a thread's opening comment or one of its replies.
 type Comment struct {
 	ID          string        `json:"id"`
@@ -169,14 +181,24 @@ type Comment struct {
 	// UnansweredAt is when the agent's turn that got this ask ended, or its process went away, with no answer.
 	UnansweredAt *Time `json:"unansweredAt,omitempty"`
 	ResolvedAt   *Time `json:"resolvedAt,omitempty"`
-	// Photo is kept on a thread's first message and on the agent's answers, and is never replaced.
-	Photo *Photo `json:"photo,omitempty"`
-	// Source is the state of the page's source an answer of the agent's was written on: its photo is of that state.
+	// Photo and Changes are kept on a thread's first message alone: the photo taken with it, and those taken after each
+	// change since, in order. None is ever replaced.
+	Photo   *Photo   `json:"photo,omitempty"`
+	Changes []Change `json:"changes,omitempty"`
+	// Source is the state of the page's source an answer of the agent's was written on: a change photographed on that
+	// state may be the answer's.
 	Source string `json:"source,omitempty"`
-	// AheadOf says that a message was written on a state of the page that the published copy did not have. On a thread's
-	// first comment it is the mark that the thread is not published yet, which a publish clears: its number decides
-	// nothing. On an answer of the agent's it is the number of that copy: the answer's photo waits for a later one.
+	// AheadOf marks a thread's first comment that was written on a state of the page that the published copy did not
+	// have: the thread is not published yet. A publish clears it; its number decides nothing.
 	AheadOf int `json:"aheadOf,omitempty"`
+}
+
+// latestPhoto is the photo a thread's next change is taken after.
+func (c *Comment) latestPhoto() *Photo {
+	if len(c.Changes) == 0 {
+		return c.Photo
+	}
+	return &c.Changes[len(c.Changes)-1].Photo
 }
 
 // IsHeld reports whether the comment opens a thread that is not published yet. Such a thread stays on the laptop.

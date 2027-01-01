@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // NewPhoto is a photo as a tab took it.
@@ -12,8 +13,63 @@ type NewPhoto struct {
 	Image []byte `json:"image"`
 }
 
-// takesPhoto reports whether the message may have a photo: one that opens a thread, or an answer of the agent's.
-func (c *Comment) takesPhoto() bool { return !c.Withdrawn && (!c.IsReply() || c.Author == AuthorAgent) }
+// NewChange is a photo of a thread's area after a change, as a tab took it: After names the photo it knew as the
+// latest, Source the state of the page it took this one on, and Answer the agent's message that made the change.
+type NewChange struct {
+	NewPhoto
+
+	After  string `json:"after"`
+	Source string `json:"source"`
+	Answer string `json:"answer,omitempty"`
+}
+
+// takesPhoto reports whether the message may have a photo: one that opens a thread.
+func (c *Comment) takesPhoto() bool { return !c.Withdrawn && !c.IsReply() }
+
+// AddChange keeps a change of a thread, after the photo it was taken to follow. Another tab, or an earlier request of
+// the same one, may have added one meanwhile: the change is then refused.
+func (s *Store) AddChange(pageID, commentID string, change NewChange) error {
+	return s.write(func(d *state) ([]string, error) {
+		comment := d.Comments[commentID]
+		switch {
+		case comment == nil || comment.PageID != pageID:
+			return nil, ErrNoComment
+		case !comment.takesPhoto() || comment.Photo == nil:
+			return nil, ErrNoPhotoHere
+		case comment.latestPhoto().ID != change.After:
+			return nil, ErrPhotoTaken
+		}
+		err := d.mayName(comment, change.Answer)
+		if err != nil {
+			return nil, err
+		}
+		id, err := s.layout.writeBlob(pageID, photoBlobs, change.Image)
+		if err != nil {
+			return nil, err
+		}
+		comment.Changes = append(comment.Changes, Change{
+			Photo: Photo{ID: id, PhotoFacts: change.PhotoFacts}, Answer: change.Answer, Source: change.Source,
+			AheadOf: d.copyWithout(pageID, change.Source), CreatedAt: d.now(),
+		})
+		return []string{pageID}, nil
+	})
+}
+
+// mayName checks that a change of the thread may name this message: none, or an answer of the agent's there that no
+// change names yet.
+func (d *state) mayName(root *Comment, answerID string) error {
+	if answerID == "" {
+		return nil
+	}
+	answer := d.Comments[answerID]
+	if answer == nil || string(answer.ParentID) != root.ID || answer.Author != AuthorAgent {
+		return ErrNoComment
+	}
+	if slices.ContainsFunc(root.Changes, func(change Change) bool { return change.Answer == answerID }) {
+		return ErrPhotoTaken
+	}
+	return nil
+}
 
 // SetPhoto keeps a photo on a message of the page that takes one and has none yet.
 func (s *Store) SetPhoto(pageID, commentID string, photo NewPhoto) error {
@@ -57,8 +113,14 @@ func (s *Store) ReadPhoto(pageID, id string) ([]byte, error) {
 func (d *state) usedPhotos(pageID string) map[string]bool {
 	used := map[string]bool{}
 	for _, comment := range d.Comments {
-		if comment.PageID == pageID && comment.Photo != nil {
+		if comment.PageID != pageID {
+			continue
+		}
+		if comment.Photo != nil {
 			used[comment.Photo.ID+photoBlobs.suffix] = true
+		}
+		for _, change := range comment.Changes {
+			used[change.Photo.ID+photoBlobs.suffix] = true
 		}
 	}
 	return used

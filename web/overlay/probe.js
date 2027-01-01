@@ -566,11 +566,11 @@ function paintedFor(hit, view) {
   return { element: elementOfHit(hit), isThing: !hit.range };
 }
 
-// A thing can be photographed where its pin is: found on this screen of the page and not cut away. A photo after an
-// answer is of the state of the page the answer was written on (source), and there is none when the area around the
-// thing shows what it did in the photo before (since).
-async function photograph(id, { since, source }) {
-  const isOfAnotherState = since !== undefined && source !== FILE;
+// A thing can be photographed where its pin is: found on this screen of the page and not cut away. A change is of the
+// state of the page it was asked for (source), and there is none when the area around the thing shows what it did in
+// the latest photo.
+async function photograph({ id, after, shows: latest, source }) {
+  const isOfAnotherState = after !== undefined && source !== FILE;
   const spot = foundSpots().find(({ thread }) => thread.id === id);
   const sight = spot ? sightOf(spot.hit, spot.thread.anchor) : null;
   if (isOfAnotherState || !sight?.isSeen) {
@@ -585,20 +585,22 @@ async function photograph(id, { since, source }) {
   const area = areaAround(boxes.thing, pin, sizesOf(document));
   addMoving(movedSince(state.loaded, document, WRITTEN));
   const shows = showsIn(document, WRITTEN, area, state.moving);
-  if (shows === since) {
+  if (shows === latest) {
     return null;
   }
   const photo = await photoOf({ ...paintedFor(hit, view), area, pin, boxes, marks: marksStyle });
   return photo && { ...photo, ...(hit.gap && { isGap: true }), shows, says: saidOf(hit) };
 }
 
-// A photo that fails is told to the shell, and the next one is taken all the same.
-async function answerPhoto(before, { id, for: message, since, source }) {
+// A photo that fails is told to the shell, and the next one is taken all the same. asked.for names the request, for the
+// shell to know its own.
+async function answerPhoto(before, asked) {
   await before;
+  const { id, for: key } = asked;
   try {
-    send('photo', { id, for: message, photo: await photograph(id, { since, source }) });
+    send('photo', { id, for: key, photo: await photograph(asked) });
   } catch (error) {
-    send('photo', { id, for: message, photo: null, problem: error.message });
+    send('photo', { id, for: key, photo: null, problem: error.message });
   }
 }
 
@@ -693,7 +695,7 @@ const handlers = {
     send('picture', { picture: takePicture() });
   },
   photo(asked) {
-    if (isId(asked.id) && isId(asked.for)) {
+    if (isId(asked.id) && typeof asked.for === 'string') {
       state.taking = answerPhoto(state.taking, asked);
     }
   },

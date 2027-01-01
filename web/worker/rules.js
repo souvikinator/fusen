@@ -329,15 +329,14 @@ const asMine = (thread, viewer) => ({
   replies: thread.replies.map((reply) => asGuest(reply, viewer)),
 });
 
-// An answer's photo shows its change, so it waits for a copy that has it.
-const withoutPhoto = ({ photo: _photo, ...message }) => message;
-
-const answerOn = (reply, version) => (reply.aheadOf >= version ? withoutPhoto(reply) : reply);
-
-const answersOn = (thread, version) => ({
-  ...thread,
-  replies: thread.replies.map((reply) => answerOn(reply, version)),
-});
+// A change shows what a copy it is ahead of doesn't have, so it waits for a later one. It must match changesOn in
+// internal/server/guest_api.go (test/rules/guest-ahead.json).
+const changesOn = ({ changes = [], ...thread }, version) => {
+  const told = changes
+    .filter((change) => !(change.aheadOf >= version))
+    .map(({ photo, answer, createdAt }) => ({ photo, ...(answer && { answer }), createdAt }));
+  return { ...thread, ...(told.length > 0 && { changes: told }) };
+};
 
 export function merge(threads, inbox) {
   const merged = threads.map((thread) => ({ ...thread, replies: [...(thread.replies ?? [])] }));
@@ -357,7 +356,7 @@ export function merge(threads, inbox) {
 }
 
 // What a message keeps once it is withdrawn, as on the laptop.
-export const WITHDRAWN = { body: '', withdrawn: true, photo: undefined };
+export const WITHDRAWN = { body: '', withdrawn: true, photo: undefined, changes: undefined };
 
 function applyDeletion(merged, found, plan) {
   const { comment, thread } = found;
@@ -485,6 +484,7 @@ export const GUEST_FIELDS = [
   'createdAt',
   'resolvedAt',
   'photo',
+  'changes',
 ];
 
 const guestComment = (comment, viewer) => ({
@@ -502,11 +502,11 @@ const forGuest = (thread, viewer) => ({
 
 export const forViewer = (threads, viewer, isOwner, version) =>
   isOwner
-    ? threads.map((thread) => asMine(answersOn(thread, version), viewer))
+    ? threads.map((thread) => asMine(changesOn(thread, version), viewer))
     : threads
         .map((thread) => sharedPart(thread))
         .filter(Boolean)
-        .map((thread) => forGuest(answersOn(thread, version), viewer));
+        .map((thread) => forGuest(changesOn(thread, version), viewer));
 
 // A place counts on a link only when it was taken on the state of the copy the link shows. What is kept here can be of
 // another: the copy changes under a comment that waits, and fusen's lists are of its newest copy, which a link that
@@ -537,7 +537,9 @@ export const messagesIn = (threads) => threads.flatMap((thread) => [thread, ...(
 // The blobs that these messages and places name, by kind.
 export const namedBlobs = (messages, places) => ({
   readings: places.flatMap((place) => place.reading ?? []),
-  photos: messages.flatMap((message) => message.photo?.id ?? []),
+  photos: messages.flatMap((message) =>
+    [message.photo, ...(message.changes ?? []).map((change) => change.photo)].flatMap((photo) => photo?.id ?? []),
+  ),
 });
 
 export function visible(threads, id, isOwner) {

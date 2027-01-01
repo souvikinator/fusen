@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   BIG_VIEW,
-  candidateOf,
   captionOf,
   CARD_VIEW,
+  changeRequestOf,
   changesOf,
   photoBook,
   tagOf,
@@ -19,51 +19,77 @@ const ONE = photo('one');
 const TWO = photo('two');
 const THREE = photo('three');
 
-test('each answer with a photo is a change from the photo before it', () => {
-  const second = message('a1', 'agent', { photo: TWO });
-  const third = message('a2', 'agent', { photo: THREE });
-  const replies = [second, message('u', 'user'), message('a0', 'agent'), third];
-  assert.deepEqual(changesOf(thread(replies, { photo: ONE })), {
+const T1 = '2027-01-01T10:00:00.000Z';
+const T2 = '2027-01-01T11:00:00.000Z';
+const T3 = '2027-01-01T12:00:00.000Z';
+const change = (after, createdAt, answer) => ({ photo: after, createdAt, ...(answer && { answer }) });
+
+test('a thread’s changes are its list, each from the photo before it, with the answer it names', () => {
+  const answer = message('a1', 'agent');
+  const list = [change(TWO, T1), change(THREE, T2, 'a1'), change(ONE, T3, 'gone')];
+  assert.deepEqual(changesOf(thread([answer], { photo: ONE, changes: list })), {
     first: ONE,
     changes: [
-      { message: second, before: ONE, after: TWO },
-      { message: third, before: TWO, after: THREE },
+      { message: undefined, before: ONE, after: TWO, createdAt: T1 },
+      { message: answer, before: TWO, after: THREE, createdAt: T2 },
+      { message: undefined, before: THREE, after: ONE, createdAt: T3 },
     ],
   });
-  assert.deepEqual(changesOf(thread(replies)), { first: null, changes: [] });
+  assert.deepEqual(changesOf(thread([answer], { photo: ONE })), { first: ONE, changes: [] });
+  assert.deepEqual(changesOf(thread([answer])), { first: null, changes: [] });
 });
 
-test('the newest answer since the latest photo may get the next one, of the state it was written on', () => {
-  const newest = message('a2', 'agent', { source: 's2' });
-  const replies = [message('a1', 'agent', { source: 's1' }), newest, message('u', 'user')];
-  const open = thread(replies, { photo: ONE });
-  assert.deepEqual(candidateOf(open), { message: newest, since: 'one', source: 's2' });
-  const unstamped = thread([message('a1', 'agent')], { photo: ONE });
-  assert.equal(candidateOf(unstamped), null, 'an answer from before answers named their state gets none');
-  assert.equal(candidateOf(thread(replies)), null, 'a thread without a first photo gets none');
-  assert.equal(candidateOf({ ...open, status: 'resolved' }), null);
-  const taken = thread([newest, message('a3', 'agent', { photo: TWO, source: 's3' })], { photo: ONE });
-  assert.equal(candidateOf(taken), null, 'an answer before the latest photo gets none');
+const answered = (fields) => message('a2', 'agent', { source: 's2', createdAt: T2, ...fields });
+
+test('the newest answer may get the next change, on the state it was written on', () => {
+  const older = message('a1', 'agent', { source: 's2', createdAt: T1 });
+  const open = thread([older, answered(), message('u', 'user')], { photo: ONE });
+  assert.deepEqual(changeRequestOf(open, 's2'), {
+    id: 'root',
+    for: 'root a2',
+    after: 'one',
+    shows: 'one',
+    source: 's2',
+    answer: 'a2',
+  });
+  const later = thread([answered()], { photo: ONE, changes: [change(TWO, T1)] });
+  assert.equal(changeRequestOf(later, 's2').after, 'two', 'after the latest photo');
+});
+
+test('no change is asked for where no answer waits for one', () => {
+  const open = thread([answered()], { photo: ONE });
+  assert.equal(changeRequestOf(open, 's3'), null, 'the tab shows another state than the answer was written on');
+  assert.equal(changeRequestOf(open, null), null, 'a tab that takes none');
+  const unstamped = thread([answered({ source: undefined })], { photo: ONE });
+  assert.equal(changeRequestOf(unstamped, 's2'), null);
+  const bare = thread([answered()]);
+  assert.equal(changeRequestOf(bare, 's2'), null, 'a thread without a first photo');
+  assert.equal(changeRequestOf({ ...open, status: 'resolved' }, 's2'), null);
   const unanswered = thread([message('u', 'user')], { photo: ONE });
-  assert.equal(candidateOf(unanswered), null);
+  assert.equal(changeRequestOf(unanswered, 's2'), null);
+  const named = thread([answered()], { photo: ONE, changes: [change(TWO, T1, 'a2'), change(THREE, T2)] });
+  assert.equal(changeRequestOf(named, 's2'), null, 'an answer that has its change');
+  const past = thread([answered()], { photo: ONE, changes: [change(TWO, T3)] });
+  assert.equal(changeRequestOf(past, 's2'), null, 'an answer from before the latest change');
 });
 
-test('a tab asks for a first photo once, and for a later one once in each load of the page', () => {
+test('a tab asks for a first photo once, and for a change once in each load of the page', () => {
   const book = photoBook();
   const posted = thread([]);
-  assert.deepEqual(book.requests([posted], 1), [], 'a comment the tab did not post');
+  assert.deepEqual(book.requests([posted], 1, 's2'), [], 'a comment the tab did not post');
   book.want('root');
-  assert.deepEqual(book.requests([], 1), []);
-  assert.deepEqual(book.requests([posted], 1), [{ id: 'root', for: 'root' }]);
-  assert.equal(book.isAsked('root'), true);
-  assert.deepEqual(book.requests([posted], 2), [], 'not again after a reload');
-  assert.equal(book.isAsked('root'), false);
+  assert.deepEqual(book.requests([], 1, 's2'), []);
+  const first = { id: 'root', for: 'root' };
+  assert.deepEqual(book.requests([posted], 1, 's2'), [first]);
+  assert.deepEqual(book.asked('root'), first);
+  assert.deepEqual(book.requests([posted], 2, 's2'), [], 'not again after a reload');
+  assert.equal(book.asked('root'), undefined);
 
-  const answered = thread([message('a1', 'agent', { source: 's1' })], { photo: ONE });
-  const after = [{ id: 'root', for: 'a1', since: 'one', source: 's1' }];
-  assert.deepEqual(book.requests([answered], 2), after);
-  assert.deepEqual(book.requests([answered], 2), []);
-  assert.deepEqual(book.requests([answered], 3), after);
+  const waiting = thread([answered()], { photo: ONE });
+  const [request] = book.requests([waiting], 2, 's2');
+  assert.deepEqual(book.asked('root a2'), request);
+  assert.deepEqual(book.requests([waiting], 2, 's2'), []);
+  assert.deepEqual(book.requests([waiting], 3, 's2'), [request]);
 });
 
 test('a change is named by its place, and a removal by what it is', () => {

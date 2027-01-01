@@ -39,7 +39,7 @@ func mustSetPhoto(t *testing.T, s *Store, pageID, commentID, image string) *Phot
 	return comment.Photo
 }
 
-func TestOnlyAFirstMessageAndTheAgentsAnswersTakeOnePhoto(t *testing.T) {
+func TestOnlyAFirstMessageTakesAPhotoAndOnlyOne(t *testing.T) {
 	t.Parallel()
 	s, _ := newStore(t)
 	page := mustOpenPage(t, s, "/x/a.html")
@@ -50,7 +50,6 @@ func TestOnlyAFirstMessageAndTheAgentsAnswersTakeOnePhoto(t *testing.T) {
 	guests := mustComment(t, s, page.ID, NewComment{Body: "hi", Author: AuthorGuest, GuestID: "g"})
 
 	first := mustSetPhoto(t, s, page.ID, root.ID, "one")
-	mustSetPhoto(t, s, page.ID, answer.ID, "two")
 	mustSetPhoto(t, s, page.ID, guests.ID, "three")
 	data, err := s.ReadPhoto(page.ID, first.ID)
 	if err != nil || string(data) != "one" || first.Width != 520 || first.Shows != "abc" {
@@ -61,6 +60,7 @@ func TestOnlyAFirstMessageAndTheAgentsAnswersTakeOnePhoto(t *testing.T) {
 		want              error
 	}{
 		"a reply of the owner's": {page.ID, mine.ID, ErrNoPhotoHere},
+		"an answer":              {page.ID, answer.ID, ErrNoPhotoHere},
 		"a second photo":         {page.ID, root.ID, ErrPhotoTaken},
 		"another page":           {elsewhere.ID, root.ID, ErrNoComment},
 		"no such comment":        {page.ID, "c_gone", ErrNoComment},
@@ -125,8 +125,8 @@ func TestAPhotoBlobIsSavedOnceAndDroppedWhenNoCommentHasIt(t *testing.T) {
 	alone := mustSetPhoto(t, s, page.ID, gone.ID, "gone")
 	shared := mustSetPhoto(t, s, page.ID, kept.ID, "same")
 	mustSetPhoto(t, s, page.ID, twin.ID, "same")
-	answered := mustSetPhoto(t, s, page.ID, answer.ID, "after")
-	want := []string{alone.ID, shared.ID, answered.ID}
+	answered := mustAddChange(t, s, page.ID, kept.ID, changeOf(shared.ID, "after"))
+	want := []string{alone.ID, shared.ID, answered.Photo.ID}
 	slices.Sort(want)
 	names := photosIn(t, home, page.ID)
 	if !slices.Equal(names, want) {
@@ -143,7 +143,10 @@ func TestAPhotoBlobIsSavedOnceAndDroppedWhenNoCommentHasIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	names = photosIn(t, home, page.ID)
-	if !slices.Equal(names, []string{shared.ID}) {
+	// The change stays in its thread, also with the answer that made it gone.
+	left := []string{shared.ID, answered.Photo.ID}
+	slices.Sort(left)
+	if !slices.Equal(names, left) {
 		t.Errorf("photos = %v, want only the one in use", names)
 	}
 }
@@ -154,14 +157,15 @@ func TestAWithdrawnMessageLosesItsPhoto(t *testing.T) {
 	page := mustOpenPage(t, s, "/x/a.html")
 	root := mustComment(t, s, page.ID, NewComment{Body: "hi", Author: AuthorGuest, GuestID: "g"})
 	mustComment(t, s, page.ID, NewComment{Body: "reply", ParentID: root.ID})
-	mustSetPhoto(t, s, page.ID, root.ID, "one")
+	first := mustSetPhoto(t, s, page.ID, root.ID, "one")
+	mustAddChange(t, s, page.ID, root.ID, changeOf(first.ID, "two"))
 
 	err := s.DeleteCommentBy(page.ID, "g", root.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	withdrawn, _ := s.Comment(root.ID)
-	if !withdrawn.Withdrawn || withdrawn.Photo != nil {
+	if !withdrawn.Withdrawn || withdrawn.Photo != nil || len(withdrawn.Changes) != 0 {
 		t.Errorf("withdrawn = %+v", withdrawn)
 	}
 	err = s.SetPhoto(page.ID, root.ID, photoOf("two"))

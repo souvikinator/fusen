@@ -37,6 +37,9 @@ func (l *cloudLists) named() map[blobRef]bool {
 			if message.Photo != nil {
 				named[blobRef{cloudflare.BlobPhotos, message.Photo.ID}] = true
 			}
+			for _, change := range message.Changes {
+				named[blobRef{cloudflare.BlobPhotos, change.Photo.ID}] = true
+			}
 		}
 	}
 	return named

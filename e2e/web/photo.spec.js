@@ -22,8 +22,9 @@ const kindOf = (photo) => (photo.isGap ? 'gap' : 'photo');
 
 // What the thread's first message and each of its answers has: a photo, one of a gap, or none.
 async function photosOf(review) {
-  const { photo, replies } = await review.thread(ASK);
-  return [{ photo }, ...replies].map((message) => (message.photo ? kindOf(message.photo) : 'none'));
+  const { photo, changes = [], replies } = await review.thread(ASK);
+  const madeBy = ({ id }) => changes.find((change) => change.answer === id)?.photo;
+  return [photo, ...replies.map((reply) => madeBy(reply))].map((taken) => (taken ? kindOf(taken) : 'none'));
 }
 
 async function openWithComment(site, { on = '#p95 b' } = {}) {
@@ -69,7 +70,7 @@ test('an answer gets a photo only when it changed what the photo shows', async (
 
   await review.showThread(1);
   const answered = await review.thread(ASK);
-  const [first, changed] = [asked.photo, answered.replies[1].photo];
+  const [first, changed] = [asked.photo, answered.changes[0].photo];
   await expect(review.card.getByRole('button', { name: 'Changed' })).toHaveAttribute('aria-pressed', 'true');
   await expect(review.card.getByRole('button', { name: 'Before' })).toHaveAttribute('aria-pressed', 'true');
   await expect(shownPhoto(review)).toHaveAttribute('src', new RegExp(`/photos/${first.id}$`));
