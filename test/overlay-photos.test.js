@@ -112,7 +112,7 @@ test('a change is due when the thing says something else, is gone or is back', (
   }
 });
 
-test('a tab asks for a first photo once, and again for a change only when what it would ask differs', () => {
+test('a tab asks for a first photo until the thread has one, and again for a change only when what it would ask differs', () => {
   const book = photoBook();
   const posted = thread([]);
   assert.deepEqual(book.requests([posted], 1, 's2'), [], 'a comment the tab did not post');
@@ -122,7 +122,10 @@ test('a tab asks for a first photo once, and again for a change only when what i
   assert.deepEqual(first, { id: 'root', ask: first.ask });
   assert.deepEqual(book.answered(first.ask), first);
   assert.equal(book.answered(first.ask), undefined, 'an answer nothing was asked for');
-  assert.deepEqual(book.requests([posted], 2, 's2'), [], 'not again after a reload');
+  assert.deepEqual(book.requests([posted], 1, 's2'), [], 'once in a load of the page');
+  const [lost] = book.requests([posted], 2, 's2');
+  assert.equal(lost.id, 'root', 'again after a reload, while none has come');
+  assert.equal(lost.after, undefined);
 
   const unchanged = thread([], { photo: SAID });
   const [plain] = book.requests([unchanged], 2, 's2');

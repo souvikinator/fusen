@@ -37,17 +37,20 @@ export function changeRequestOf(thread, source) {
   return { id: thread.id, after, says, isGap: isGap === true, source };
 }
 
-// Keeps what a tab asks the page to photograph: a first photo of each thread it posted, once, and a change whenever what
-// it would ask of a thread differs from what it last asked in this load of the page.
+// Keeps what a tab asks the page to photograph: a first photo of each thread it posted, until the thread has one, and a
+// change. Each is asked once in a load of the page, and again whenever what it would ask differs.
 export function photoBook() {
   const wanted = new Set();
   const last = new Map();
   const pending = new Map();
   let loaded;
   let asks = 0;
+  // A first photo stays wanted until it came: a page loaded again meanwhile has forgotten it was asked.
   const requestFor = (thread) => {
-    const isFirstWanted = wanted.delete(thread.id) && !thread.photo;
-    return isFirstWanted ? { id: thread.id } : null;
+    if (thread.photo) {
+      wanted.delete(thread.id);
+    }
+    return wanted.has(thread.id) ? { id: thread.id } : null;
   };
   const isRepeat = ({ id, after, source }) => {
     const previous = last.get(id);

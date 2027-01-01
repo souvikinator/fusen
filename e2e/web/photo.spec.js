@@ -407,3 +407,22 @@ test('a part that only another window wraps anew is no change', async ({ site, p
 
   expect(await countsOf(review, ASK, OTHER)).toEqual([0, 0]);
 });
+
+// The page's photo library never comes to its first load, so the first photo is still being taken when the page is
+// loaded again.
+test('a comment whose page is loaded again before its first photo came still gets it', async ({ site, page }) => {
+  const held = [];
+  await page.route('**/_fusen/vendor/snapdom.js', (route) => {
+    held.push(route);
+    return held.length > 1 ? route.continue() : null;
+  });
+  site.write('report.html', sheet({ part: sentence() }));
+  const review = await site.open('report.html');
+  await review.leave(ASK, { on: '#part' });
+  await expect.poll(() => held.length, 'the first photo is being taken').toBe(1);
+  expect(await hasPhoto(review, ASK)).toBe(false);
+
+  site.write('report.html', sheet({ part: sentence(), far: 'Next we cache per region.' }));
+
+  await expect.poll(() => hasPhoto(review, ASK)).toBe(true);
+});
