@@ -64,17 +64,19 @@ func (s *Server) serveContent(w http.ResponseWriter, r *http.Request) {
 		fail(s.log, w, r, err)
 		return
 	}
-	writeHTML(w, http.StatusOK, s.withProbe(html, page.ID, s.ownerOrigins()...))
+	writeHTML(w, http.StatusOK, s.withProbe(html, page.ID, "http://"+r.Host, s.ownerOrigins()...))
 }
 
 // withProbe is a page as every viewer gets it. A page too deeply nested to read is served all the same: then what it
-// changes by itself can look like an edit.
-func (s *Server) withProbe(page []byte, pageID string, shellOrigins ...string) []byte {
+// changes by itself can look like an edit. The probe's scripts come from origin.
+func (s *Server) withProbe(page []byte, pageID, origin string, shellOrigins ...string) []byte {
 	written, err := overlay.Written(page)
 	if err != nil {
 		s.log.Warn("can't tell the page's own changes from edits", "page", pageID, "err", err)
 	}
-	return overlay.InjectProbe(page, overlay.Probe{PageID: pageID, ShellOrigins: shellOrigins, Written: written})
+	return overlay.InjectProbe(page, overlay.Probe{
+		PageID: pageID, ShellOrigins: shellOrigins, Scripts: origin + "/_fusen/", Written: written,
+	})
 }
 
 // serveFileOf serves a file from the page's folder and watches it, found or not: a change to a file the page uses, or

@@ -454,9 +454,10 @@ function showMode(doc) {
 }
 
 function listenIn(doc, css) {
-  const style = doc.createElement('style');
-  style.textContent = css;
-  doc.head.append(style);
+  // A page's security policy can refuse a <style>, but never a sheet made by a script it lets run.
+  const sheet = new doc.defaultView.CSSStyleSheet();
+  sheet.replaceSync(css);
+  doc.adoptedStyleSheets.push(sheet);
   showMode(doc);
   doc.addEventListener('click', onClick, { capture: true });
   doc.addEventListener('mouseup', onMouseUp);

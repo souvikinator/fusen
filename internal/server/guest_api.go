@@ -157,7 +157,7 @@ func (s *Server) guestContent(w http.ResponseWriter, r *http.Request) {
 	}
 	shell := "http://" + r.Host
 	w.Header().Set("Content-Security-Policy", guestContentPolicy(shell))
-	writeHTML(w, http.StatusOK, s.withProbe(page, share.PageID, shell))
+	writeHTML(w, http.StatusOK, s.withProbe(page, share.PageID, shell, shell))
 }
 
 func (s *Server) guestErrorPage(w http.ResponseWriter, err error) {

@@ -132,7 +132,7 @@ func (t cloudflareTarget) upload(ctx context.Context, job *publishJob) (func() e
 		Version:       job.number,
 		ExpiresAt:     timeOf(record.ExpiresAt),
 		Shell:         overlay.ShellHTML(shell),
-		Content:       t.s.withProbe(job.html, job.page.ID, conn.URL),
+		Content:       t.s.withProbe(job.html, job.page.ID, conn.URL, conn.URL),
 		ShellPolicy:   overlay.ShellPolicy("'self'", cloudflare.SocketURL(conn.URL)),
 		ContentPolicy: guestContentPolicy(conn.URL),
 		Threads:       t.s.workerThreads(job.page.ID),
