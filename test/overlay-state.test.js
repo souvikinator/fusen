@@ -399,6 +399,15 @@ test('the owner and guests give the threads guests see the same numbers', () => 
   assert.deepEqual(numbersOf([open, kept, later]), ['1:c_2', '2:c_4', '3:c_5'], 'what a guest gets');
 });
 
+test('a thread that is not published is numbered after those guests see, so theirs are the owner’s too', () => {
+  const held = thread(say('c_1', 1, { aheadOf: 1 }));
+  const told = thread(say('c_2', 2));
+  const published = thread(say('c_1', 1));
+  assert.deepEqual(numbersOf([held, told]), ['1:c_2', '2:c_1']);
+  assert.deepEqual(numbersOf([told]), ['1:c_2'], 'what a guest gets');
+  assert.deepEqual(numbersOf([published, told]), ['1:c_1', '2:c_2'], 'published, by when it was started');
+});
+
 test('names on comments depend on who is looking', () => {
   const owner = { author: 'user' };
   const guest = { author: 'guest', guestName: 'Ana' };
