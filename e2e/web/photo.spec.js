@@ -63,7 +63,7 @@ test('a thread shows a photo from when it was commented, with its thing marked',
   await expect(review.card.getByRole('button', { name: 'Before' })).toHaveCount(0);
 });
 
-test('an answer gets a photo only when it changed what the photo shows', async ({ site, agent }) => {
+test('an answer gets a photo only when the commented part changed', async ({ site, agent }) => {
   const { review, asked } = await openWithComment(site);
 
   await agent.reply(asked.id, 'Which 7 days: the calendar week?');
@@ -81,8 +81,8 @@ test('an answer gets a photo only when it changed what the photo shows', async (
   await expect(shownPhoto(review)).toHaveAttribute('src', new RegExp(`/photos/${changed.id}$`));
   expect(changed.shows).not.toBe(first.shows);
 
-  site.write('report.html', report({ number: '610 ms', note: 'down 27% on last week, 840 ms before' }));
-  await agent.reply(asked.id, 'Added the number from before.');
+  site.write('report.html', report({ number: '590 ms', note: 'down 27% on last week' }));
+  await agent.reply(asked.id, 'Took the number of a later run.');
   await expect.poll(() => photosOf(review)).toEqual(['photo', 'none', 'photo', 'photo']);
   await review.showThread(1);
   await expect(review.card.getByRole('button', { name: 'Change 1' })).toHaveAttribute('aria-pressed', 'false');
@@ -276,3 +276,129 @@ for (const { name, tag, part, ends } of EDITS) {
     expect([anchor.tag, kindOf(changes[0].photo)], 'the thing itself, still there').toEqual([tag, 'photo']);
   });
 }
+
+// A page that has only what these tests write: a part under comment, a note beside it in the file, and far below them a
+// line whose rewrite gets its thread a photo, which tells that the tab has looked at the page since.
+const sheet = ({ part, note = 'Owner: payments.', far = 'Next we cache per cart.' }) =>
+  `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Parts</title>
+<style>body { margin: 0; padding: 40px; font: 16px/24px system-ui; } table { table-layout: fixed; width: 400px; }</style>
+${part}
+<p id="note">${note}</p>
+<p id="far" style="margin-top: 400px">${far}</p>`;
+
+const SENTENCE = 'The tax service added a second lookup, and every checkout since then has waited for it twice over.';
+const sentence = (style = '') => `<p id="part" style="${style}">${SENTENCE}</p>`;
+
+async function openSheet(site) {
+  site.write('report.html', sheet({ part: sentence() }));
+  const review = await site.open('report.html');
+  await review.leave(ASK, { on: '#part' });
+  await review.leave(OTHER, { on: '#far' });
+  await expect.poll(() => hasPhoto(review, OTHER), 'the first photos').toBe(true);
+  const [asked, other] = [await review.thread(ASK), await review.thread(OTHER)];
+  return { review, asked, other };
+}
+
+// The photos a tab was asked for before this comment are taken before its own.
+async function looked(review) {
+  await review.leave(LATER, { on: '#note', mode: 'Comment' });
+  await expect.poll(() => hasPhoto(review, LATER), 'the tab has looked').toBe(true);
+}
+
+async function expectChanged(review) {
+  await review.showThread(1);
+  await expect(review.card.getByRole('button', { name: 'Changed' })).toBeVisible();
+  await expect(review.card.getByRole('button', { name: 'Before' })).toBeVisible();
+  await expect(review.card.getByRole('button', { name: 'After' })).toBeVisible();
+}
+
+const table = (checkout) => `<table>
+<tr><td id="checkout">${checkout}</td></tr>
+<tr><td id="search">Search: 210 ms</td></tr>
+</table>`;
+
+test('an edit of the neighbouring row is no change of a row, also when its answer comes', async ({ site, agent }) => {
+  site.write('report.html', sheet({ part: table('Checkout: 840 ms') }));
+  const review = await site.open('report.html');
+  await review.leave(ASK, { on: '#checkout' });
+  await review.leave(OTHER, { on: '#search' });
+  await review.leave('And the line below?', { on: '#far' });
+  await expect.poll(() => hasPhoto(review, 'And the line below?'), 'the first photos').toBe(true);
+  const [first, second] = [await review.thread(ASK), await review.thread(OTHER)];
+
+  site.write('report.html', sheet({ part: table('Checkout: 610 ms') }));
+  await agent.reply(first.id, 'Took the number of the last week.');
+  await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([1, 0]);
+  await agent.reply(second.id, 'Yes, the same week.');
+  await looked(review);
+
+  expect(await countsOf(review, ASK, OTHER)).toEqual([1, 0]);
+  await review.showThread(2);
+  await expect(review.card.locator('.shot')).toContainText('Photo from when the comment was made');
+  await expect(review.card.locator('.tag')).toHaveCount(0);
+  await expectChanged(review);
+});
+
+test('an answer after an edit elsewhere is no change in a window that wraps the part anew', async ({
+  site,
+  page,
+  agent,
+}) => {
+  const { review, asked } = await openSheet(site);
+  await page.goto('about:blank');
+  site.write('report.html', sheet({ part: sentence(), note: 'Owner: checkout.' }));
+  await agent.reply(asked.id, 'The note names the new owner.');
+
+  await page.setViewportSize({ width: 700, height: 900 });
+  await review.open();
+  await looked(review);
+
+  expect(await countsOf(review, ASK, OTHER)).toEqual([0, 0]);
+});
+
+test('a part the agent only restyles is Changed', async ({ site, agent }) => {
+  const { review, asked } = await openSheet(site);
+
+  site.write('report.html', sheet({ part: sentence('color: firebrick') }));
+  await agent.reply(asked.id, 'Made it stand out.');
+
+  await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([1, 0]);
+  await expectChanged(review);
+});
+
+test('a part restyled by hand gets one photo, and an edit elsewhere no other', async ({ site }) => {
+  const { review } = await openSheet(site);
+
+  site.write('report.html', sheet({ part: sentence('color: firebrick') }));
+  await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([1, 0]);
+
+  site.write('report.html', sheet({ part: sentence('color: firebrick'), far: 'Next we cache per region.' }));
+  await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([1, 1]);
+});
+
+// No tab saw what the part looked like just before, so nothing tells how it looked then in this window.
+test('a part restyled while no tab was open is no change', async ({ site, page, agent }) => {
+  const { review, asked } = await openSheet(site);
+  await page.goto('about:blank');
+  site.write('report.html', sheet({ part: sentence('color: firebrick') }));
+  await agent.reply(asked.id, 'Made it stand out.');
+
+  await review.open();
+  await looked(review);
+  expect(await countsOf(review, ASK, OTHER)).toEqual([0, 0]);
+
+  site.write('report.html', sheet({ part: sentence('color: firebrick'), far: 'Next we cache per region.' }));
+  await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([0, 1]);
+});
+
+test('a part that only another window wraps anew is no change', async ({ site, page, agent }) => {
+  const { review, asked } = await openSheet(site);
+
+  await page.setViewportSize({ width: 700, height: 900 });
+  site.write('report.html', sheet({ part: sentence(), note: 'Owner: checkout.' }));
+  await agent.reply(asked.id, 'The note names the new owner.');
+  await expect(review.frame.locator('#note')).toHaveText('Owner: checkout.');
+  await looked(review);
+
+  expect(await countsOf(review, ASK, OTHER)).toEqual([0, 0]);
+});

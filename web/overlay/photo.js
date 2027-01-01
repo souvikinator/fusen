@@ -283,15 +283,15 @@ export async function photoOf({ element, area, pin, boxes, isThing, marks }) {
   return image.size > limits.photoKilobytes * 1024 ? null : { image, ...size, ...marksIn(cut, placed) };
 }
 
-// After an answer a change is due when the area shows something else. With no answer it is due when the thing itself is
-// gone, says something else or is back: what an area shows also differs from one window to another. A thing that is not
-// surely found may be another one.
-export function isChangeDue(asked, { isGap, isSure, shows, says }) {
-  if (asked.isAnswered) {
-    return shows !== asked.shows;
+// Whether the commented thing changed since its latest photo. Its words and picture are the same in any window, but not
+// its look: that is compared with what this tab saw of it on another state, in a window of the same size.
+export function isChangeDue({ isGap: wasGap, says, shownBy, seen }, now) {
+  if (shownBy === now.source) {
+    return false;
   }
-  if (isGap) {
-    return !asked.isGap;
+  if (now.isGap) {
+    return !wasGap;
   }
-  return isSure === true && (asked.isGap || says !== asked.says);
+  const isLookNew = seen?.window === now.window && seen.source !== now.source && seen.shows !== now.shows;
+  return now.isSure === true && (wasGap || now.says !== says || isLookNew);
 }

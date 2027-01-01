@@ -23,53 +23,55 @@ export function changesOf(thread) {
   return { first, changes };
 }
 
-// An answer of the agent's that a change may be: written on the state the tab shows, and named by none. Which answer a
-// change is of is the store's to say.
-const isAnswerWaiting = ({ replies, changes = [] }, source) =>
-  replies.some(
-    (reply) =>
-      reply.author === 'agent' && reply.source === source && changes.every(({ answer }) => answer !== reply.id),
-  );
-
-// What the page is asked for the thread's next change: what the latest photo tells, and whether an answer waits for one.
-// source is the state of the page the tab shows, and null in a tab that takes no changes. While the latest photo is of
-// that state the page was not edited since, and an area that shows something else is only another window's.
+// What the page is asked about the thread's next change: what the latest photo tells, and the states of the page it is
+// of and the tab shows, which is null in a tab that takes no changes. The page is asked also while the two are one,
+// since a later state's look is compared with what it shows now.
 export function changeRequestOf(thread, source) {
   if (!source || thread.status === 'resolved' || !thread.photo) {
     return null;
   }
   const latest = thread.changes?.at(-1)?.photo ?? thread.photo;
-  if (latest.source === source) {
-    return null;
-  }
-  const { id: after, shows, says, isGap } = latest;
-  const isAnswered = isAnswerWaiting(thread, source);
-  return { id: thread.id, after, shows, says, isGap: isGap === true, source, isAnswered };
+  const { id: after, says, isGap, source: shownBy } = latest;
+  return { id: thread.id, after, says, isGap: isGap === true, shownBy, source };
 }
 
-// Keeps what a tab asks the page to photograph: a first photo of each thread it posted, once, and a change whenever what
-// it would ask of a thread differs from what it last asked in this load of the page.
+// Keeps what a tab asks the page to photograph: a first photo of each thread it posted, once, and about its change once
+// in each load of the page, and again when another photo is the latest. What the page last saw of each thread's thing is
+// kept across loads: its look is compared with no other.
 export function photoBook() {
   const wanted = new Set();
   const last = new Map();
   const pending = new Map();
+  const seen = new Map();
   let loaded;
+  let asks = 0;
   const requestFor = (thread) => {
     const isFirstWanted = wanted.delete(thread.id) && !thread.photo;
     return isFirstWanted ? { id: thread.id } : null;
   };
-  const isRepeat = ({ id, after, isAnswered }) => {
+  const isRepeat = ({ id, after, source }) => {
     const previous = last.get(id);
-    return previous !== undefined && previous.after === after && previous.isAnswered === isAnswered;
+    return previous !== undefined && previous.after === after && previous.source === source;
   };
   const keep = (request) => {
     last.set(request.id, request);
-    pending.set(request.id, [...(pending.get(request.id) ?? []), request]);
+    const known = seen.get(request.id);
+    asks += 1;
+    const asked = { ...request, ask: asks, ...(known && request.source && { seen: known }) };
+    pending.set(asks, asked);
+    return asked;
   };
   return {
     want: (id) => wanted.add(id),
-    // The page answers in the order it was asked, so an answer goes with the oldest request of its thread still open.
-    answered: (id) => pending.get(id)?.shift(),
+    // An answer names its request: one the page took long over must not pass for the answer to a later one.
+    answered(ask, saw) {
+      const asked = pending.get(ask);
+      pending.delete(ask);
+      if (asked && saw) {
+        seen.set(asked.id, saw);
+      }
+      return asked;
+    },
     requests(threads, load, source) {
       if (load !== loaded) {
         last.clear();
@@ -79,10 +81,7 @@ export function photoBook() {
       const requests = threads
         .map((thread) => requestFor(thread) ?? changeRequestOf(thread, source))
         .filter((request) => request && !isRepeat(request));
-      for (const request of requests) {
-        keep(request);
-      }
-      return requests;
+      return requests.map((request) => keep(request));
     },
   };
 }

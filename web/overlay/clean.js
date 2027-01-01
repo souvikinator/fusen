@@ -52,6 +52,7 @@ export function cleanAnchor(anchor) {
 
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const isSource = (source) => typeof source === 'string' && source !== '';
+const SOURCE_LENGTH = 64;
 
 // A place as the page remembered it: fusen reads its memory only back in a page.
 const cleanPlace = (place) =>
@@ -146,13 +147,20 @@ const onlySome = ({ isGap, source }) => ({
   source: isSource(source) ? source : undefined,
 });
 
+const isPhotoKey = (key) => typeof key === 'string' && key.length <= limits.photoShowsRunes;
+
+// What the page tells it sees of a thread's thing, or nothing.
+export function cleanSeen(seen) {
+  const { shows, window, source } = seen ?? {};
+  const isKept = isPhotoKey(shows) && isPhotoKey(window) && isSource(source) && source.length <= SOURCE_LENGTH;
+  return isKept ? { shows, window, source } : null;
+}
+
 // A photo the page took, as fusen keeps it, or nothing.
 export function cleanPhoto(photo) {
   const mark = cleanBox(photo?.mark);
   const isSized = isSide(photo?.width) && isSide(photo?.height);
-  const isNamed = [photo?.shows, photo?.says].every(
-    (key) => typeof key === 'string' && key.length <= limits.photoShowsRunes,
-  );
+  const isNamed = [photo?.shows, photo?.says].every((key) => isPhotoKey(key));
   if (!mark || !isSized || !isNamed || !isImage(photo.image)) {
     return null;
   }
