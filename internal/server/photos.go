@@ -64,6 +64,9 @@ func checkPhoto(photo *store.NewPhoto) error {
 // putPhoto keeps the photo the owner's tab took for a message.
 func (s *Server) putPhoto(r *http.Request) (any, error) {
 	return keepPhoto(r, func(photo store.NewPhoto) error {
+		if photo.Source == "" {
+			return errBadPhoto
+		}
 		return s.store.SetPhoto(r.PathValue("page"), r.PathValue("comment"), photo)
 	})
 }
@@ -84,6 +87,10 @@ func (s *Server) postChange(r *http.Request) (any, error) {
 	}
 	return kept(s.store.AddChange(r.PathValue("page"), r.PathValue("comment"), change))
 }
+
+// ofCopy makes a photo a link's tab sent one of the copy the link shows: the tab is not trusted to say. It must match
+// ofCopy in web/worker/rules.js (test/rules/guest-photo-source.json).
+func ofCopy(photo *store.NewPhoto, source string) { photo.Source = source }
 
 // keepPhoto checks the photo a tab sent and keeps it with keep.
 func keepPhoto(r *http.Request, keep func(store.NewPhoto) error) (any, error) {

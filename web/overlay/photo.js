@@ -287,7 +287,7 @@ export async function photoOf({ element, area, pin, boxes, isThing, marks }) {
 // gone, says something else or is back: what an area shows also differs from one window to another. A thing that is not
 // surely found may be another one.
 export function isChangeDue(asked, { isGap, isSure, shows, says }) {
-  if (asked.answer) {
+  if (asked.isAnswered) {
     return shows !== asked.shows;
   }
   if (isGap) {

@@ -140,6 +140,12 @@ const cleanLines = (lines) =>
 const isImage = (image) =>
   image instanceof Blob && IMAGES.has(image.type) && image.size <= limits.photoKilobytes * 1024;
 
+// What only some photos say: that they are of a gap, and the state of the page they are of.
+const onlySome = ({ isGap, source }) => ({
+  isGap: isGap === true || undefined,
+  source: isSource(source) ? source : undefined,
+});
+
 // A photo the page took, as fusen keeps it, or nothing.
 export function cleanPhoto(photo) {
   const mark = cleanBox(photo?.mark);
@@ -152,5 +158,5 @@ export function cleanPhoto(photo) {
   }
   const { image, width, height, shows, says } = photo;
   const lines = cleanLines(photo.lines);
-  return withoutMissing({ image, width, height, mark, lines, isGap: photo.isGap === true || undefined, shows, says });
+  return withoutMissing({ image, width, height, mark, lines, shows, says, ...onlySome(photo) });
 }

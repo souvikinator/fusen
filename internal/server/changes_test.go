@@ -92,16 +92,16 @@ func TestALinkIsNotToldWhichPrivateAnswerMadeAChange(t *testing.T) {
 	h := newHarness(t)
 	id := h.open("a.html", "<p>Total</p>")
 	root, first := h.photographed(id)
-	ask := h.ownerPosts(id, map[string]any{"body": "secretly", "parentId": root, "ask": true, "private": true})
-	answer, err := h.server.store.AddComment(id, store.NewComment{Body: "done", ParentID: root, Author: store.AuthorAgent, Private: true})
+	h.ownerPosts(id, map[string]any{"body": "secretly", "parentId": root, "ask": true, "private": true})
+	status, _ := h.postChange(id, root, changeBody(first, "two", jpegImage))
+	if status != http.StatusOK {
+		t.Fatalf("change: %d", status)
+	}
+	answer, err := h.server.store.AddComment(id, store.NewComment{
+		Body: "done", ParentID: root, Author: store.AuthorAgent, Private: true, Source: "two",
+	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	body := changeBody(first, "two", jpegImage)
-	body["answer"] = answer.ID
-	status, _ := h.postChange(id, root, body)
-	if status != http.StatusOK {
-		t.Fatalf("change: %d (%s)", status, ask)
 	}
 
 	shared := h.server.sharedThreads(id, false)
@@ -111,5 +111,25 @@ func TestALinkIsNotToldWhichPrivateAnswerMadeAChange(t *testing.T) {
 	}
 	if phone[0].Changes[0].Answer != answer.ID || h.changesOf(id, root)[0].Answer != answer.ID {
 		t.Errorf("the owner's phone gets %+v", phone[0].Changes)
+	}
+}
+
+func TestTheOwnersPhotoSaysWhichStateOfThePageItIsOf(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	id := h.open("a.html", "<p>Total</p>")
+	comment := h.postPlaced(id, "one")
+	body := photoBody(webpImage)
+	delete(body, "source")
+
+	var out refusal
+	status := h.browser("PUT", "/api/pages/"+id+"/comments/"+comment+"/photo", body, &out)
+	if status != http.StatusBadRequest {
+		t.Errorf("without its state: %d %q", status, out.Error)
+	}
+	h.putPhoto(id, comment, photoBody(webpImage))
+	got := h.photoOf(id, comment).Source
+	if got != "one" {
+		t.Errorf("state = %q", got)
 	}
 }

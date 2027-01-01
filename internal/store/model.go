@@ -138,6 +138,8 @@ type PhotoFacts struct {
 	IsGap  bool   `json:"isGap,omitempty"`
 	Shows  string `json:"shows"`
 	Says   string `json:"says"`
+	// Source is the state of the page's source photographed. While the page is still in it, nothing has changed.
+	Source string `json:"source,omitempty"`
 }
 
 // Photo is a picture of the page around a comment's thing as it was at one message. ID names the image.
@@ -147,12 +149,11 @@ type Photo struct {
 	ID string `json:"id"`
 }
 
-// Change is a photo of the area of a thread's thing after it changed. Source is the state of the page's source that
-// was photographed, and Answer the agent's message that made the change, if one of the thread's did.
+// Change is a photo of the area of a thread's thing after it changed, and the agent's message that made the change,
+// if one of the thread's did.
 type Change struct {
 	Photo  Photo  `json:"photo"`
 	Answer string `json:"answer,omitempty"`
-	Source string `json:"source"`
 	// AheadOf is the number of the published copy that did not have the state photographed: the change waits for a
 	// later one.
 	AheadOf   int  `json:"aheadOf,omitempty"`

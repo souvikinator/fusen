@@ -283,6 +283,10 @@ export function photoSent(input) {
   return { image, facts: photoFacts(input) };
 }
 
+// The state of the page a guest's photo is of is the copy's the link shows, whatever the tab says. It must match ofCopy
+// in internal/server/photos.go (test/rules/guest-photo-source.json).
+export const ofCopy = (facts, source) => ({ ...facts, ...(source && { source }) });
+
 const isKey = (key) => typeof key === 'string' && runes(key) <= limits.photoShowsRunes;
 
 function photoFacts({ width, height, mark, lines, isGap, shows, says }) {

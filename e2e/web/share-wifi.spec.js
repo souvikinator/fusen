@@ -11,7 +11,7 @@ import {
 } from '../lib/held.js';
 import { expectChangesForBoth, WHOLE } from '../lib/changed.js';
 import { A_DRAWN_BAR, A_SECTION, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
-import { expectMarked, reportPage } from '../lib/page-text.js';
+import { BESIDE, expectMarked, reportPage } from '../lib/page-text.js';
 import { middleOf, pinsOf } from '../lib/pins.js';
 import { expect, PHONE, test } from '../lib/share-fixtures.js';
 import { reviewPage } from '../lib/review-page.js';
@@ -746,6 +746,36 @@ test("a guest's comment is pinned by its place for everyone", async ({ site, san
 });
 
 const isLoaded = (image) => image.complete && image.naturalWidth > 0;
+
+// The guest's photo is from a narrower window than the owner's, which shows other words around the thing.
+test("an answer without an edit is no change to a guest's photo from another window", async ({
+  site,
+  sandbox,
+  page,
+  agent,
+  join,
+}) => {
+  const review = await openReport(site, sandbox, reportPage({ extra: BESIDE }));
+  const ana = await invite(join, await shareOnWifi(page));
+  await ana.page.setViewportSize({ width: 700, height: 900 });
+  await ana.comment('Why a second lookup?', { on: '#cause', name: 'Ana' });
+  const hasPhoto = async (body) => {
+    const found = await review.thread(body);
+    return Boolean(found?.photo);
+  };
+  await expect.poll(() => hasPhoto('Why a second lookup?'), 'a photo').toBe(true);
+  const { id } = await review.thread('Why a second lookup?');
+
+  await agent.reply(id, 'It was one per line item.');
+  await review.leave('One more', { on: 'h1', mode: 'Comment' });
+  await expect.poll(() => hasPhoto('One more'), 'the photos asked for before are taken').toBe(true);
+
+  const answered = await review.thread('Why a second lookup?');
+  expect(answered.changes).toBeUndefined();
+  await review.showThread(1);
+  await expect(review.card.locator('.shot')).toContainText('Photo from when the comment was made');
+  await expect(review.card.locator('.tag')).toHaveCount(0);
+});
 
 test("a guest's thread gets its photo, and everyone sees it", async ({ site, sandbox, page, agent, join }) => {
   const review = await openReport(site, sandbox);

@@ -7,7 +7,9 @@ import (
 )
 
 func changeOf(after, image string) NewChange {
-	return NewChange{NewPhoto: photoOf(image), After: after, Source: "two"}
+	photo := photoOf(image)
+	photo.Source = "two"
+	return NewChange{NewPhoto: photo, After: after}
 }
 
 func mustAddChange(t *testing.T, s *Store, pageID, commentID string, change NewChange) Change {
@@ -28,7 +30,7 @@ func TestAChangeIsAddedOnlyAfterTheLatestPhoto(t *testing.T) {
 	first := mustSetPhoto(t, s, page.ID, root.ID, "one")
 
 	change := mustAddChange(t, s, page.ID, root.ID, changeOf(first.ID, "two"))
-	if change.Source != "two" || change.Answer != "" || change.AheadOf != 0 || change.CreatedAt.IsZero() {
+	if change.Photo.Source != "two" || change.Answer != "" || change.AheadOf != 0 || change.CreatedAt.IsZero() {
 		t.Errorf("change = %+v", change)
 	}
 	// Another tab, or a request that was late, took its photo after the one that is no longer the latest.
@@ -47,36 +49,6 @@ func TestAChangeIsAddedOnlyAfterTheLatestPhoto(t *testing.T) {
 	saved, _ := reopened.Comment(root.ID)
 	if after != before || len(saved.Changes) != 2 {
 		t.Errorf("after a restart the data is\n%s\nbut was\n%s", after, before)
-	}
-}
-
-func TestAChangeNamesAnAnswerOfTheAgentsInItsThread(t *testing.T) {
-	t.Parallel()
-	s, _ := newStore(t)
-	page := mustOpenPage(t, s, "/x/a.html")
-	root := mustComment(t, s, page.ID, NewComment{Body: "root"})
-	other := mustComment(t, s, page.ID, NewComment{Body: "other"})
-	mine := mustComment(t, s, page.ID, NewComment{Body: "mine", ParentID: root.ID})
-	foreign := mustComment(t, s, page.ID, NewComment{Body: "done", ParentID: other.ID, Author: AuthorAgent})
-	answer := mustComment(t, s, page.ID, NewComment{Body: "done", ParentID: root.ID, Author: AuthorAgent})
-	first := mustSetPhoto(t, s, page.ID, root.ID, "one")
-
-	for name, id := range map[string]string{"the owner's reply": mine.ID, "another thread's answer": foreign.ID, "none": "c_gone"} {
-		change := changeOf(first.ID, "two")
-		change.Answer = id
-		err := s.AddChange(page.ID, root.ID, change)
-		if !errors.Is(err, ErrNoComment) {
-			t.Errorf("%s: %v", name, err)
-		}
-	}
-	named := changeOf(first.ID, "two")
-	named.Answer = answer.ID
-	change := mustAddChange(t, s, page.ID, root.ID, named)
-	again := changeOf(change.Photo.ID, "three")
-	again.Answer = answer.ID
-	err := s.AddChange(page.ID, root.ID, again)
-	if change.Answer != answer.ID || !errors.Is(err, ErrPhotoTaken) {
-		t.Errorf("change = %+v, a second change of the same answer: %v", change, err)
 	}
 }
 

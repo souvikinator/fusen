@@ -17,7 +17,7 @@ var (
 
 func photoBody(image []byte) map[string]any {
 	return map[string]any{
-		"image": image, "width": 520, "height": 312, "shows": "abc",
+		"image": image, "width": 520, "height": 312, "shows": "abc", "source": "one",
 		"mark":  map[string]any{"x": 0, "y": 0.5, "width": 1, "height": 0},
 		"lines": []any{map[string]any{"x": 0.1, "y": 0.2, "width": 0.3, "height": 0.1}},
 		"isGap": true,

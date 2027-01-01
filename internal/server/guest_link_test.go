@@ -230,6 +230,23 @@ func TestAChangeWaitsForTheCopyThatHasIt(t *testing.T) {
 	}
 }
 
+// A link's tab is not trusted to say what it shows: its photo is of the copy the link has.
+func TestAGuestsPhotoIsOfTheCopyTheLinkShows(t *testing.T) {
+	t.Parallel()
+	h, id, ana := sharedPage(t)
+	source := h.liveSource(id)
+	comment := ana.posts(placedOn(source, "mine"))
+	h.write("plan.html", "<p>Total: 12</p>")
+	body := photoBody(webpImage)
+	body["source"] = "forged"
+
+	status, data := ana.request("PUT", "api/comments/"+comment+"/photo", body)
+
+	if status != http.StatusOK || h.photoOf(id, comment).Source != source {
+		t.Errorf("%d %s: %+v, want the state %s", status, data, h.photoOf(id, comment), source)
+	}
+}
+
 func TestAGuestAttachesThePhotoOfTheirOwnThreadOnce(t *testing.T) {
 	t.Parallel()
 	h, id, ana := sharedPage(t)

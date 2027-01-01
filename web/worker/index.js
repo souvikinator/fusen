@@ -49,6 +49,7 @@ import {
   parentOf,
   personKey,
   photoSent,
+  ofCopy,
   photoTarget,
   placeSent,
   RateLimiter,
@@ -812,13 +813,13 @@ export class Pages extends DurableObject {
     const { image, facts } = photoSent(input);
     const id = await blobId(image);
     // Read here, after the waiting: another photo may have come meanwhile, or the link may have ended.
-    this.pageAt(page.token);
+    const { source } = this.pageAt(page.token);
     const threads = this.threads(page);
     const target = photoTarget(threads, commentId, viewer).id;
     this.keepBlob(page.id, 'photos', id, image);
     // An entry of its own, not the comment said again: fusen may have taken the comment, and deleted it, already.
     const entry = { id: this.freshId(threads, 'x'), pageId: page.id, kind: 'photo', target, guestId: viewer };
-    this.save({ ...entry, photo: { ...facts, id } });
+    this.save({ ...entry, photo: { ...ofCopy(facts, source), id } });
   }
 
   freshId(threads, prefix) {

@@ -12,6 +12,7 @@ import {
   mayAdd,
   mayJoin,
   namedBlobs,
+  ofCopy,
   parentOf,
   photoSent,
   placeSent,
@@ -26,6 +27,7 @@ import countCases from './rules/guest-count.json' with { type: 'json' };
 import guestFields from './rules/guest-fields.json' with { type: 'json' };
 import limitCases from './rules/guest-limit.json' with { type: 'json' };
 import nameCases from './rules/guest-name.json' with { type: 'json' };
+import photoSourceCases from './rules/guest-photo-source.json' with { type: 'json' };
 import photoCases from './rules/guest-photo.json' with { type: 'json' };
 import placeCases from './rules/guest-place.json' with { type: 'json' };
 import replyCases from './rules/guest-replies.json' with { type: 'json' };
@@ -269,4 +271,10 @@ test('what a link is told of the copy it shows', () => {
 test('a place that names its file names no reading', () => {
   const places = [{ file: '1x2y' }, { reading: 'abc' }];
   assert.deepEqual(namedBlobs([], places).readings, ['abc']);
+});
+
+test('a guest’s photo is of the copy the link shows, like on the wifi link', () => {
+  for (const { name, sent, copy, expect } of photoSourceCases) {
+    assert.equal(ofCopy({ source: sent }, copy).source, expect, name);
+  }
 });

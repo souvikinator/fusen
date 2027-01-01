@@ -23,58 +23,64 @@ export function changesOf(thread) {
   return { first, changes };
 }
 
-// The agent's newest answer, while a change may still be its: written on the state the tab shows, after the latest
-// change, and named by none. A change made after an answer is not that answer's, so its photo is of that state only.
-function waitingAnswer(thread, source) {
-  const answer = thread.replies.findLast((message) => message.author === 'agent');
-  const changes = thread.changes ?? [];
-  const isAfter = changes.length === 0 || answer?.createdAt >= changes.at(-1).createdAt;
-  const isNamed = changes.some((change) => change.answer === answer?.id);
-  return !isNamed && isAfter && answer?.source === source ? answer : null;
-}
+// An answer of the agent's that a change may be: written on the state the tab shows, and named by none. Which answer a
+// change is of is the store's to say.
+const isAnswerWaiting = ({ replies, changes = [] }, source) =>
+  replies.some(
+    (reply) =>
+      reply.author === 'agent' && reply.source === source && changes.every(({ answer }) => answer !== reply.id),
+  );
 
-// What the page is asked for the thread's next change: what the latest photo tells, and the answer that waits for one.
-// source is the state of the page the tab shows, and null in a tab that takes no changes.
+// What the page is asked for the thread's next change: what the latest photo tells, and whether an answer waits for one.
+// source is the state of the page the tab shows, and null in a tab that takes no changes. While the latest photo is of
+// that state the page was not edited since, and an area that shows something else is only another window's.
 export function changeRequestOf(thread, source) {
   if (!source || thread.status === 'resolved' || !thread.photo) {
     return null;
   }
-  const { id: after, shows, says, isGap } = thread.changes?.at(-1)?.photo ?? thread.photo;
-  const answer = waitingAnswer(thread, source);
-  return {
-    id: thread.id,
-    for: `${thread.id} ${answer?.id ?? ''}`,
-    after,
-    shows,
-    says,
-    isGap: isGap === true,
-    source,
-    ...(answer && { answer: answer.id }),
-  };
+  const latest = thread.changes?.at(-1)?.photo ?? thread.photo;
+  if (latest.source === source) {
+    return null;
+  }
+  const { id: after, shows, says, isGap } = latest;
+  const isAnswered = isAnswerWaiting(thread, source);
+  return { id: thread.id, after, shows, says, isGap: isGap === true, source, isAnswered };
 }
 
-// Keeps what a tab asks the page to photograph: a first photo of each thread it posted, once, and a change once in each
-// load of the page.
+// Keeps what a tab asks the page to photograph: a first photo of each thread it posted, once, and a change whenever what
+// it would ask of a thread differs from what it last asked in this load of the page.
 export function photoBook() {
   const wanted = new Set();
-  const asked = new Map();
+  const last = new Map();
+  const pending = new Map();
   let loaded;
-  const requestFor = (thread, source) => {
+  const requestFor = (thread) => {
     const isFirstWanted = wanted.delete(thread.id) && !thread.photo;
-    const request = isFirstWanted ? { id: thread.id, for: thread.id } : changeRequestOf(thread, source);
-    return request && !asked.has(request.for) ? request : null;
+    return isFirstWanted ? { id: thread.id } : null;
+  };
+  const isRepeat = ({ id, after, isAnswered }) => {
+    const previous = last.get(id);
+    return previous !== undefined && previous.after === after && previous.isAnswered === isAnswered;
+  };
+  const keep = (request) => {
+    last.set(request.id, request);
+    pending.set(request.id, [...(pending.get(request.id) ?? []), request]);
   };
   return {
     want: (id) => wanted.add(id),
-    asked: (key) => asked.get(key),
+    // The page answers in the order it was asked, so an answer goes with the oldest request of its thread still open.
+    answered: (id) => pending.get(id)?.shift(),
     requests(threads, load, source) {
       if (load !== loaded) {
-        asked.clear();
+        last.clear();
+        pending.clear();
         loaded = load;
       }
-      const requests = threads.map((thread) => requestFor(thread, source)).filter(Boolean);
+      const requests = threads
+        .map((thread) => requestFor(thread) ?? changeRequestOf(thread, source))
+        .filter((request) => request && !isRepeat(request));
       for (const request of requests) {
-        asked.set(request.for, request);
+        keep(request);
       }
       return requests;
     },

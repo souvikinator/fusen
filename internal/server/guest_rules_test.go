@@ -629,3 +629,20 @@ func TestWhatALinkIsToldOfTheCopyMatchesTheSharedCases(t *testing.T) {
 		}
 	}
 }
+
+func TestAGuestsPhotoIsOfTheCopyAsTheSharedCasesSay(t *testing.T) {
+	t.Parallel()
+	type sourceCase struct {
+		Name   string `json:"name"`
+		Sent   string `json:"sent"`
+		Copy   string `json:"copy"`
+		Expect string `json:"expect"`
+	}
+	for _, c := range loadCases[sourceCase](t, "guest-photo-source.json") {
+		photo := store.NewPhoto{Source: c.Sent}
+		ofCopy(&photo, c.Copy)
+		if photo.Source != c.Expect {
+			t.Errorf("%s: %q, want %q", c.Name, photo.Source, c.Expect)
+		}
+	}
+}

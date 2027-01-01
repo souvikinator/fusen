@@ -945,7 +945,7 @@ func listsAndFiles(t *testing.T, client *Client, base string) {
 		}},
 		// A change the published version doesn't have, so a link is not told of it.
 		Changes: []store.Change{{
-			Photo: store.Photo{ID: idOf(afterWebp), Width: 10, Height: 10}, Answer: "c_00000003", Source: "s2", AheadOf: 1,
+			Photo: store.Photo{ID: idOf(afterWebp), Width: 10, Height: 10}, Answer: "c_00000003", AheadOf: 1,
 			CreatedAt: store.Now(),
 		}},
 	}

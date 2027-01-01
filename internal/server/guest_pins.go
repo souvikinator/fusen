@@ -78,6 +78,8 @@ func (s *Server) guestPutPhoto(r *http.Request) (any, error) {
 		return nil, err
 	}
 	return keepPhoto(r, func(photo store.NewPhoto) error {
+		version, _ := s.store.LatestVersion(share.PageID)
+		ofCopy(&photo, version.Source)
 		return s.store.SetPhotoBy(share.PageID, viewer, r.PathValue("comment"), photo)
 	})
 }

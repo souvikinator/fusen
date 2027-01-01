@@ -1,3 +1,4 @@
+import { BESIDE } from '../lib/page-text.js';
 import { expect, test } from '../lib/web-fixtures.js';
 
 const CAUSE = '<p id="cause">The tax service added a second lookup on 12 December.</p>';
@@ -158,12 +159,6 @@ test('an edit elsewhere on the page is no change', async ({ site }) => {
   await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([0, 1]);
 });
 
-// A note beside the cause in a wide window, out of the area its photo shows, and under it in a narrow one.
-const BESIDE = `<div style="display: flex; flex-wrap: wrap; column-gap: 200px">
-<p id="cause" style="width: 440px">The tax service added a second lookup on 12 December.</p>
-<p>Owner: the payments team.</p>
-</div>`;
-
 // What the area around a thing shows differs from one window width to another, and what the thing says does not.
 test('another window width is no change', async ({ site, page }) => {
   const review = await openWithTwo(site, { cause: BESIDE });
@@ -176,6 +171,21 @@ test('another window width is no change', async ({ site, page }) => {
   site.write('report.html', nextRewritten(BESIDE));
 
   await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([0, 1]);
+});
+
+// The agent answers and edits nothing: the window is all that differs from when the photo was taken.
+test('an answer without an edit is no change, also in a resized window', async ({ site, page, agent }) => {
+  const { review, asked } = await openWithComment(site, { on: '#cause', cause: BESIDE });
+
+  await page.setViewportSize({ width: 700, height: 900 });
+  await agent.reply(asked.id, 'It was one lookup per line item.');
+  await review.leave(LATER, { on: 'h1', mode: 'Comment' });
+  await expect.poll(() => hasPhoto(review, LATER), 'the photos asked for before are taken').toBe(true);
+
+  expect(await countsOf(review, ASK)).toEqual([0]);
+  await review.showThread(1);
+  await expect(review.card.locator('.shot')).toContainText('Photo from when the comment was made');
+  await expect(review.card.locator('.tag')).toHaveCount(0);
 });
 
 test('a removed part gets a photo of where it was, and another when it is back', async ({ site }) => {

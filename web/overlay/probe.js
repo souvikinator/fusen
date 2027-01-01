@@ -588,6 +588,7 @@ async function photograph(asked) {
     isGap: Boolean(hit.gap),
     shows: showsIn(document, WRITTEN, area, state.moving),
     says: saidOf(hit),
+    source: FILE,
   };
   if (after !== undefined && !isChangeDue(asked, { ...told, isSure: hit.isSure })) {
     return null;
@@ -596,15 +597,14 @@ async function photograph(asked) {
   return photo && { ...photo, ...told };
 }
 
-// A photo that fails is told to the shell, and the next one is taken all the same. asked.for names the request, for the
-// shell to know its own.
+// A photo that fails is told to the shell, and the next one is taken all the same.
 async function answerPhoto(before, asked) {
   await before;
-  const { id, for: key } = asked;
+  const { id } = asked;
   try {
-    send('photo', { id, for: key, photo: await photograph(asked) });
+    send('photo', { id, photo: await photograph(asked) });
   } catch (error) {
-    send('photo', { id, for: key, photo: null, problem: error.message });
+    send('photo', { id, photo: null, problem: error.message });
   }
 }
 
@@ -699,7 +699,7 @@ const handlers = {
     send('picture', { picture: takePicture() });
   },
   photo(asked) {
-    if (isId(asked.id) && typeof asked.for === 'string') {
+    if (isId(asked.id)) {
       state.taking = answerPhoto(state.taking, asked);
     }
   },

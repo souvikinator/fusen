@@ -63,15 +63,15 @@ const base64Of = async (blob) => {
 };
 
 // A thread's first photo goes on its first message, and each later one into its list of changes.
-function savePhoto({ id, after, source, answer }, photo) {
+function savePhoto({ id, after }, photo) {
   return after
-    ? request('POST', `${commentUrl(id)}/changes`, { ...photo, after, source, answer })
+    ? request('POST', `${commentUrl(id)}/changes`, { ...photo, after })
     : request('PUT', `${commentUrl(id)}/photo`, photo);
 }
 
 // Saves the photo the page took, if this tab asked for it: the page's own scripts can post messages too.
 async function keepPhoto(message, { photos, flash }) {
-  const asked = photos.asked(message.for);
+  const asked = photos.answered(message.id);
   if (!asked) {
     return;
   }

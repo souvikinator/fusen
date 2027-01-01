@@ -14,13 +14,11 @@ type NewPhoto struct {
 }
 
 // NewChange is a photo of a thread's area after a change, as a tab took it: After names the photo it knew as the
-// latest, Source the state of the page it took this one on, and Answer the agent's message that made the change.
+// latest.
 type NewChange struct {
 	NewPhoto
 
-	After  string `json:"after"`
-	Source string `json:"source"`
-	Answer string `json:"answer,omitempty"`
+	After string `json:"after"`
 }
 
 // takesPhoto reports whether the message may have a photo: one that opens a thread.
@@ -39,16 +37,12 @@ func (s *Store) AddChange(pageID, commentID string, change NewChange) error {
 		case comment.latestPhoto().ID != change.After:
 			return nil, ErrPhotoTaken
 		}
-		err := d.mayName(comment, change.Answer)
-		if err != nil {
-			return nil, err
-		}
 		id, err := s.layout.writeBlob(pageID, photoBlobs, change.Image)
 		if err != nil {
 			return nil, err
 		}
 		comment.Changes = append(comment.Changes, Change{
-			Photo: Photo{ID: id, PhotoFacts: change.PhotoFacts}, Answer: change.Answer, Source: change.Source,
+			Photo:   Photo{ID: id, PhotoFacts: change.PhotoFacts},
 			AheadOf: d.copyWithout(pageID, change.Source), CreatedAt: d.now(),
 		})
 		d.nameChange(comment)
@@ -66,8 +60,8 @@ func (d *state) nameChange(root *Comment) {
 	newest := len(root.Changes) - 1
 	change := root.Changes[newest]
 	asked, answer := d.latestExchange(root)
-	if answer == nil || answer.Source != change.Source || change.CreatedAt.Before(asked.Time) ||
-		d.mayName(root, answer.ID) != nil {
+	if answer == nil || answer.Source != change.Photo.Source || change.CreatedAt.Before(asked.Time) ||
+		slices.ContainsFunc(root.Changes, func(named Change) bool { return named.Answer == answer.ID }) {
 		return
 	}
 	// A thread read earlier shares the list.
@@ -94,22 +88,6 @@ func (d *state) latestExchange(root *Comment) (asked Time, answer *Comment) {
 		}
 	}
 	return asked, answer
-}
-
-// mayName checks that a change of the thread may name this message: none, or an answer of the agent's there that no
-// change names yet.
-func (d *state) mayName(root *Comment, answerID string) error {
-	if answerID == "" {
-		return nil
-	}
-	answer := d.Comments[answerID]
-	if answer == nil || string(answer.ParentID) != root.ID || answer.Author != AuthorAgent {
-		return ErrNoComment
-	}
-	if slices.ContainsFunc(root.Changes, func(change Change) bool { return change.Answer == answerID }) {
-		return ErrPhotoTaken
-	}
-	return nil
 }
 
 // SetPhoto keeps a photo on a message of the page that takes one and has none yet.
