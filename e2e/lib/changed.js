@@ -65,6 +65,9 @@ export async function expectChangesForBoth({ site, page, review, guest }) {
   await publish(page);
 
   await expect(guest.content.locator('#part')).toHaveText(/^A shared queue/);
+  // A click on a pin is lost while a link's page is still placing its pins on a new copy. It has done so once it says
+  // what changed, or once the pin of a removed part shows that.
+  await expect(guest.page.getByText(/^1 change/)).toBeVisible();
   await guest.openThread(1);
   await guest.card.getByRole('button', { name: 'After' }).click();
   await expectServed(guest.card);
@@ -80,6 +83,7 @@ export async function expectChangesForBoth({ site, page, review, guest }) {
   await publish(page);
 
   await expect(guest.content.locator('#part')).toHaveCount(0);
+  await expect(guest.pins).toHaveClass(/removed/);
   await guest.openThread(1);
   await expect(guest.card.locator('.stepper')).toContainText('Change 2 of 2');
   await guest.card.getByRole('button', { name: 'After' }).click();
