@@ -17,6 +17,7 @@ import {
   threadState,
 } from './state.js';
 import { Avatar } from './thread.js';
+import { waitingText } from './published.js';
 import { initial, plural, trackPointer } from './util.js';
 
 const NUDGE = 0.04;
@@ -130,12 +131,12 @@ export function useBarDrag(spot, keep, setBox) {
   return { dock, onPointerDown, onGripKey };
 }
 
-const shareTip = ({ isLive, unpublished, behind, stuck }) => {
+const shareTip = ({ isLive, unpublished, held, behind, stuck }) => {
   if (stuck) {
     return `Share · ${stuck}`;
   }
-  if (unpublished > 0) {
-    return `Share · ${plural(unpublished, 'change')} not published`;
+  if (unpublished > 0 || held > 0) {
+    return `Share · ${waitingText({ unpublished, held })}`;
   }
   if (behind) {
     return `Share · not on ${behind} yet`;
@@ -149,7 +150,7 @@ const TOOLS = {
     tip: shareTip(tool),
     tone: tool.isLive ? 'sharing' : '',
     // A place that can't reach people (red) matters more than changes that aren't out everywhere yet (amber).
-    dot: (tool.stuck && 'pdot stuck') || ((tool.unpublished > 0 || Boolean(tool.behind)) && 'pdot'),
+    dot: (tool.stuck && 'pdot stuck') || ((tool.unpublished > 0 || tool.held > 0 || Boolean(tool.behind)) && 'pdot'),
     popup: 'dialog',
   }),
   more: (tool) => ({ icon: Icon.more, tip: 'More', popup: 'menu', hasNews: tool.hasNews }),
@@ -448,8 +449,8 @@ export function ChangesPill({ changes, onNext, onDismiss }) {
   `;
 }
 
-export function UnpublishedPill({ count, version, isBusy, hasMarks, onNext, onPublish }) {
-  const text = html`<span class="pdot" />${plural(count, 'change')} not published<span class="sub"> · others see version ${version}</span>`;
+export function UnpublishedPill({ waiting, version, isBusy, hasMarks, onNext, onPublish }) {
+  const text = html`<span class="pdot" />${waitingText(waiting)}<span class="sub"> · others see version ${version}</span>`;
   return html`
     <div class="pill">
       ${hasMarks ? html`<button class="pill-main" data-tip="Jump to the next change" onClick=${onNext}>${text}</button>` : html`<span class="pill-main">${text}</span>`}

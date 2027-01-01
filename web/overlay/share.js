@@ -2,7 +2,7 @@ import { html, useEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js'
 import { fetchFile, PAGE_API, request, SITE, STALE } from './api.js';
 import { Text, Toggle, useCopy } from './components.js';
 import { Icon } from './icons.js';
-import { isBehind, isLive, isOn, placesBehind, titlesOf } from './published.js';
+import { isBehind, isLive, isOn, placesBehind, titlesOf, waitingText } from './published.js';
 import { checkToPublish } from './sources.js';
 import { ERROR_TOAST_MS, placeTitle, plural } from './util.js';
 
@@ -471,15 +471,15 @@ function PhoneRow({ cloudflare, sharing }) {
   `;
 }
 
-function footState({ state, unpublished }) {
+function footState({ state, unpublished, held }) {
   if (!state.version) {
     return { text: 'Turn on a place to share it', canPublish: false };
   }
   if (state.targets.every((target) => !isLive(target))) {
     return { text: 'Not shared anywhere', canPublish: false };
   }
-  if (unpublished > 0) {
-    return { text: `${plural(unpublished, 'change')} not published`, hasDot: true, canPublish: true };
+  if (unpublished > 0 || held > 0) {
+    return { text: waitingText({ unpublished, held }), hasDot: true, canPublish: true };
   }
   const behind = placesBehind(state);
   if (behind) {
@@ -498,8 +498,8 @@ const SecretsConfirm = ({ sharing, label, onConfirm }) => html`
   </div>
 `;
 
-function ShareFoot({ state, unpublished, sharing }) {
-  const foot = footState({ state, unpublished });
+function ShareFoot({ state, unpublished, held, sharing }) {
+  const foot = footState({ state, unpublished, held });
   return html`
     ${sharing.confirm?.kind === 'update' && sharing.confirm.preview && html`<${SecretsConfirm} sharing=${sharing} label="Publish" onConfirm=${sharing.confirmUpdate} />`}
     <div class="sf">
@@ -514,7 +514,7 @@ function ShareFoot({ state, unpublished, sharing }) {
   `;
 }
 
-export function SharePanel({ sharing, unpublished, flash, onClose }) {
+export function SharePanel({ sharing, unpublished, held, flash, onClose }) {
   const { state } = sharing;
   const cloudflare = state?.targets.find((target) => target.name === 'cloudflare');
   return html`
@@ -533,7 +533,7 @@ export function SharePanel({ sharing, unpublished, flash, onClose }) {
           <div class="places">${state.targets.map((target) => html`<${PlaceRow} key=${target.name} target=${target} sharing=${sharing} flash=${flash} />`)}</div>
           ${cloudflare && html`<div class="grp">You</div><div class="places"><${PhoneRow} cloudflare=${cloudflare} sharing=${sharing} /></div>`}
         </div>
-        <${ShareFoot} state=${state} unpublished=${unpublished} sharing=${sharing} />`
+        <${ShareFoot} state=${state} unpublished=${unpublished} held=${held} sharing=${sharing} />`
       }
     </div>
   `;

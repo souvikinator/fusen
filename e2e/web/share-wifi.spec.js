@@ -3,7 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import jsQR from 'jsqr';
-import { expectHeldUntilPublished } from '../lib/held.js';
+import {
+  expectHeldUntilPublished,
+  expectHeldWithNoPlace,
+  expectOnlyACommentToPublish,
+  expectResolvedNeverPublished,
+} from '../lib/held.js';
 import { expectMarked, reportPage } from '../lib/page-text.js';
 import { middleOf, pinsOf } from '../lib/pins.js';
 import { expect, PHONE, test } from '../lib/share-fixtures.js';
@@ -666,21 +671,33 @@ async function invite(join, link, watch) {
   return { ...guest, ...pinsOf({ page: guest.page, frame: guest.content, pin }) };
 }
 
+async function openOnWifi({ site, sandbox, page, join }) {
+  const review = await openReport(site, sandbox);
+  const link = await shareOnWifi(page);
+  return { review, invite: (watch) => invite(join, link, watch) };
+}
+
 test('a thread started on an unpublished version is told to no guest until it is published', async ({
   site,
   sandbox,
   page,
+  agent,
   join,
 }) => {
-  const review = await openReport(site, sandbox);
-  const link = await shareOnWifi(page);
-  await expectHeldUntilPublished({
-    site,
-    page,
-    review,
-    invite: (watch) => invite(join, link, watch),
-  });
+  const { review, invite: someone } = await openOnWifi({ site, sandbox, page, join });
+  await expectHeldUntilPublished({ site, page, agent, review, invite: someone });
 });
+
+for (const [name, expectation] of [
+  ['with no place is held too', expectHeldWithNoPlace],
+  ['that is resolved before a publish is never published', expectResolvedNeverPublished],
+  ['can be published when the page is back as it was', expectOnlyACommentToPublish],
+]) {
+  test(`a thread started on an unpublished version ${name}`, async ({ site, sandbox, page, join }) => {
+    const { review, invite: someone } = await openOnWifi({ site, sandbox, page, join });
+    await expectation({ site, page, review, invite: someone });
+  });
+}
 
 test("a guest's comment is pinned by its place for everyone", async ({ site, sandbox, page, join }) => {
   const review = await openReport(site, sandbox);

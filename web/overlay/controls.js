@@ -166,18 +166,18 @@ function usePublished({ app, remember }) {
 }
 
 function ownerPill({ app, sharing, published }) {
-  const { version, unpublished } = published;
+  const { version, unpublished, held } = published;
   const { ui, frame } = app;
   if (ui.panel === 'share') {
     return null;
   }
-  if (version === null || unpublished === null) {
+  if (version === null || (unpublished === null && held === 0)) {
     return changesPill(frame);
   }
-  if (unpublished === 0) {
+  if (unpublished === 0 && held === 0) {
     return null;
   }
-  return html`<${UnpublishedPill} count=${unpublished} version=${version} isBusy=${sharing.busy === 'publish'}
+  return html`<${UnpublishedPill} waiting=${{ unpublished, held }} version=${version} isBusy=${sharing.busy === 'publish'}
     hasMarks=${frame.changes.count > 0} onNext=${() => frame.post('nextChange')} onPublish=${sharing.publishUpdate} />`;
 }
 
@@ -214,7 +214,7 @@ export function OwnerControls({ app }) {
   const isSharing = ui.panel === 'share';
   const { loads } = frame;
   const loaded = useSharingState({ isOpen: isSharing, news: data.sharingNews, loads, flash: toaster.flash });
-  const published = publishedNow(loaded.state, frame.changes.unpublished);
+  const published = publishedNow(loaded.state, frame.changes.unpublished, data.threads);
   const remember = usePublishedPrint({
     version: published.version,
     isChanged: loaded.state?.changed ?? null,
@@ -230,7 +230,7 @@ export function OwnerControls({ app }) {
       isOpen: isSharing,
       onClick: () => dispatch({ type: 'togglePanel', panel: 'share' }),
     },
-    sharePanel: html`<${SharePanel} sharing=${sharing} unpublished=${published.unpublished} flash=${toaster.flash} onClose=${close} />`,
+    sharePanel: html`<${SharePanel} sharing=${sharing} unpublished=${published.unpublished} held=${published.held} flash=${toaster.flash} onClose=${close} />`,
     pages: {
       title: data.page?.title ?? '',
       isOpen: isListing,

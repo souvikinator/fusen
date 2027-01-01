@@ -2,7 +2,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '../lib/local-worker.js';
-import { expectHeldUntilPublished } from '../lib/held.js';
+import {
+  expectHeldUntilPublished,
+  expectHeldWithNoPlace,
+  expectOnlyACommentToPublish,
+  expectResolvedNeverPublished,
+} from '../lib/held.js';
 import { expectMarked, reportPage } from '../lib/page-text.js';
 import { middleOf, pinsOf } from '../lib/pins.js';
 import { PHONE } from '../lib/share-fixtures.js';
@@ -698,20 +703,42 @@ const hasPhoto = async (review, body) => {
 };
 const isLoaded = (image) => image.complete && image.naturalWidth > 0;
 
+async function openOnCloudflare({ site, page, join }) {
+  const { review, link } = await openShared(site, page);
+  return { review, invite: (watch) => invite(join, link, watch) };
+}
+
 test('on a Cloudflare link, a thread started on an unpublished version is told to nobody until it is published', async ({
   site,
   page,
-  cloud: _cloud,
+  agent,
+  cloud,
   join,
 }) => {
-  const { review, link } = await openShared(site, page);
-  await expectHeldUntilPublished({
+  const { review, invite: someone } = await openOnCloudflare({ site, page, join });
+  const workerPhotos = async () => {
+    const response = await cloud.owner('GET', `/pages/${review.pageId}/blobs`);
+    const { photos } = await response.json();
+    return photos;
+  };
+  await expectHeldUntilPublished({ site, page, agent, review, invite: someone, workerPhotos });
+});
+
+for (const [name, expectation] of [
+  ['with no place is held too', expectHeldWithNoPlace],
+  ['that is resolved before a publish is never published', expectResolvedNeverPublished],
+  ['can be published when the page is back as it was', expectOnlyACommentToPublish],
+]) {
+  test(`on a Cloudflare link, a thread started on an unpublished version ${name}`, async ({
     site,
     page,
-    review,
-    invite: (watch) => invite(join, link, watch),
+    cloud: _cloud,
+    join,
+  }) => {
+    const { review, invite: someone } = await openOnCloudflare({ site, page, join });
+    await expectation({ site, page, review, invite: someone });
   });
-});
+}
 
 test("on a Cloudflare link, a collaborator's comment is pinned by its place for everyone", async ({
   site,
