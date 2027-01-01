@@ -17,7 +17,7 @@ import { fanOut, keepClear, roomForBar, roomUnder } from './geometry.js';
 import { attachShell, mountPoint } from './host.js';
 import { useIsPhone, usePageActions, usePageData, useShortcuts, useTheme, useVisibleLayer } from './hooks.js';
 import { changesOf } from './photos.js';
-import { useReadings } from './readings.js';
+import { readingIdOf, useReadings } from './readings.js';
 import { BigView } from './shot.js';
 import { draftIdOf, initialUi, numberThreads, spotNote, uiReducer } from './state.js';
 import { useBarSpot, useGuestName, useRememberFold, useSeen, withRememberedFold } from './storage.js';
@@ -38,7 +38,11 @@ const FLASH_MS = 2300;
 const PIN_MARGIN = 48;
 const OFFLINE_ASK = 'Saved. It goes to the agent once one is listening.';
 
-const forProbe = ({ id, anchor, status }, places) => ({ id, anchor, status, place: places[id] });
+// The probe gets the pieces by an id it does not look into.
+const forProbe = ({ id, anchor, status }, places) => {
+  const place = places[id] && { ...places[id], reading: readingIdOf(places[id]) };
+  return { id, anchor, status, place };
+};
 
 function usePins({ numbered, places, ui, frame, flash }) {
   const { post, isReady } = frame;
@@ -49,10 +53,7 @@ function usePins({ numbered, places, ui, frame, flash }) {
     () => numbered.filter(({ thread }) => !thread.isAhead && (thread.status !== 'resolved' || thread.id === ui.openId)),
     [numbered, ui.openId],
   );
-  const named = useMemo(
-    () => [...new Set(shown.map(({ thread }) => places[thread.id]?.reading).filter(Boolean))],
-    [shown, places],
-  );
+  const named = useMemo(() => shown.map(({ thread }) => places[thread.id]).filter(Boolean), [shown, places]);
   const readings = useReadings(named, flash);
   useEffect(() => {
     if (!readings) {

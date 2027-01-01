@@ -18,6 +18,7 @@ import {
 import { clamp } from './geometry.js';
 import { SHORTCUT_KEYS } from './keys.js';
 import { photoBook } from './photos.js';
+import { travellingFor } from './sources.js';
 import { NO_SPOTS } from './state.js';
 import { DARKEN } from './styles.js';
 import { ERROR_TOAST_MS } from './util.js';
@@ -45,7 +46,9 @@ async function keepPlaces(places, flash) {
     return;
   }
   try {
-    await request('PUT', `${PAGE_API}/places`, places);
+    const { source, reading, memories } = places;
+    const content = await travellingFor(source, reading);
+    await request('PUT', `${PAGE_API}/places`, { source, memories, ...content });
   } catch (error) {
     if (error.code === STALE) {
       return;

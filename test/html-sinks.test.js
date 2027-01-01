@@ -21,6 +21,7 @@ const KNOWN = {
   'web/overlay/home.js': ['href=${'], // the same
   'web/overlay/photo.js': ['DOMParser', '.src = '], // the library's copy, parsed as SVG and only drawn to a canvas
   'web/overlay/shot.js': ['src=${'], // a saved photo's address, built by fusen
+  'web/overlay/reading.js': ['DOMParser'], // the page's own file, parsed only to read its text; none of it is shown
 };
 
 function scriptsIn(folder) {

@@ -25,7 +25,7 @@ export const cleanPicture = (picture) => ({
 
 const blocksIn = (root) => [...root.body.querySelectorAll(BLOCKS)].filter((element) => !element.closest('svg svg'));
 
-function fingerprint(text) {
+export function fingerprint(text) {
   let hash = FNV_OFFSET;
   for (const character of text) {
     hash = Math.imul(hash ^ character.codePointAt(0), FNV_PRIME) >>> 0;

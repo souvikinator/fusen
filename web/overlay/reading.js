@@ -1,6 +1,7 @@
 // A page as a list of what it says, in reading order: each run of text, and each thing without words. It depends on
 // neither the window's width nor on what the page shows at the moment.
 import { isCode } from './anchors.js';
+import { fingerprint } from './changes.js';
 
 const squash = (text) => text.replaceAll(/\s+/g, '');
 const lettersIn = (text) => text.replaceAll(/[^\p{L}]+/gu, '');
@@ -85,6 +86,25 @@ export const letters = ({ key, isBlank }) => (isBlank ? '' : lettersIn(key));
 const read = new WeakMap();
 
 const isAny = () => true;
+
+// The pieces a page's file gives by itself, as a reading is saved: read without running it, every element the page's.
+export function piecesOfFile(html) {
+  const { body } = new DOMParser().parseFromString(html, 'text/html');
+  return piecesIn(body, isAny).map(({ key, isBlank }) => [key, isBlank, false]);
+}
+
+const fingerprintOf = (pieces) => fingerprint(JSON.stringify(pieces));
+const isSameItem = (item, other) => item.every((part, at) => part === other[at]);
+const isSame = (pieces, others) =>
+  pieces.length === others.length && pieces.every((item, at) => isSameItem(item, others[at]));
+
+// What goes to be saved with a place: the name of the reading where the file gives just these pieces, and the pieces
+// where it does not, or there is no file.
+export const asTravelling = (pieces, ofFile) =>
+  ofFile && isReading(pieces) && isSame(pieces, ofFile) ? { file: fingerprintOf(pieces) } : { reading: pieces };
+
+// The pieces a place names, if they are the ones the file gives.
+export const piecesIfNamed = (ofFile, file) => (ofFile && fingerprintOf(ofFile) === file ? ofFile : null);
 
 // What the file itself has is read apart from what a script draws, because only the second differs from screen to screen.
 // isDrawn says that root is read with all it holds, as the box of something a script drew. The same element may be read

@@ -13,6 +13,7 @@ import {
 import { PICTURE_FORMAT } from './changes.js';
 import { mountPoint } from './host.js';
 import { listen } from './live.js';
+import { sendPlaced } from './sources.js';
 import { MODES } from './state.js';
 import { readJson, readStored, writeJson, writeStored } from './storage.js';
 import { wantsDark } from './theme.js';
@@ -336,7 +337,8 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
 
     return {
       post: action(async (body, { anchor, place, reading }, name, mode) => {
-        const { id } = await say(signed({ body, anchor, place, reading }, name), mode);
+        const send = (placed) => say(signed({ body, anchor, ...placed }, name), mode);
+        const { id } = await sendPlaced(send, { place, reading });
         onPosted(id);
         dispatch({ type: 'posted' });
         clearSelection();
