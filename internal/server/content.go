@@ -64,17 +64,29 @@ func (s *Server) serveContent(w http.ResponseWriter, r *http.Request) {
 		fail(s.log, w, r, err)
 		return
 	}
-	writeHTML(w, http.StatusOK, s.withProbe(html, page.ID, s.ownerOrigins()...))
+	shown, err := s.withProbe(html, page.ID, "http://"+r.Host, s.ownerOrigins()...)
+	if err != nil {
+		fail(s.log, w, r, err)
+		return
+	}
+	writeHTML(w, http.StatusOK, shown)
 }
 
-// withProbe is a page as every viewer gets it. A page too deeply nested to read is served all the same: then what it
-// changes by itself can look like an edit.
-func (s *Server) withProbe(page []byte, pageID string, shellOrigins ...string) []byte {
+// withProbe is a page as a viewer gets it at origin. A page too deeply nested to read is served all the same: then
+// what it changes by itself can look like an edit.
+func (s *Server) withProbe(page []byte, pageID, origin string, shellOrigins ...string) ([]byte, error) {
 	written, err := overlay.Written(page)
 	if err != nil {
 		s.log.Warn("can't tell the page's own changes from edits", "page", pageID, "err", err)
 	}
-	return overlay.InjectProbe(page, overlay.Probe{PageID: pageID, ShellOrigins: shellOrigins, Written: written})
+	return overlay.InjectProbe(page, overlay.Probe{
+		PageID: pageID, Origin: origin, ShellOrigins: shellOrigins, Written: written,
+	})
+}
+
+// withGuestProbe is a page as a guest gets it: a guest's shell is at the page's own address.
+func (s *Server) withGuestProbe(page []byte, pageID, origin string) ([]byte, error) {
+	return s.withProbe(page, pageID, origin, origin)
 }
 
 // serveFileOf serves a file from the page's folder and watches it, found or not: a change to a file the page uses, or

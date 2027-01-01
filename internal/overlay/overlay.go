@@ -75,23 +75,31 @@ func ShellPolicy(frameSource string, connect ...string) string {
 		"; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"
 }
 
-// Probe tells the probe which page it is in, who may talk to it, and what the page's file says (see Written).
+// Probe tells the probe which page it is in, who may talk to it, and what the page's file says (see Written). Origin
+// is where the page is served, which is where the probe's scripts come from.
 type Probe struct {
 	PageID       string
+	Origin       string
 	ShellOrigins []string
 	Written      string
 }
 
+const probeFolder = "/_fusen/"
+
 var lastBody = regexp.MustCompile(`(?i)</body\s*>`)
 
-// InjectProbe adds the probe's script before the last </body>, or at the end. The checksum of the file tells the probe
-// after a restart of fusen whether the page was edited meanwhile.
-func InjectProbe(page []byte, probe Probe) []byte {
-	return insertLast(page, []byte(`<script type="module" src="/_fusen/probe.js"`+
+// InjectProbe adds the probe's script before the last </body>, or at the end, and lets it run if the page limits its
+// scripts. The checksum of the file tells the probe after a restart of fusen whether the page was edited meanwhile.
+func InjectProbe(page []byte, probe Probe) ([]byte, error) {
+	allowed, err := allowScripts(page, probe.Origin+probeFolder)
+	if err != nil {
+		return nil, err
+	}
+	return insertLast(allowed, []byte(`<script type="module" src="`+probeFolder+`probe.js"`+
 		` data-fusen-probe="`+html.EscapeString(probe.PageID)+`"`+
 		` data-fusen-shell="`+html.EscapeString(strings.Join(probe.ShellOrigins, " "))+`"`+
 		` data-fusen-file="`+fmt.Sprintf("%x", sha256.Sum256(page))+`"`+
-		` data-fusen-written="`+html.EscapeString(probe.Written)+`"></script>`))
+		` data-fusen-written="`+html.EscapeString(probe.Written)+`"></script>`)), nil
 }
 
 func insertLast(page, tag []byte) []byte {

@@ -26,7 +26,7 @@ type WifiLink struct {
 }
 
 func (s *Server) shareViews(ctx context.Context, shares []store.Share) ([]WifiLink, error) {
-	base, baseErr := s.guests.base(ctx)
+	base, baseErr := s.guests.reconcile(ctx)
 	ip, ipErr := s.guests.address()
 	views := make([]WifiLink, 0, len(shares))
 	for i := range shares {
@@ -39,7 +39,7 @@ func (s *Server) shareViews(ctx context.Context, shares []store.Share) ([]WifiLi
 		if ok {
 			view.Title = page.Title
 		}
-		if baseErr == nil && !view.Paused {
+		if base != "" && !view.Paused {
 			view.Link = base + "/s/" + share.Token + "/"
 			view.QR = qrRows(s.log, view.Link)
 		}

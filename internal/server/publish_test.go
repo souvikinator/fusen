@@ -1332,15 +1332,34 @@ func TestMovingToAnotherNetworkTellsTheOwnersTabs(t *testing.T) {
 	}
 }
 
-func TestListingSharesSaysWhyItCannotMakeLinks(t *testing.T) {
+func TestListingSharesWarnsOnlyWhenWifiIsGone(t *testing.T) {
 	t.Parallel()
-	h := newHarnessWithEnv(t, func(string) string { return "" })
-	h.server.guests.address = func() (net.IP, error) { return nil, ErrNoWifi }
-	var listed struct {
-		Warning string `json:"warning"`
-	}
-	status := h.do(http.MethodGet, "/api/shares", nil, &listed)
-	if status != http.StatusOK || listed.Warning == "" {
-		t.Errorf("status %d, warning %q", status, listed.Warning)
+	home := func() (net.IP, error) { return net.IPv4(127, 0, 0, 1), nil }
+	for _, c := range []struct {
+		name     string
+		isShared bool
+		address  func() (net.IP, error)
+		want     string
+	}{
+		{name: "nothing is shared", address: home},
+		{name: "a link on this network", isShared: true, address: home},
+		{name: "a link of another network", isShared: true, address: func() (net.IP, error) {
+			return net.IPv4(10, 0, 0, 5), nil
+		}},
+		{name: "no wifi", isShared: true, address: func() (net.IP, error) { return nil, ErrNoWifi }, want: ErrNoWifi.Error()},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h := newSharingHarness(t)
+			if c.isShared {
+				h.publish(h.open("plan.html", "<p>x</p>"), targetWifi)
+			}
+			h.server.guests.address = c.address
+			var listed WifiLinks
+			status := h.do(http.MethodGet, "/api/shares", nil, &listed)
+			if status != http.StatusOK || listed.Warning != c.want {
+				t.Errorf("status %d, warning %q, want %q", status, listed.Warning, c.want)
+			}
+		})
 	}
 }

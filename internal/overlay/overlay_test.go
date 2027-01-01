@@ -209,8 +209,11 @@ func TestTheHomePageKeepsAHostileWebsiteAsText(t *testing.T) {
 func TestTheProbeTagKeepsHostileWordsAsText(t *testing.T) {
 	t.Parallel()
 	for _, word := range hostileWords {
-		page := InjectProbe([]byte("<body><p>x</p></body>"),
+		page, err := InjectProbe([]byte("<body><p>x</p></body>"),
 			Probe{PageID: word, ShellOrigins: []string{word, "http://ok"}, Written: word})
+		if err != nil {
+			t.Fatal(err)
+		}
 		tags := tagsOf(t, page)
 		if !slices.Equal(namesOf(tags), []string{"body", "p", "script"}) {
 			t.Errorf("%q made the page's tags %v", word, namesOf(tags))

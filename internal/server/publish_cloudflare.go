@@ -125,6 +125,10 @@ func (t cloudflareTarget) upload(ctx context.Context, job *publishJob) (func() e
 	record.RenderedBy = t.s.version
 	base := "/s/" + record.Token
 	shell := t.s.guestShell(&job.page, base)
+	content, err := t.s.withGuestProbe(job.html, job.page.ID, conn.URL)
+	if err != nil {
+		return nil, err
+	}
 	page := &cloudflare.Page{
 		ID:            job.page.ID,
 		Token:         record.Token,
@@ -132,7 +136,7 @@ func (t cloudflareTarget) upload(ctx context.Context, job *publishJob) (func() e
 		Version:       job.number,
 		ExpiresAt:     timeOf(record.ExpiresAt),
 		Shell:         overlay.ShellHTML(shell),
-		Content:       t.s.withProbe(job.html, job.page.ID, conn.URL),
+		Content:       content,
 		ShellPolicy:   overlay.ShellPolicy("'self'", cloudflare.SocketURL(conn.URL)),
 		ContentPolicy: guestContentPolicy(conn.URL),
 		Threads:       t.s.workerThreads(job.page.ID),
