@@ -157,6 +157,7 @@ test('a comment on one common word is marked as removed with its paragraph, thou
   await review.on('Second, the rollback is slow.').dblclick({ position: { x: 12, y: 12 } });
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   await review.send('Which second?', 'Comment');
+  await expect(review.card).toHaveCount(0);
   const saved = await review.thread('Which second?');
   expect(saved.anchor.quote).toBe('Second');
   await review.expectPinOn(1, 'Second, the rollback is slow.');

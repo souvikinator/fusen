@@ -737,7 +737,7 @@ test("on a Cloudflare link, a collaborator's comment is pinned by its place for 
   await expect.poll(() => review.thread('Which spike?'), 'the laptop has the comment').toBeTruthy();
   const { id } = await review.thread('Which spike?');
   const record = await recordOf(sandbox, review);
-  expect(record.places[id]?.reading, 'the laptop has its place').toBeTruthy();
+  expect(record.places[id]?.file, 'the laptop has its place').toBeTruthy();
   const bo = await invite(join, link);
   await expect(bo.pins).toHaveCount(1);
   // A pin of selected words stands just past them.
@@ -797,7 +797,7 @@ test('on a Cloudflare link, a comment left while fusen is off arrives with its p
   await expect.poll(() => hasPhoto(review, 'Anyone around?'), 'the photo').toBe(true);
   const { id, photo } = await review.thread('Anyone around?');
   const record = await recordOf(sandbox, review);
-  expect(record.places[id]?.reading, 'its place').toBeTruthy();
+  expect(record.places[id]?.file, 'its place').toBeTruthy();
   await review.open();
   await review.showThread(1);
   await review.card.getByRole('button', { name: 'Show or hide the photo' }).click();

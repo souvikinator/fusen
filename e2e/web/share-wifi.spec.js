@@ -702,7 +702,7 @@ test("a guest's comment is pinned by its place for everyone", async ({ site, san
 
   const { id } = await review.thread('Which spike?');
   const record = await sandbox.api(`/api/pages/${review.pageId}`);
-  expect(record.places[id]?.reading, 'the owner has its place').toBeTruthy();
+  expect(record.places[id]?.file, 'the owner has its place').toBeTruthy();
   const given = JSON.parse(await givenTo(ana.page));
   expect(given.places[id], 'and so does the link').toEqual(record.places[id]);
   const bo = await invite(join, link);
