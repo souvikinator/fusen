@@ -733,11 +733,24 @@ test("a guest's thread gets its photo, and everyone sees it", async ({ site, san
 
   site.write('report.html', reportPage().replace('p99 latency spiked', 'p95 latency doubled'));
   await agent.reply(id, 'It was the p95, fixed.');
+  await expect
+    .poll(async () => {
+      const found = await thread();
+      return Boolean(found.replies.at(-1)?.photo);
+    }, 'the photo of the answer')
+    .toBe(true);
 
   await ana.openThread(1);
+  await expect(ana.card).toContainText('It was the p95, fixed.');
+  await ana.card.getByRole('button', { name: 'Show or hide the photo' }).click();
+  const shots = ana.card.locator('.views img');
+  await expect(shots).toHaveCount(1);
+  await expect(ana.card.getByRole('button', { name: 'After' })).toBeHidden();
+
+  await sharePanel(page).pill.getByRole('button', { name: 'Publish', exact: true }).click();
+
   await expect(ana.card.getByRole('button', { name: 'Before' })).toBeVisible();
   await expect(ana.card.getByRole('button', { name: 'After' })).toBeVisible();
-  const shots = ana.card.locator('.views img');
   await expect(shots).toHaveCount(2);
   const both = await shots.all();
   for (const shot of both) {
