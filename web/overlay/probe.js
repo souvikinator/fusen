@@ -582,7 +582,6 @@ async function photograph(asked) {
   const boxes = { thing: placed(boxOfThing(hit)), ...(lines && { lines }) };
   const pin = onPage(sight.held, view);
   const area = areaAround(boxes.thing, pin, sizesOf(document));
-  addMoving(movedSince(state.loaded, document, WRITTEN));
   const told = { isGap: Boolean(hit.gap), says: saidOf(hit), source: FILE };
   if (after !== undefined && !isChangeDue(asked, { ...told, isSure: hit.isSure })) {
     return null;
