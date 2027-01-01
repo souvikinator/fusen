@@ -148,17 +148,6 @@ func (g *guestListener) noticeLocked(shares []store.Share, ip net.IP) {
 	g.moved(shares)
 }
 
-func (g *guestListener) base(ctx context.Context) (string, error) {
-	base, err := g.reconcile(ctx)
-	if err != nil {
-		return "", err
-	}
-	if base == "" {
-		return "", ErrNoWifi
-	}
-	return base, nil
-}
-
 func (g *guestListener) running() bool {
 	select {
 	case <-g.done:
