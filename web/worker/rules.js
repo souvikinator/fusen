@@ -93,11 +93,17 @@ export function cleanBody(body) {
   return text;
 }
 
+function isTakenName(name) {
+  const seen = name.replaceAll(/[\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '');
+  return limits.takenNames.includes(seen.trim().toLowerCase());
+}
+
 export function cleanName(name) {
   const text = typeof name === 'string' ? name : '';
   const clean = text.replaceAll(/[\p{Cc}\p{Bidi_Control}]/gu, '');
   const words = clean.split(SPACE).filter(Boolean).join(' ');
-  return [...words].slice(0, limits.guestNameRunes).join('') || 'Guest';
+  const short = [...words].slice(0, limits.guestNameRunes).join('');
+  return short === '' || isTakenName(short) ? 'Guest' : short;
 }
 
 const isAbsent = (value) => value === undefined || value === null;

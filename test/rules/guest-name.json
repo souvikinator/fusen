@@ -30,5 +30,20 @@
     "name": "spaces are squeezed before the cut",
     "input": { "$join": [{ "$repeat": "a", "times": 38 }, "   ", "b"] },
     "expect": { "$join": [{ "$repeat": "a", "times": 38 }, " b"] }
+  },
+  { "name": "nobody is called Owner, as the owner is on a link", "input": "Owner", "expect": "Guest" },
+  { "name": "nobody is called Agent, in any case", "input": " aGENT ", "expect": "Guest" },
+  { "name": "nobody is called You", "input": "YOU", "expect": "Guest" },
+  {
+    "name": "a letter nobody sees does not hide such a name",
+    "input": "Ow\u200bner\u3164\u200d\ufe0f",
+    "expect": "Guest"
+  },
+  { "name": "nor does one after a space", "input": "Owner \u200b", "expect": "Guest" },
+  { "name": "a name that only starts like one is kept", "input": "Agent Smith", "expect": "Agent Smith" },
+  {
+    "name": "what joins letters in a name is kept",
+    "input": "শর্\u200cমা 👩\u200d💻",
+    "expect": "শর্\u200cমা 👩\u200d💻"
   }
 ]

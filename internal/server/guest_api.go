@@ -592,8 +592,18 @@ func guestName(name string) string {
 	if len(runes) > maxRunes {
 		clean = string(runes[:maxRunes])
 	}
-	if clean == "" {
+	if clean == "" || isTakenName(clean) {
 		return "Guest"
 	}
 	return clean
+}
+
+func isTakenName(name string) bool {
+	seen := strings.Map(func(r rune) rune {
+		if plain.IsInvisible(r) {
+			return -1
+		}
+		return r
+	}, name)
+	return slices.Contains(web.Limits().TakenNames, strings.ToLower(strings.TrimSpace(seen)))
 }

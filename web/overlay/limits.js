@@ -1,6 +1,7 @@
 // Go parses everything after `export default` as JSON: keep it strict JSON.
 export default {
   "guestNameRunes": 40,
+  "takenNames": ["owner", "agent", "you"],
   "commentRunes": 5000,
   "anchor": {
     "quote": 2000,

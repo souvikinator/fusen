@@ -38,7 +38,9 @@ type PageLimits struct {
 
 // SharedLimits are the limits shared with the Worker and overlay through overlay/limits.js.
 type SharedLimits struct {
-	GuestNameRunes     int          `json:"guestNameRunes"`
+	GuestNameRunes int `json:"guestNameRunes"`
+	// TakenNames are what fusen itself calls people, in lower case: nobody else goes by them.
+	TakenNames         []string     `json:"takenNames"`
 	CommentRunes       int          `json:"commentRunes"`
 	Anchor             AnchorLimits `json:"anchor"`
 	AnchorOpens        OpensLimits  `json:"anchorOpens"`
