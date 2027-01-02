@@ -1,0 +1,5 @@
+{{- /* The install command, copied with one click. */ -}}
+{{- $command := printf "curl -fsSL %s | sh" ("install.sh" | absURL) -}}
+<button class="run" type="button" data-copy="{{ $command }}" data-counts="copy_install_command" aria-label="Copy the install command">
+  <span class="dollar">$</span><span class="line">{{ $command }}</span><svg class="ic" aria-hidden="true"><use href="#copy" /></svg>
+</button>

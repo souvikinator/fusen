@@ -47,6 +47,12 @@ func (c Cache) Latest(ctx context.Context, source Source, now time.Time) (string
 	return release.Version, nil
 }
 
+// Known returns the cached release version however old it is, or "" when there is none. It never asks the source.
+func (c Cache) Known() (string, error) {
+	saved, err := c.read()
+	return saved.Latest, err
+}
+
 func (c Cache) read() (cached, error) {
 	var saved cached
 	data, exists, err := safefile.Read(c.File)

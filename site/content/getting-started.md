@@ -7,46 +7,71 @@ description: "Install fusen on macOS or Linux, connect Claude Code, Codex, OpenC
 aliases: ["/quickstart/", "/install/"]
 ---
 
-<ol class="steps">
-<li>
+## Ask your agent to do it
 
-### Install fusen
+Paste this into your coding agent:
 
-fusen runs on macOS and Linux. Pick one way.
+```text
+{{< agent-prompt >}}
+```
 
-**In a terminal.** This is the quickest. It needs no sudo and puts fusen in `~/.local/bin`.
+It installs fusen and connects itself. It shows you what will change and asks first.
+
+> Added the [plugin or skill](../plugin/) already? You still need this step once: the plugin only teaches
+> your agent how to use fusen.
+
+## Manual installation
+
+fusen runs on macOS and Linux. Run this in a terminal:
 
 ```bash
 {{< install-command >}}
 ```
 
-**With your agent.** Paste this into your coding agent:
+It puts fusen in `~/.local/bin`, with no sudo. Then it lists the agents it finds on your computer and
+asks before it connects them.
 
-> {{< agent-prompt >}}
+### In a script
 
-The agent installs fusen and connects itself, so you can skip step 2. It asks you before each change.
+End the command with `claude`, `codex`, `opencode`, `pi`, `omp`, `hermes` or `all`, and it asks nothing:
 
-**From source.** You need Go 1.27 or newer.
+```bash
+{{< install-command >}} -s -- claude
+```
+
+### From source
+
+You need Go 1.27 or newer.
 
 ```bash
 git clone https://github.com/souvikinator/fusen && cd fusen
 make build && mkdir -p ~/.local/bin && cp dist/fusen ~/.local/bin/
+~/.local/bin/fusen install
 ```
 
 > A build from source can do everything except share on Cloudflare or as a gist. For those, make
 > [your own OAuth client](../oauth-client/).
 
-</li>
-<li>
+### Connect an agent later
 
-### Connect your agent
+Said no when the installer asked, or added an agent since?
 
 ```bash
-fusen install claude   # or codex, opencode, pi, omp, hermes, all
+fusen install          # finds your agents and asks
+fusen install claude   # only that one, without asking
 ```
 
-Then restart your agent. To see what this changes before it runs, add `--dry-run`.
-[Agents](../agents/) lists what each agent gets.
+To see what this changes before it runs, add `--dry-run`. [Agents](../agents/) lists what each agent
+gets.
+
+## Your first page
+
+<ol class="steps">
+<li>
+
+### Restart your agent
+
+It loads fusen when it starts. In Codex, also open `/hooks` and trust fusen's hooks.
 
 </li>
 <li>
@@ -55,7 +80,9 @@ Then restart your agent. To see what this changes before it runs, add `--dry-run
 
 Ask your agent for anything as HTML:
 
-> Write the checkout RCA as rca.html and open it with fusen.
+```text
+Write the checkout RCA as rca.html and open it with fusen.
+```
 
 The page opens in your browser, with the fusen toolbar at the bottom.
 
@@ -82,31 +109,6 @@ you're happy, close the thread with ✓.
 </li>
 </ol>
 
-## Or start with the plugin
-
-You can also start from inside your agent. Add fusen as a plugin or skill, and the agent tells you how
-to install and connect fusen when it writes a page. Done the steps above? Then you don't need it.
-
-```bash
-# Claude Code: type this in a session
-/plugin install fusen --marketplace souvikinator/fusen
-
-# Codex
-codex plugin marketplace add souvikinator/fusen
-codex plugin add fusen@fusen
-
-# Hermes
-hermes plugins install fusen-comments --enable
-
-# Pi
-pi install npm:pi-fusen
-
-# OpenCode and oh-my-pi
-npx skills add souvikinator/fusen -g
-```
-
-[Plugin and skill](../plugin/) has the details.
-
 ## Check it works
 
 ```bash
@@ -118,7 +120,8 @@ It checks fusen, your agents and sharing, and tells you what to fix.
 ## Update
 
 fusen checks for a new version a few times a day. When there is one, **Update fusen** shows in the
-page's **⋯** menu. You can also run:
+page's **⋯** menu, and fusen's commands say so too, so your agent can offer you the update. You can
+also run:
 
 ```bash
 fusen update

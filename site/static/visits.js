@@ -2,6 +2,7 @@
 // as inert templates (site/layouts/partials/visits.html), so nothing is asked of Google until this script says so.
 
 const SAVED_AS = 'fusen-count-visits';
+const KEPT_FOR = 365 * 24 * 60 * 60 * 1000;
 
 // Where people are asked first: the EEA, its French and Finnish regions that have a code of their own, the UK and
 // Switzerland. XX and T1 are Cloudflare's codes for an address it can't place and for Tor.
@@ -22,18 +23,18 @@ async function findCountry() {
   }
 }
 
-// Google keeps its cookies on the site's domain, or on the host alone where a domain can't have any, like localhost.
+const tag = document.querySelector('#google-tag');
+const box = document.querySelector('#count-visits'); // on the privacy page only
+const page = { isTagIn: false, isCounted: false, notice: null };
+
+// Google keeps its cookies on the website's domain, or on the host alone where a domain can't have any, like localhost.
 async function removeCookies() {
   const cookies = await cookieStore.getAll();
   const names = cookies.map(({ name }) => name).filter((name) => name === '_ga' || name.startsWith('_ga_'));
   await Promise.all(
-    names.flatMap((name) => [cookieStore.delete(name), cookieStore.delete({ name, domain: location.hostname })]),
+    names.flatMap((name) => [cookieStore.delete(name), cookieStore.delete({ name, domain: tag.dataset.domain })]),
   );
 }
-
-const tag = document.querySelector('#google-tag');
-const box = document.querySelector('#count-visits'); // on the privacy page only
-const page = { isTagIn: false, isCounted: false, notice: null };
 
 async function count(isCounted) {
   page.isCounted = isCounted;
@@ -51,10 +52,27 @@ async function count(isCounted) {
   }
 }
 
-function answer(isCounted) {
-  localStorage.setItem(SAVED_AS, isCounted ? 'yes' : 'no');
+// The website and its demo share one answer, so it is a cookie on the domain they share. Browsers may drop it early, so
+// each visit keeps it anew. An answer from before the demo is still in this site's own storage, and moves over.
+async function readAnswer() {
+  const cookie = await cookieStore.get(SAVED_AS);
+  return cookie?.value ?? localStorage.getItem(SAVED_AS);
+}
+
+async function keepAnswer(saved) {
+  await cookieStore.set({
+    name: SAVED_AS,
+    value: saved,
+    domain: tag.dataset.domain,
+    expires: Date.now() + KEPT_FOR,
+  });
+  localStorage.removeItem(SAVED_AS);
+}
+
+async function answer(isCounted) {
+  await keepAnswer(isCounted ? 'yes' : 'no');
   page.notice?.remove();
-  return count(isCounted);
+  await count(isCounted);
 }
 
 function ask() {
@@ -65,10 +83,18 @@ function ask() {
   document.body.prepend(page.notice); // first, so the keyboard reaches it without going through the whole page
 }
 
-// The home page says what the visitor did, like copying the install command. It is passed on only for a counted visit.
-document.addEventListener('visitor-did', ({ detail }) => {
+function passOn(what) {
   if (page.isCounted) {
-    globalThis.gtag('event', detail);
+    globalThis.gtag('event', what);
+  }
+}
+
+// Pages say what the visitor did, like copying the install command (say.js), and name the links that count.
+document.addEventListener('visitor-did', ({ detail }) => passOn(detail));
+document.addEventListener('click', ({ target }) => {
+  const link = target.closest('a[data-counts]');
+  if (link) {
+    passOn(link.dataset.counts);
   }
 });
 
@@ -79,8 +105,9 @@ async function start() {
     await count(false);
     return;
   }
-  const saved = localStorage.getItem(SAVED_AS);
+  const saved = await readAnswer();
   if (saved) {
+    await keepAnswer(saved);
     await count(saved === 'yes');
     return;
   }

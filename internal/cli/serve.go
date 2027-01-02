@@ -16,10 +16,11 @@ import (
 
 func serveCmd(ctx context.Context, a *app) *cobra.Command {
 	return a.configured(&cobra.Command{
-		Use:   "serve",
-		Short: "Run fusen in the foreground",
-		Args:  exactly(0),
-		RunE:  func(_ *cobra.Command, _ []string) error { return runServe(ctx, a) },
+		Use:         "serve",
+		Short:       "Run fusen in the foreground",
+		Args:        exactly(0),
+		Annotations: marks(noUpdateLineKey),
+		RunE:        func(_ *cobra.Command, _ []string) error { return runServe(ctx, a) },
 	})
 }
 
@@ -40,12 +41,12 @@ func refreshAgents(a *app, log *slog.Logger) {
 		return
 	}
 	for _, driver := range agents.Drivers {
-		check, err := a.installChanges(driver, true)
+		state, err := a.connectionOf(driver)
 		if err != nil {
 			log.Warn("check agent", "agent", driver.Label, "err", err)
 			continue
 		}
-		if !check.Found || check.Changed == 0 {
+		if state != outOfDate {
 			continue
 		}
 		_, err = a.installChanges(driver, false)

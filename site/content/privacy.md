@@ -9,12 +9,15 @@ description: "What getfusen.dev counts with Google Analytics, how to turn that o
 It counts visits with Google Analytics, to see how many people come and which pages they read.
 
 - **What Google gets:** the pages you open, the site you came from, your rough location, your browser
-  and device, and things like scrolling, clicks on links to other sites, copying an install prompt or
-  command, and playing the film. Google processes this for us.
+  and device, and things like scrolling, clicks on links to other sites, opening the demo, copying an
+  install prompt or command and the agent you picked for it, and playing the film. Google processes
+  this for us.
+- **The demo** is counted the same way, along with which of its steps you finished. What you write in it
+  is not sent to anyone.
 - **Cookies:** `_ga` tells one visitor from another, and `_ga_` with an ID after it keeps track of a
   visit. Both last up to 2 years.
 - **Who is asked first:** visitors in the European Economic Area, the UK and Switzerland. Until you
-  say yes, nothing loads from Google and no cookie is set. To find your country, the page asks
+  say yes, nothing loads from Google and it sets no cookie. To find your country, the page asks
   Cloudflare, which hosts this website. If it can't tell, you are asked too.
 - **Everyone else** is counted without being asked, and can turn it off here.
 - **Do not track:** if your browser asks for this, you are not counted and not asked, and the box
@@ -22,7 +25,8 @@ It counts visits with Google Analytics, to see how many people come and which pa
 
 {{< count-visits >}}
 
-Your answer is kept in this browser. Turning it off also removes the cookies.
+Your answer holds for the demo too. It is kept in a cookie of ours, `fusen-count-visits`, for up to a
+year after your last visit. Turning it off also removes Google's cookies.
 
 ## fusen itself
 

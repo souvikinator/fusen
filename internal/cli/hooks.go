@@ -74,7 +74,7 @@ func hookCmd(ctx context.Context, a *app) *cobra.Command {
 		Long:        "Agent hook entry points (hook JSON on stdin). A failing hook never fails the agent, except `listen` and `turn-ended` for an agent with a plugin, which exit non-zero when fusen refuses them.\n\n`listen` runs when a turn starts. It starts fusen if it is off, marks the turn started, then waits for comments and hands them to the agent. One listener per turn; the newest replaces the older. Nobody listens for a run nobody attends.\n\n`resumed` runs when a session is opened again. It listens like `listen`, but marks no turn, as none runs.\n\n`turn-ended` runs when a turn ends, cleanly or not. It tells fusen the turn is over, so the listener can hand over waiting comments, or leave when the session owns no page. In the Codex app, whose turns fusen can't follow, it also starts the listener.\n\n`session-ended` runs when the agent leaves a session for another one, such as with `/clear`. Its listener leaves, and the session's pages say the agent isn't connected.\n\n`pending-comments` runs when a typed prompt starts a turn, and attaches the comments already waiting to it.\n\nFUSEN_LISTEN_WAIT is the seconds a listener waits to wake an agent with comments.",
 		Args:        exactly(0),
 		RunE:        needSubcommand,
-		Annotations: map[string]string{failOpenKey: "true"},
+		Annotations: marks(failOpenKey, noUpdateLineKey),
 	}
 	cmd.PersistentFlags().StringVar(&flags.agent, "agent", "", "agent name")
 	cmd.PersistentFlags().StringVar(&flags.session, "session", "", "session id")

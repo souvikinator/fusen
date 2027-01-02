@@ -31,10 +31,11 @@ type check struct {
 
 func doctorCmd(ctx context.Context, a *app) *cobra.Command {
 	return a.configured(&cobra.Command{
-		Use:   "doctor",
-		Short: "Check fusen, its ports, agents' hooks, GitHub, wifi and Cloudflare",
-		Args:  exactly(0),
-		RunE:  func(_ *cobra.Command, _ []string) error { return runDoctor(ctx, a) },
+		Use:         "doctor",
+		Short:       "Check fusen, its ports, agents' hooks, GitHub, wifi and Cloudflare",
+		Args:        exactly(0),
+		Annotations: marks(noUpdateLineKey),
+		RunE:        func(_ *cobra.Command, _ []string) error { return runDoctor(ctx, a) },
 	})
 }
 
@@ -163,13 +164,13 @@ func reachable(ctx context.Context, url string) bool {
 func doctorAgents(ctx context.Context, a *app) []check {
 	out := make([]check, 0, len(agents.Drivers))
 	for _, driver := range agents.Drivers {
-		changes, err := a.installChanges(driver, true)
+		state, err := a.connectionOf(driver)
 		switch {
 		case err != nil:
 			out = append(out, check{false, driver.Label + ": " + err.Error(), ""})
-		case changes.Changed == 0:
+		case state == connected:
 			out = append(out, check{true, driver.Label + ": installed", ""})
-		case !changes.Found:
+		case state == notConnected:
 			out = append(out, check{true, driver.Label + ": not installed", "if you use it: fusen install " + driver.Name})
 		default:
 			out = append(out, check{
@@ -177,7 +178,7 @@ func doctorAgents(ctx context.Context, a *app) []check {
 				"run: fusen install " + driver.Name + " (then restart its sessions)",
 			})
 		}
-		if err == nil && changes.Found {
+		if err == nil && state != notConnected {
 			out = append(out, doctorHealth(ctx, a, driver)...)
 		}
 	}
@@ -285,7 +286,7 @@ func doctorLatest(ctx context.Context, a *app) check {
 	case err != nil:
 		return check{true, "updates: couldn't look for a new release: " + err.Error(), ""}
 	case update.IsNewer(latest, a.env.Version):
-		return check{true, fmt.Sprintf("updates: fusen %s is out: run `fusen update`", latest), ""}
+		return check{true, "updates: " + releaseIsOut(latest), ""}
 	default:
 		return check{true, "updates: fusen is up to date", ""}
 	}

@@ -1,5 +1,5 @@
 -include .env
-export FUSEN_SITE_URL FUSEN_CLOUDFLARE_CLIENT_ID FUSEN_GITHUB_CLIENT_ID FUSEN_RELEASE_PUBLIC_KEY FUSEN_RELEASE_SIGNING_KEY CLOUDFLARE_PAGES_PROJECT
+export FUSEN_SITE_URL FUSEN_CLOUDFLARE_CLIENT_ID FUSEN_GITHUB_CLIENT_ID FUSEN_RELEASE_PUBLIC_KEY FUSEN_RELEASE_SIGNING_KEY CLOUDFLARE_PAGES_PROJECT CLOUDFLARE_DEMO_PROJECT
 
 TOOLS := $(CURDIR)/.tools/bin
 LINT := $(TOOLS)/golangci-lint
@@ -10,7 +10,7 @@ PKGS := ./cmd/... ./internal/... ./plugins/... ./web/...
 # deadcode and govulncheck read the standard library GOROOT and PATH point at, which must be the repo's Go.
 REPO_GO = GOROOT="$$(go env GOROOT)" PATH="$$(go env GOROOT)/bin:$$PATH"
 
-.PHONY: build test lint vuln fmt tools check check-js release install-dev e2e e2e-agents e2e-worker e2e-cloud doc-shots docs docs-build docs-deploy brand plugin-packages clean
+.PHONY: build test lint vuln fmt tools check check-js release install-dev e2e e2e-agents e2e-worker e2e-cloud doc-shots docs docs-build docs-deploy demo demo-build demo-deploy e2e-demo brand plugin-packages clean
 
 build:
 	go build -trimpath -ldflags "$$(scripts/ldflags.sh)" -o dist/fusen ./cmd/fusen
@@ -69,18 +69,42 @@ doc-shots:
 	go build -trimpath -ldflags "$$(scripts/ldflags.sh $(or $(VERSION),dev))" -o dist/fusen-shots ./cmd/fusen
 	node scripts/doc-shots.mjs dist/fusen-shots
 
+# Previews stay in memory, away from the folders that get deployed.
 docs:
-	hugo server --source site
+	HUGO_PARAMS_DEMO="$(or $(FUSEN_DEMO_URL),http://localhost:1314/)" hugo server --renderToMemory --source site
 
-# GA_MEASUREMENT_ID is the website's Google Analytics ID, handed to Hugo as its own setting. Without one
-# the pages carry no analytics code. Only this build takes it: `make docs` previews without it.
+# GA_MEASUREMENT_ID is the website's Google Analytics ID, handed to Hugo as its own setting. Without one the pages
+# carry no analytics code. Only this build and the demo's take it: `make docs` and `make demo` preview without it.
 docs-build:
 	$(if $(FUSEN_SITE_URL),,$(error set FUSEN_SITE_URL to the docs site's address))
-	HUGO_SERVICES_GOOGLEANALYTICS_ID="$(GA_MEASUREMENT_ID)" hugo --minify --source site --cleanDestinationDir --baseURL "$(FUSEN_SITE_URL)"
+	$(if $(FUSEN_DEMO_URL),,$(error set FUSEN_DEMO_URL to the demo's address))
+	HUGO_PARAMS_DEMO="$(FUSEN_DEMO_URL)" HUGO_SERVICES_GOOGLEANALYTICS_ID="$(GA_MEASUREMENT_ID)" hugo --minify --source site --cleanDestinationDir --baseURL "$(FUSEN_SITE_URL)"
 
 docs-deploy: docs-build
 	$(if $(CLOUDFLARE_PAGES_PROJECT),,$(error set CLOUDFLARE_PAGES_PROJECT to the Pages project's name))
 	npx --yes wrangler@4 pages deploy site/public --project-name "$(CLOUDFLARE_PAGES_PROJECT)" --branch main
+
+# The demo is a page anyone can comment on without installing fusen. It is the docs site's Hugo project with settings
+# of its own on top (demo/hugo.toml), and runs next to `make docs`.
+DEMO := --source site --config hugo.toml,../demo/hugo.toml
+
+demo:
+	HUGO_PARAMS_HOME="$(or $(FUSEN_SITE_URL),http://localhost:1313/)" hugo server --renderToMemory --port 1314 $(DEMO)
+
+demo-build:
+	$(if $(FUSEN_SITE_URL),,$(error set FUSEN_SITE_URL to the docs site's address))
+	$(if $(FUSEN_DEMO_URL),,$(error set FUSEN_DEMO_URL to the demo's address))
+	HUGO_PARAMS_HOME="$(FUSEN_SITE_URL)" HUGO_SERVICES_GOOGLEANALYTICS_ID="$(GA_MEASUREMENT_ID)" hugo --minify $(DEMO) --cleanDestinationDir --baseURL "$(FUSEN_DEMO_URL)"
+
+demo-deploy: demo-build
+	$(if $(CLOUDFLARE_DEMO_PROJECT),,$(error set CLOUDFLARE_DEMO_PROJECT to the Pages project's name))
+	npx --yes wrangler@4 pages deploy demo/public --project-name "$(CLOUDFLARE_DEMO_PROJECT)" --branch main
+
+# The demo as it is deployed, clicked through in Chrome.
+e2e-demo: FUSEN_SITE_URL = https://fusen.example/
+e2e-demo: FUSEN_DEMO_URL = http://demo.test/
+e2e-demo: demo-build
+	npx playwright test -c e2e/demo.config.js
 
 brand:
 	./scripts/render-brand.sh

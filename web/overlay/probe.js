@@ -87,11 +87,12 @@ const state = {
   taking: null,
 };
 
+// A page's security policy can refuse a <style>, but never a sheet made by a script it lets run.
 function addStyle(doc, css) {
-  const style = doc.createElement('style');
-  style.textContent = css;
-  doc.head.append(style);
-  return style;
+  const sheet = new doc.defaultView.CSSStyleSheet();
+  sheet.replaceSync(css);
+  doc.adoptedStyleSheets.push(sheet);
+  return sheet;
 }
 
 const marksStyle = addStyle(document, MARKS_CSS);

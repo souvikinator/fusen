@@ -67,7 +67,12 @@ func (s *Server) serveContent(w http.ResponseWriter, r *http.Request) {
 		fail(s.log, w, r, err)
 		return
 	}
-	writeHTML(w, http.StatusOK, s.withProbe(html, source, page.ID, s.ownerOrigins()...))
+	shown, err := s.withProbe(html, source, page.ID, "http://"+r.Host, s.ownerOrigins()...)
+	if err != nil {
+		fail(s.log, w, r, err)
+		return
+	}
+	writeHTML(w, http.StatusOK, shown)
 }
 
 // readSource reads a page's file and tells which state of its source that is.
@@ -83,14 +88,21 @@ func readSource(file string) (html []byte, source string, err error) {
 	return html, source, nil
 }
 
-// withProbe is a page as every viewer gets it; source is the state of what it is made of. A page too deeply nested to
-// read is served all the same: then what it changes by itself can look like an edit.
-func (s *Server) withProbe(page []byte, source, pageID string, shellOrigins ...string) []byte {
+// withProbe is a page as a viewer gets it at origin; source is the state of what it is made of. A page too deeply nested
+// to read is served all the same: then what it changes by itself can look like an edit.
+func (s *Server) withProbe(page []byte, source, pageID, origin string, shellOrigins ...string) ([]byte, error) {
 	written, err := overlay.Written(page)
 	if err != nil {
 		s.log.Warn("can't tell the page's own changes from edits", "page", pageID, "err", err)
 	}
-	return overlay.InjectProbe(page, overlay.Probe{PageID: pageID, ShellOrigins: shellOrigins, Written: written, Source: source})
+	return overlay.InjectProbe(page, overlay.Probe{
+		PageID: pageID, Origin: origin, ShellOrigins: shellOrigins, Written: written, Source: source,
+	})
+}
+
+// withGuestProbe is a page as a guest gets it: a guest's shell is at the page's own address.
+func (s *Server) withGuestProbe(page []byte, source, pageID, origin string) ([]byte, error) {
+	return s.withProbe(page, source, pageID, origin, origin)
 }
 
 // serveFileOf serves a file from the page's folder and watches it, found or not: a change to a file the page uses, or

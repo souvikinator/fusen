@@ -9,10 +9,10 @@ description: "Start with fusen as a plugin in Claude Code, Codex, Hermes or Pi, 
 
 There are two ways to start with fusen, and you need only one:
 
-- **[Get started](../getting-started/).** You install fusen and run `fusen install`. That already gives
+- **[Get started](../getting-started/).** You install fusen and it connects your agent. That already gives
   your agent everything in the plugin, so you can skip this page.
-- **The plugin or skill, on this page.** You add it to your agent first. The agent then tells you how to
-  set up fusen when it writes a page for you.
+- **The plugin or skill, on this page.** You add it to your agent first. The agent then offers to
+  install fusen when it writes a page for you.
 
 ## Add it
 
@@ -54,8 +54,8 @@ npx skills add souvikinator/fusen -g
 ## What happens next
 
 Start a new session and ask your agent for a page. The plugin only teaches the agent how to use fusen;
-fusen itself is a separate program. So the first time, the agent gives you the page's path and tells
-you how to install fusen and connect it. It doesn't install anything by itself.
+fusen itself is a separate program. So the first time, the agent gives you the page's path and a link
+to [Get started](../getting-started/). It doesn't install fusen on its own.
 
 Once fusen is connected, pages open in your browser and your comments go back to the agent. You can
 keep the plugin: every comment still arrives once. If you added the skill in Pi or oh-my-pi, they may warn

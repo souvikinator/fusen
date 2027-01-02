@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"os/exec"
 	"path/filepath"
@@ -18,14 +17,11 @@ import (
 	"github.com/souvikinator/fusen/internal/address"
 	"github.com/souvikinator/fusen/internal/agents"
 	"github.com/souvikinator/fusen/internal/client"
-	"github.com/souvikinator/fusen/internal/config"
 	"github.com/souvikinator/fusen/internal/handoff"
 	"github.com/souvikinator/fusen/internal/plain"
 	"github.com/souvikinator/fusen/internal/server"
 	"github.com/souvikinator/fusen/internal/store"
 )
-
-var errGoRun = errors.New("this is a `go run` build; build fusen and run install from the binary")
 
 var (
 	commentID = regexp.MustCompile(`^c_[0-9a-f]+$`)
@@ -330,101 +326,6 @@ func (a *app) printShare(share *server.WifiLink) {
 	}
 }
 
-func installCmd(a *app) *cobra.Command {
-	var dryRun bool
-	cmd := a.configured(&cobra.Command{
-		Use:   "install <agent|all>",
-		Short: "Wire up claude | codex | opencode | pi | omp | hermes",
-		Args:  exactly(1),
-		RunE:  func(_ *cobra.Command, args []string) error { return runInstall(a, args[0], dryRun) },
-	})
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "show what would change")
-	return cmd
-}
-
-func runInstall(a *app, target string, dryRun bool) error {
-	selected := agents.Drivers
-	if target != "all" {
-		driver, ok := agents.Named(target)
-		if !ok {
-			return fmt.Errorf("%w: fusen doesn't know an agent called %q", errUsage, target)
-		}
-		selected = []agents.Driver{driver}
-	}
-	if strings.Contains(a.env.Executable, "go-build") {
-		return errGoRun
-	}
-	if a.env.Home == "" {
-		return config.ErrNoHome
-	}
-	var failed error
-	for _, driver := range selected {
-		failed = errors.Join(failed, installOne(a, driver, dryRun, target == "all"))
-	}
-	return failed
-}
-
-func (a *app) installContext(dryRun bool) (*agents.InstallContext, error) {
-	if a.env.Home == "" {
-		return nil, config.ErrNoHome
-	}
-	return &agents.InstallContext{
-		Home:       a.env.Home,
-		Getenv:     a.env.Getenv,
-		Executable: a.env.Executable,
-		Version:    a.env.Version,
-		Changes:    &agents.ChangeSet{DryRun: dryRun},
-	}, nil
-}
-
-func install(driver agents.Driver, in *agents.InstallContext) (note string, err error) {
-	note, err = driver.Install(in)
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", driver.Label, err)
-	}
-	return note, nil
-}
-
-func (a *app) installChanges(driver agents.Driver, dryRun bool) (*agents.ChangeSet, error) {
-	in, err := a.installContext(dryRun)
-	if err != nil {
-		return nil, err
-	}
-	_, err = install(driver, in)
-	if err != nil {
-		return nil, err
-	}
-	return in.Changes, nil
-}
-
-func installOne(a *app, driver agents.Driver, dryRun, onlyIfPresent bool) error {
-	in, err := a.installContext(dryRun)
-	if err != nil {
-		return err
-	}
-	if onlyIfPresent && !driver.Present(in) {
-		a.printf("%s: not found, skipped\n", driver.Label)
-		return nil
-	}
-	note, err := install(driver, in)
-	if err != nil {
-		return err
-	}
-	suffix := ""
-	if dryRun {
-		suffix = " (dry run)"
-	}
-	a.printf("%s%s:\n", driver.Label, suffix)
-	for _, line := range in.Changes.Log {
-		a.printf("  %s\n", line)
-	}
-	a.printf("  %s\n", note)
-	if driver.WakeVia != "" {
-		a.printf("  Idle sessions: comments start a turn through %s.\n", driver.WakeVia)
-	}
-	return nil
-}
-
 func stopCmd(ctx context.Context, a *app) *cobra.Command {
 	var isUpdating bool
 	cmd := &cobra.Command{
@@ -461,7 +362,7 @@ func runStop(ctx context.Context, a *app, stop func(context.Context) (int, error
 }
 
 func versionCmd(a *app) *cobra.Command {
-	return &cobra.Command{
+	return a.configured(&cobra.Command{
 		Use:   "version",
 		Short: "Print the version",
 		Args:  exactly(0),
@@ -469,5 +370,5 @@ func versionCmd(a *app) *cobra.Command {
 			a.printf("fusen %s\n", a.env.Version)
 			return nil
 		},
-	}
+	})
 }

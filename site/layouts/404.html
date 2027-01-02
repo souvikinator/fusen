@@ -5,16 +5,9 @@
 {{ partial "top.html" . }}
 
 <main>
-  <section class="lost">
-    <div class="frame">
-      <h1>This page isn't here.</h1>
-      <p>The link may be old, or the page has moved.</p>
-      <div class="ways">
-        <a class="pill dark" href="{{ "" | relURL }}">Go to the start</a>
-        <a class="pill" href="{{ "introduction/" | relURL }}">Read the docs</a>
-      </div>
-    </div>
-  </section>
+  {{ partial "lost.html" (slice
+    (dict "href" ("" | relURL) "label" "Go to the start")
+    (dict "href" ("introduction/" | relURL) "label" "Read the docs")) }}
 </main>
 
 {{ partial "foot.html" . }}

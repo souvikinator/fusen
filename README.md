@@ -27,10 +27,9 @@ On macOS or Linux:
 
 ```bash
 curl -fsSL https://getfusen.dev/install.sh | sh
-fusen install claude   # or codex, opencode, pi, omp, hermes, all
 ```
 
-Restart your agent, then ask it for a page:
+It installs fusen, finds your agents and asks before it connects them. Restart your agent, then ask it for a page:
 
 > Write the checkout RCA as rca.html and open it with fusen.
 

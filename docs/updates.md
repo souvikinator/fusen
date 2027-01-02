@@ -38,7 +38,9 @@ GitHub release.
 
 The plugin has the same version. Before a release, set it in `plugins/fusen/plugin.json` and run
 `make plugin-packages`. If the plugin's text changed since the last release, publish it after the
-release too:
+release too. The plugin's README names one release with its
+checksums. An older one still works, because `fusen update` brings it up to date, so raise it when you
+publish the plugin again.
 
 - **Pi**: `npm publish dist/pi-fusen`.
 - **Hermes**: open a pull request on `NousResearch/hermes-agent` that sets `sha` and `version` in
@@ -60,10 +62,14 @@ failed check is logged and otherwise ignored.
 ## What the owner sees
 
 When a newer release exists, the owner's page (never a guest's) offers the update, and
-`fusen doctor` lists it. Updating from the page starts `fusen update --yes` in the background. An
-update that works stops the server on its way, so if that command ends while the server still runs
-and has not said why, the server marks the update failed: the page says so and the owner can try
-again.
+`fusen doctor` lists it. Every other command ends with a line on stderr that says so and tells an agent
+to ask its user first. `Run` in `internal/cli/cli.go` prints it for all of them, from `update.json`, so
+no command waits for the network. The hooks and `fusen serve` stay silent, because an agent or a log
+takes what they print.
+
+Updating from the page starts `fusen update --yes` in the background. An update that works stops the
+server on its way, so if that command ends while the server still runs and has not said why, the
+server marks the update failed: the page says so and the owner can try again.
 
 ## `fusen update`
 

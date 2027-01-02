@@ -132,6 +132,23 @@ test('edits after sharing stay on the laptop until the owner publishes them', as
   await expect(share.note).toHaveText('Up to date');
 });
 
+test('Publish stays the same button when the text beside it becomes one', async ({ site, sandbox, page }) => {
+  await openReport(site, sandbox);
+  await shareOnWifi(page);
+  const { pill } = sharePanel(page);
+  const publish = pill.getByRole('button', { name: 'Publish', exact: true });
+  const jump = pill.getByRole('button', { name: /not published/ });
+
+  site.write('report.html', reportPage().replace('<p id="end">The end.</p>', ''));
+  await expect(publish).toBeVisible();
+  await expect(jump).toHaveCount(0);
+  await publish.focus();
+  site.write('report.html', reportPage({ version: 'v2' }));
+
+  await expect(jump).toBeVisible();
+  await expect(publish).toBeFocused();
+});
+
 test('turning wifi off takes the link away, and on again shares the published version', async ({
   site,
   sandbox,

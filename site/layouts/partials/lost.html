@@ -1,0 +1,12 @@
+{{- /* What a wrong address says, on the website and on its demo. Takes the links that lead back, the first one first. */ -}}
+<section class="lost">
+  <div class="frame">
+    <h1>This page isn't here.</h1>
+    <p>The link may be old, or the page has moved.</p>
+    <div class="ways">
+      {{- range $index, $way := . }}
+      <a class="pill{{ if eq $index 0 }} dark{{ end }}" href="{{ $way.href }}">{{ $way.label }}</a>
+      {{- end }}
+    </div>
+  </div>
+</section>

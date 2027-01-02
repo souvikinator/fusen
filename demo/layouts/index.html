@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ .Title }}</title>
+<meta name="description" content="{{ .Description }}">
+<link rel="canonical" href="{{ .Permalink }}">
+<meta property="og:url" content="{{ .Permalink }}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="{{ site.Title }}">
+<meta property="og:title" content="{{ .Title }}">
+<meta property="og:description" content="{{ .Description }}">
+<meta property="og:image" content="{{ "og.png" | absURL }}">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="{{ "logo.svg" | relURL }}" type="image/svg+xml">
+<link rel="icon" href="{{ "favicon.png" | relURL }}" sizes="any">
+<link rel="apple-touch-icon" href="{{ "apple-touch-icon.png" | relURL }}">
+{{ partial "tokens.html" . }}
+<link rel="stylesheet" href="/site.css">
+<link rel="stylesheet" href="/guide.css">
+{{/* The comment layer talks to fusen's server through these two files of its own. Here both are swapped for the
+     stand-in, which still gets the real api.js for everything that isn't a request. */}}
+<script type="importmap">
+{
+  "imports": {
+    "/_fusen/overlay/api.js": "/standin/api.js",
+    "/_fusen/overlay/live.js": "/standin/live.js"
+  },
+  "scopes": {
+    "/standin/": { "/_fusen/overlay/api.js": "/_fusen/overlay/api.js" }
+  }
+}
+</script>
+{{ partial "visits.html" . }}
+</head>
+<body>
+{{ partial "icons.html" . }}
+<iframe id="fusen-page" title="The report" src="/report/"></iframe>
+
+<aside class="guide" aria-label="Guide">
+  <header>
+    <a class="brand" href="{{ site.Params.home }}">{{ partial "brand.html" . }}</a>
+    <span class="count"></span>
+    <button type="button" class="fold" aria-label="Fold the guide"><svg class="ic" aria-hidden="true"><use href="#down" /></svg></button>
+  </header>
+  <ol>
+    {{ template "step" (dict "clip" 1 "counts" "demo_pin" "name" "Drop a pin" "words" `Press <svg class="ic" aria-label="plus"><use href="#plus" /></svg> on the toolbar, then click <b>2.4 s</b>.`) }}
+    {{ template "step" (dict "clip" 2 "counts" "demo_ask" "name" "Ask the agent" "words" `Write “What is normal?” Open the arrow beside <b>Comment</b>, pick <b>Ask agent</b> and send it.`) }}
+    {{ template "step" (dict "clip" 3 "counts" "demo_read_answer" "name" "See what changed" "words" `The agent edits the page and outlines the new part. Open your pin to read its answer.`) }}
+    {{ template "step" (dict "clip" 4 "counts" "demo_share" "name" "Bring your team in" "words" `Press <svg class="ic" aria-label="share"><use href="#share" /></svg> on the toolbar. People on your link comment with you, without an account. Here, Maya joins you.`) }}
+  </ol>
+  <div class="next">
+    <p class="done">That’s all of it. Now try it on a page your own agent wrote.</p>
+    {{ partial "copy-prompt.html" (dict "class" "ask") }}
+    {{ partial "star.html" (dict "class" "big" "label" "Star on GitHub" "aside" true) }}
+  </div>
+  <footer>The report is made up, and the agent is a stand-in with ready answers. Your comments stay in this tab. <a href="{{ partial "on-website.html" "privacy/" }}" target="_blank" rel="noopener">Privacy</a></footer>
+</aside>
+<div class="folded" hidden>
+  <button type="button" class="pill"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="{{ site.Params.logo }}" /></svg><span class="at"></span><span class="count"></span></button>
+  {{ partial "star.html" (dict "class" "pill" "label" "Star" "aside" true) }}
+</div>
+
+<script type="module" src="/_fusen/overlay/app.js" data-fusen-page="demo" data-fusen-api="/demo" data-fusen-role="owner" data-fusen-frame-origin="{{ strings.TrimSuffix "/" site.BaseURL }}" data-fusen-site="{{ site.Params.home }}"></script>
+<script type="module" src="/guide.js"></script>
+</body>
+</html>
+
+{{ define "step" }}
+<li class="step" data-counts="{{ .counts }}">
+  <button type="button" class="row"><span class="tick"><svg class="ic" aria-hidden="true"><use href="#check" /></svg></span>{{ .name }}</button>
+  <div class="more"><div>
+    <video src="/steps/{{ .clip }}.mp4" width="640" height="400" preload="none" muted loop playsinline aria-label="{{ .name }}"></video>
+    <p>{{ .words | safeHTML }}</p>
+  </div></div>
+</li>
+{{ end }}

@@ -1,0 +1,48 @@
+# The demo is a website of its own, built with the docs site's settings and these on top: see `make demo`.
+publishDir = '../demo/public'
+disableKinds = ['taxonomy', 'term', 'RSS', 'section', 'page', 'sitemap']
+
+[[module.mounts]]
+source = '../demo/content'
+target = 'content'
+
+[[module.mounts]]
+source = '../demo/layouts'
+target = 'layouts'
+
+[[module.mounts]]
+source = 'layouts/partials'
+target = 'layouts/partials'
+
+[[module.mounts]]
+source = '../demo/static'
+target = 'static'
+
+[[module.mounts]]
+source = 'static'
+target = 'static'
+files = ['site.css', 'copy.js', 'say.js', 'visits.js', 'favicon.png', 'apple-touch-icon.png', 'fonts/**']
+
+[[module.mounts]]
+source = '../web'
+target = 'static'
+files = ['logo.svg']
+
+[[module.mounts]]
+source = '../assets/brand'
+target = 'static'
+files = ['og.png']
+
+[[module.mounts]]
+source = '../web/overlay'
+target = 'assets/fusen'
+files = ['colors.js']
+
+[[module.mounts]]
+source = '../web/overlay'
+target = 'static/_fusen/overlay'
+
+[[module.mounts]]
+source = '../web/vendor'
+target = 'static/_fusen/vendor'
+files = ['htm-preact.js']

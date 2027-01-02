@@ -27,7 +27,9 @@ reports, and it works with [Claude Code](../claude-code/), [Codex](../codex/),
 
 [Install fusen](../getting-started/), then tell your agent:
 
-> Open report.html with fusen.
+```text
+Open report.html with fusen.
+```
 
 1. Select some text, or press <kbd>C</kbd> and click anything: a number, a chart, a table cell.
 2. Write what should change, or ask a question.
@@ -41,7 +43,9 @@ answers under your comment. The page reloads and shows what changed.
 You don't have to send each comment right away. Pick **Comment** and it stays on the page. When you've
 read everything, tell your agent:
 
-> Go through all the comments on the page.
+```text
+Go through all the comments on the page.
+```
 
 ## Let your team comment too
 

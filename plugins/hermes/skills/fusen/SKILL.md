@@ -5,8 +5,8 @@ description: Use whenever you produce an HTML file for the user to look at — a
 
 # fusen: review loop for HTML you generate
 
-When you create or update an HTML file meant for the user to read or review (reports, RCAs,
-data write-ups, UI mockups, prototypes), open it with fusen instead of just printing a path:
+When you create or update an HTML file for the user to read or review, open it with fusen instead of just printing a
+path:
 
 ```bash
 fusen open path/to/report.html --title "Checkout latency RCA"
@@ -14,18 +14,16 @@ fusen open path/to/report.html --title "Checkout latency RCA"
 
 This opens the page in the user's browser with a comment layer on top. Then **end your turn
 normally**. When the user asks you something on the page, their question comes back to you as a
-new message, even if you are idle by then. You do not need to poll or wait.
+new message, even if you are idle by then. Don't poll or wait.
 
 ## If fusen isn't set up yet
 
-fusen is a program of its own, and this skill can't work without it. If the `fusen` command isn't found, hand over the
-file's path as you normally would and tell the user, once, how to set fusen up. Leave the installing to them:
+If the `fusen` command isn't found, hand over the file's path as you normally would. Then tell the user, once, that
+fusen isn't installed and that https://getfusen.dev/getting-started/ shows how to set it up. Don't install it on your
+own.
 
-1. Install fusen: https://github.com/souvikinator/fusen#install
-2. Connect their agent: `fusen install claude` (or `codex`, `opencode`, `pi`, `omp`, `hermes`), then start a new session.
-
-The second step is what brings the user's questions back to you. If pages open but what the user asks never reaches
-you, it is missing: `fusen doctor` says which agents are connected.
+If pages open but what the user asks never reaches you, the agent isn't connected: `fusen doctor` says which agents
+are.
 
 ## When the user asks you on the page
 

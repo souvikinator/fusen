@@ -27,6 +27,7 @@ export default defineConfig([
     'dist/',
     'web/vendor/',
     'site/public/',
+    'demo/public/',
     'site/resources/',
   ]),
 
@@ -136,7 +137,7 @@ export default defineConfig([
   },
 
   {
-    files: ['web/overlay/**', 'web/viewer/**', 'site/static/**'],
+    files: ['web/overlay/**', 'web/viewer/**', 'site/static/**', 'demo/static/**'],
     languageOptions: { globals: globals.browser },
     rules: { 'no-console': 'error' },
   },
@@ -183,15 +184,23 @@ export default defineConfig([
   },
 
   {
-    // web/worker and Playwright's config, guard and reporter are left out: Cloudflare and Playwright import them.
-    files: ['web/overlay/**', 'web/viewer/**', 'site/static/**', 'test/**', 'e2e/**', 'scripts/**'],
-    ignores: ['e2e/playwright.config.js', 'e2e/guard.js', 'e2e/report/status.js'],
+    // web/worker and Playwright's configs, guard and reporter are left out: Cloudflare and Playwright import them. So are
+    // the demo's two files that the overlay imports through an import map.
+    files: ['web/overlay/**', 'web/viewer/**', 'site/static/**', 'demo/static/**', 'test/**', 'e2e/**', 'scripts/**'],
+    ignores: [
+      'e2e/playwright.config.js',
+      'e2e/demo.config.js',
+      'e2e/guard.js',
+      'e2e/report/status.js',
+      'demo/static/standin/api.js',
+      'demo/static/standin/live.js',
+    ],
     plugins: { 'import-x': importX },
     settings: { 'import-x/resolver-next': [servedAs, importX.createNodeResolver()] },
     rules: {
       'import-x/no-unused-modules': [
         'error',
-        { unusedExports: true, src: ['web', 'site/static', 'test', 'e2e', 'scripts'] },
+        { unusedExports: true, src: ['web', 'site/static', 'demo/static', 'test', 'e2e', 'scripts'] },
       ],
     },
   },

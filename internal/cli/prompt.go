@@ -18,7 +18,7 @@ var errCancelled = errors.New("cancelled")
 type asker interface {
 	choose(ctx context.Context, title string, labels []string) (int, error)
 	text(ctx context.Context, title, fallback string, valid func(string) error) (string, error)
-	confirm(ctx context.Context, title string) (bool, error)
+	confirm(ctx context.Context, title string, fallback bool) (bool, error)
 }
 
 type huhAsker struct {
@@ -66,8 +66,8 @@ func (h *huhAsker) text(ctx context.Context, title, fallback string, valid func(
 	return cmp.Or(strings.TrimSpace(answer), fallback), err
 }
 
-func (h *huhAsker) confirm(ctx context.Context, title string) (bool, error) {
-	var yes bool
+func (h *huhAsker) confirm(ctx context.Context, title string, fallback bool) (bool, error) {
+	yes := fallback
 	err := h.run(ctx, huh.NewConfirm().Title(title).Affirmative("Yes").Negative("No").Value(&yes))
 	return yes, err
 }

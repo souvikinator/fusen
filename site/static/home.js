@@ -1,6 +1,8 @@
 import { html, render } from '/_fusen/vendor/htm-preact.js';
+import { wireCopy } from './copy.js';
 import { SCENES, stillOf } from './demo/scenes.js';
 import { SmallStage, Stage } from './demo/stage.js';
+import { say } from './say.js';
 
 const isStill = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const scenes = isStill ? SCENES.map((scene) => stillOf(scene)) : SCENES;
@@ -130,54 +132,6 @@ function playSmallStages() {
   }
 }
 
-// Tells visits.js what the visitor did. It decides whether that is counted.
-function say(what) {
-  document.dispatchEvent(new CustomEvent('visitor-did', { detail: what }));
-}
-
-const SAID_FOR = 1800;
-
-// What a copy button shows: its icon, and its words when it has a label. With no words given, the label's own.
-const COPY_STATES = {
-  ready: { icon: '#copy' },
-  copied: { icon: '#check', words: 'Copied. Now paste it' },
-  blocked: { icon: '#blocked', words: 'Copy blocked' },
-};
-
-// The browser refuses the clipboard on a page that isn't served securely, or when the visitor has blocked it.
-async function copyText(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return 'copied';
-  } catch {
-    return 'blocked';
-  }
-}
-
-// A copy button puts its text on the clipboard and says for a moment how that went.
-function wireCopy(button) {
-  const label = button.querySelector('[data-label]');
-  const icon = button.querySelector('use');
-  const ownWords = label?.textContent;
-  let timer;
-  const show = (state) => {
-    button.dataset.state = state;
-    icon.setAttribute('href', COPY_STATES[state].icon);
-    if (label) {
-      label.textContent = COPY_STATES[state].words ?? ownWords;
-    }
-  };
-  button.addEventListener('click', async () => {
-    const state = await copyText(button.dataset.copy);
-    clearTimeout(timer);
-    show(state);
-    if (state === 'copied') {
-      say(button.dataset.counts);
-    }
-    timer = setTimeout(() => show('ready'), SAID_FOR);
-  });
-}
-
 // How long the agents row stays on each agent before it moves to the next.
 const REST_FOR = 2600;
 // A scroll position comes in fractions of a pixel, so the row counts as being on an agent from a pixel away.
@@ -274,11 +228,37 @@ function wireIntro(figure) {
   setPlaying(false);
 }
 
+// Picking an agent puts it at the end of the install command, which then connects that one without asking, and says what
+// to do next. Picking it again takes it back.
+function wireAgentPicker(setup) {
+  const command = setup.querySelector('.run');
+  const line = command.querySelector('.line');
+  const note = setup.querySelector(':scope .after p');
+  const chips = [...setup.querySelectorAll('.chip')];
+  const forAny = { command: command.dataset.copy, counts: command.dataset.counts, note: note.textContent };
+  const picked = document.createElement('i');
+
+  const pick = (agent) => {
+    for (const chip of chips) {
+      chip.setAttribute('aria-pressed', String(chip === agent));
+    }
+    picked.textContent = agent ? ` -s -- ${agent.dataset.agent}` : '';
+    line.replaceChildren(forAny.command, picked);
+    command.dataset.copy = line.textContent;
+    command.dataset.counts = agent ? `${forAny.counts}_${agent.dataset.agent}` : forAny.counts;
+    note.textContent = agent ? agent.dataset.next : forAny.note;
+  };
+  for (const chip of chips) {
+    chip.addEventListener('click', () => pick(chip.getAttribute('aria-pressed') === 'true' ? null : chip));
+  }
+}
+
 playTheStory(matchMedia('(min-width: 1000px)'));
 playSmallStages();
 // The carousel comes first: it adds copies of the agents, and their copy buttons work like the others.
 wireCarousel(document.querySelector('.agents-sec'));
 for (const button of document.querySelectorAll('[data-copy]')) {
-  wireCopy(button);
+  wireCopy(button, () => say(button.dataset.counts));
 }
 wireIntro(document.querySelector('.intro'));
+wireAgentPicker(document.querySelector('.setup'));

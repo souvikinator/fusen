@@ -1,0 +1,321 @@
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
+#fusen-page {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* On top of the comment layer, whose panels open in the middle and at the pins. */
+.guide,
+.folded {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 2;
+}
+
+.guide {
+  width: 300px;
+  max-height: calc(100% - 32px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 12%),
+    0 18px 50px rgb(0 0 0 / 28%);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.guide[hidden],
+.folded[hidden] {
+  display: none;
+}
+
+.guide header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 10px 12px 16px;
+}
+
+.guide .brand {
+  font-size: 18px;
+}
+
+.count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.fold {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.fold:hover {
+  background: var(--wash);
+  color: var(--ink);
+}
+
+.guide ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  border-top: 1px solid var(--line);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 16px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: 500 15px/1.45 var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+
+.row:hover,
+.step.open .row {
+  color: var(--ink);
+}
+
+.row:focus-visible {
+  outline-offset: -2px;
+}
+
+.tick {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--faint);
+}
+
+.tick .ic {
+  width: 12px;
+  height: 12px;
+  color: #fff;
+  stroke-width: 3;
+  opacity: 0;
+}
+
+.step.open:not(.done) .tick {
+  box-shadow: inset 0 0 0 5px var(--red);
+}
+
+.step.done .tick {
+  background: var(--green);
+  box-shadow: none;
+}
+
+.step.done .tick .ic {
+  opacity: 1;
+}
+
+.more {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin: 0;
+  transition: grid-template-rows 0.22s ease-out;
+}
+
+.more > div {
+  min-height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  transition: visibility 0.22s;
+}
+
+.step.open .more {
+  grid-template-rows: 1fr;
+}
+
+.step.open .more > div {
+  visibility: visible;
+}
+
+.more video {
+  display: block;
+  width: calc(100% - 20px);
+  height: auto;
+  margin: 0 10px;
+  border-radius: 9px;
+  background: #0d0f14;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.more p {
+  margin: 0;
+  padding: 10px 16px 14px;
+  color: var(--muted);
+  font-size: 14.5px;
+}
+
+.more b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.more .ic {
+  width: 15px;
+  height: 15px;
+  color: var(--ink);
+  vertical-align: -2px;
+}
+
+/* What to do next: a star any time, and the prompt once every step is done. */
+.next {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.next p {
+  margin: 0 0 4px;
+}
+
+.next .ask,
+.next .star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 42px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  font: 600 15px/1 var(--font);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.next .star:hover {
+  border-color: var(--faint);
+}
+
+.next .ask {
+  border-color: var(--button);
+  background: var(--button);
+  color: var(--button-ink);
+}
+
+.next .ask:hover {
+  background: var(--button-hover);
+}
+
+.next .ask[data-state='copied'] .ic {
+  color: inherit;
+}
+
+.guide:not(.finished) :is(.done, .next .ask) {
+  display: none;
+}
+
+.guide footer a {
+  color: inherit;
+}
+
+/* Away from the toolbar at the bottom and the guide on the right. */
+.visit-notice {
+  inset: 16px auto auto 16px;
+}
+
+.guide footer {
+  padding: 0 16px 14px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.folded {
+  display: flex;
+  gap: 8px;
+}
+
+.folded .pill {
+  height: 42px;
+  border-radius: 21px;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 28%);
+}
+
+.folded button {
+  gap: 9px;
+}
+
+.folded .mark {
+  width: 13px;
+  height: 13px;
+  fill: var(--red);
+}
+
+/* No room beside the report, so it is over it, and away from the toolbar at the bottom. */
+@media (width < 1100px) {
+  .guide,
+  .folded {
+    top: 16px;
+    bottom: auto;
+  }
+
+  .guide {
+    max-height: calc(100% - 106px);
+  }
+}
+
+@media (width <= 640px) {
+  .guide,
+  .folded {
+    top: 10px;
+    right: 10px;
+    left: 10px;
+  }
+
+  .guide {
+    width: auto;
+  }
+
+  .visit-notice {
+    inset: 64px 10px auto;
+  }
+
+  .folded button {
+    flex: 1;
+    justify-content: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .more,
+  .more > div {
+    transition: none;
+  }
+}

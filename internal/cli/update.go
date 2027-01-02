@@ -93,9 +93,10 @@ func (e *stepError) Unwrap() error { return e.err }
 func updateCmd(ctx context.Context, a *app) *cobra.Command {
 	var yes, finish bool
 	cmd := &cobra.Command{
-		Use:   "update",
-		Short: "Update fusen, its agent hooks and your Worker to the latest release",
-		Args:  exactly(0),
+		Use:         "update",
+		Short:       "Update fusen, its agent hooks and your Worker to the latest release",
+		Args:        exactly(0),
+		Annotations: marks(noUpdateLineKey),
 		RunE: func(*cobra.Command, []string) error {
 			u := newUpdater(a)
 			if finish {
@@ -206,7 +207,7 @@ func (u *updater) confirm(ctx context.Context, exe, to string, yes bool) (bool, 
 	if !u.a.interactive() {
 		return false, fmt.Errorf("%w: say --yes to update without asking", errNotAsking)
 	}
-	return u.ask.confirm(ctx, "Update fusen to "+to+"?")
+	return u.ask.confirm(ctx, "Update fusen to "+to+"?", false)
 }
 
 func (u *updater) lead(ctx context.Context, release update.Release, dir string) error {
