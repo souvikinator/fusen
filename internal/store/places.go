@@ -137,9 +137,16 @@ func (d *state) dropPlace(pageID, commentID string) {
 }
 
 // placesOn are the places a copy of this state of the page has: those taken on it, and where things stood on it that are
-// gone there. A link is told no other, since the reading of another state holds text the copy may not have.
+// gone there. A thing the owner's tab did not see on it, like one on another screen of the page, keeps the place the copy
+// before had, if that comes with its reading: links have that text already. They are told of no other state, which may
+// never have been published.
 func (d *state) placesOn(pageID, source string) map[string]Place {
 	places := map[string]Place{}
+	for commentID, place := range d.CopyPlaces[pageID] {
+		if place.Reading != "" {
+			places[commentID] = place
+		}
+	}
 	for commentID, place := range d.Places[pageID] {
 		switch {
 		case place.Source == source:

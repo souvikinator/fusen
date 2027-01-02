@@ -518,15 +518,15 @@ export const forViewer = (threads, viewer, isOwner, version) =>
         .filter(Boolean)
         .map((thread) => forGuest(changesOn(thread, version), viewer));
 
-// A place counts on a link only when it was taken on the state of the copy the link shows. What is kept here can be of
-// another: the copy changes under a comment that waits, and fusen's lists are of its newest copy, which a link that
-// missed a publish doesn't show.
-export const isOfCopy = (place, source) => place.source === source;
+// What is kept here can be of another state than the copy the link shows: the copy changes under a comment that waits,
+// and a thing the owner's tab did not see on it keeps its place of the copy before. A tab finds such a thing by the
+// reading its place comes with. A place that only names its file is of use on that file alone.
+const isOfUse = (place, source) => place.source === source || Boolean(place.reading);
 
 // A comment through a link is made on the copy the link shows. A place of another state came from a tab that still showed
-// an older copy: nobody on the link could be told of it, so the comment is refused, as on the wifi link.
+// an older copy, so the comment is refused, as on the wifi link.
 export function mayPlace(place, source) {
-  if (place && !isOfCopy(place, source)) {
+  if (place && place.source !== source) {
     throw new HttpError(409, 'the page was updated; click the part again to comment on it');
   }
 }
@@ -546,7 +546,7 @@ export function viewOf({ threads, places, inbox }, { viewer, isOwner, version, s
   const seen = forViewer(threads, viewer, isOwner, version);
   const waiting = inbox.filter((entry) => entry.place).map((entry) => [entry.id, entry.place]);
   const all = { ...Object.fromEntries(waiting), ...places };
-  const told = seen.filter(({ id }) => all[id] && isOfCopy(all[id], source));
+  const told = seen.filter(({ id }) => all[id] && isOfUse(all[id], source));
   return { threads: seen, places: Object.fromEntries(told.map(({ id }) => [id, all[id]])) };
 }
 

@@ -555,15 +555,15 @@ test('a viewer is told the places of the threads they see', () => {
   assert.deepEqual(phone.places, { c_1: place('one'), c_2: place('secret'), c_3: place('waiting') });
 });
 
-test('a viewer is told no place taken on another state than the copy shows', () => {
-  const newer = { ...place('newer'), source: 's2' };
-  const inbox = [entry('c_2', { place: place('from a tab still on the old copy') })];
-  const list = { threads: merge([thread(comment('c_1'))], inbox), places: { c_1: place('one') }, inbox };
-  assert.deepEqual(viewOf(list, { viewer: 'ana', isOwner: false, version: 2, source: 's2' }).places, {});
-  const ahead = { ...list, places: { c_1: newer } };
-  assert.deepEqual(viewOf(ahead, { viewer: 'ana', isOwner: false, version: 1, source: 's1' }).places, {
-    c_2: inbox[0].place,
-  });
+test('a viewer is told a place taken on another state than the copy shows only if its reading comes with it', () => {
+  const inbox = [entry('c_2', { place: place('waiting since the copy before') })];
+  const named = { source: 's1', file: '1x2y', memory: {} };
+  const threads = merge([thread(comment('c_1')), thread(comment('c_3'))], inbox);
+  const list = { threads, places: { c_1: place('one'), c_3: named }, inbox };
+  const placesOn = (source) => viewOf(list, { viewer: 'ana', isOwner: false, version: 2, source }).places;
+  const carried = { c_1: place('one'), c_2: inbox[0].place };
+  assert.deepEqual(placesOn('s1'), { ...carried, c_3: named });
+  assert.deepEqual(placesOn('s2'), carried);
 });
 
 test('the blobs named are the readings of the places and the photos of the messages', () => {

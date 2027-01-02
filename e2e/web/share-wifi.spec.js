@@ -11,6 +11,7 @@ import {
 } from '../lib/held.js';
 import { expectChangesForBoth, WHOLE } from '../lib/changed.js';
 import { A_DRAWN_BAR, A_SECTION, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
+import { expectPinOnTabTheOwnerDidNotOpen, TWO_TABS } from '../lib/other-tab.js';
 import { BESIDE, expectMarked, reportPage } from '../lib/page-text.js';
 import { middleOf, pinsOf } from '../lib/pins.js';
 import { expect, PHONE, test } from '../lib/share-fixtures.js';
@@ -695,6 +696,17 @@ async function openOnWifi({ site, sandbox, page, join }) {
   const link = await shareOnWifi(page);
   return { review, invite: (watch) => invite(join, link, watch) };
 }
+
+test('a comment on a tab the owner did not open before publishing keeps its pin', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  const review = await openReport(site, sandbox, TWO_TABS);
+  const link = await shareOnWifi(page);
+  await expectPinOnTabTheOwnerDidNotOpen({ site, page, review, invite: () => invite(join, link) });
+});
 
 test('a thread started on an unpublished version is told to no guest until it is published', async ({
   site,

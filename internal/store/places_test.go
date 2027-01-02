@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -119,9 +120,41 @@ func TestAVersionCopiesThePlacesTakenOnItsStateAndSurvivesARestart(t *testing.T)
 	if after != before {
 		t.Errorf("after a restart the data is\n%s\nbut was\n%s", after, before)
 	}
-	mustAddVersion(t, reopened, page.ID, "three")
-	if len(reopened.CopyPlaces(page.ID)) != 0 {
-		t.Errorf("a copy of a state nothing was placed on has %+v", reopened.CopyPlaces(page.ID))
+}
+
+func TestACopyKeepsThePlacesOfTheOneBeforeThatCarryTheirReading(t *testing.T) {
+	t.Parallel()
+	s, _ := newStore(t)
+	page := mustOpenPage(t, s, "/x/a.html")
+	one, two, three := strings.Repeat("1", 64), strings.Repeat("2", 64), strings.Repeat("3", 64)
+	html := []byte("<p>x</p>")
+	carried := mustComment(t, s, page.ID, NewComment{Body: "carries its reading", Place: placeOn(one, aReading)})
+	named := mustComment(t, s, page.ID, NewComment{Body: "names the file", Place: fileOn(one, html)})
+	again := mustComment(t, s, page.ID, NewComment{Body: "seen again", Place: placeOn(one, aReading)})
+	mustAddVersion(t, s, page.ID, one)
+	if len(s.CopyPlaces(page.ID)) != 3 {
+		t.Fatalf("first copy = %+v", s.CopyPlaces(page.ID))
+	}
+
+	draft := map[string]json.RawMessage{carried.ID: json.RawMessage(`{"from":2}`), named.ID: json.RawMessage(`{"from":2}`)}
+	err := s.SetPlaces(page.ID, &NewPlace{Source: two, Reading: []byte(aReading)}, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]json.RawMessage{again.ID: json.RawMessage(`{"from":3}`)}
+	err = s.SetPlaces(page.ID, &NewPlace{Source: three, Reading: []byte(aReading)}, seen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	told := s.PlacesOn(page.ID, three)
+	mustAddVersion(t, s, page.ID, three)
+
+	copied := s.CopyPlaces(page.ID)
+	if !reflect.DeepEqual(copied, told) {
+		t.Errorf("the Worker was told %+v, the copy has %+v", told, copied)
+	}
+	if len(copied) != 2 || copied[carried.ID].Source != one || copied[again.ID].Source != three {
+		t.Errorf("copy = %+v, want nothing of the state that was never published", copied)
 	}
 }
 

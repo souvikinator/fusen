@@ -10,6 +10,7 @@ import {
 } from '../lib/held.js';
 import { expectChangesForBoth, WHOLE } from '../lib/changed.js';
 import { A_SECTION, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
+import { expectPinOnTabTheOwnerDidNotOpen, TWO_TABS } from '../lib/other-tab.js';
 import { expectMarked, reportPage } from '../lib/page-text.js';
 import { middleOf, pinsOf } from '../lib/pins.js';
 import { PHONE } from '../lib/share-fixtures.js';
@@ -742,6 +743,16 @@ for (const [name, expectation] of [
     await expectation({ site, page, review, invite: someone });
   });
 }
+
+test('on a Cloudflare link, a comment on a tab the owner did not open before publishing keeps its pin', async ({
+  site,
+  page,
+  cloud: _cloud,
+  join,
+}) => {
+  const { review, link } = await openShared(site, page, TWO_TABS);
+  await expectPinOnTabTheOwnerDidNotOpen({ site, page, review, invite: () => invite(join, link) });
+});
 
 test('on a Cloudflare link, a section that is removed is pinned where it stood for the guest too', async ({
   site,
