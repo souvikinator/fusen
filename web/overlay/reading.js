@@ -58,9 +58,30 @@ export function asReading(pieces) {
     starts,
     text,
     times,
+    worded: pieces
+      .keys()
+      .filter((at) => !pieces[at].isBlank)
+      .toArray(),
     letters: new Set(pieces.filter(({ isBlank }) => !isBlank).map(({ key }) => lettersIn(key))),
   };
 }
+
+// The first place in a list from which a test holds, where it holds for all that follow: the list's length if for none.
+export function firstWhere(list, holds) {
+  let [low, high] = [0, list.length];
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (holds(list[middle])) {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
+  }
+  return low;
+}
+
+// The piece that a letter of the text is in.
+export const pieceAt = ({ worded, starts }, place) => worded[firstWhere(worded, (at) => starts[at] > place) - 1];
 
 const isSaved = (item) =>
   Array.isArray(item) &&
@@ -161,7 +182,7 @@ export function placeIn(reading, { node, offset }) {
 
 export function rangeIn(reading, start, end) {
   const pointAt = (place) => {
-    const at = reading.starts.findLastIndex((first, piece) => first <= place && !reading.pieces[piece].isBlank);
+    const at = pieceAt(reading, place);
     let left = place - reading.starts[at];
     const { nodes } = reading.pieces[at];
     for (const node of nodes) {

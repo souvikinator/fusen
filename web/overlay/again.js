@@ -5,16 +5,19 @@ import { elementOf, placeOf, queryOrNull } from './anchors.js';
 import limits from './limits.js';
 import {
   commonElement,
+  firstWhere,
   isIn,
   isReading,
   isWithin,
   letters,
+  pieceAt,
   placeIn,
   rangeIn,
   readingFrom,
   readingOf,
   spanOf,
 } from './reading.js';
+import { startsOf } from './search.js';
 
 const REACH = 5;
 const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
@@ -23,28 +26,26 @@ const isAtLeastHalf = (some, all) => some * 2 >= all;
 const squash = (text) => text.replaceAll(/\s+/g, '');
 const isShown = (element) => element.checkVisibility() && element.getClientRects().length > 0;
 
-const pieceAt = (reading, place) =>
-  reading.starts.findLastIndex((start, at) => start <= place && !reading.pieces[at].isBlank);
+// Where selected words are: anywhere in the text.
+const placesOfQuote = (quote, reading) =>
+  startsOf(quote, reading.text).map((start) => {
+    const end = start + quote.length;
+    return { from: pieceAt(reading, start), to: pieceAt(reading, end - 1) + 1, start, end };
+  });
 
-function placesOfText(text, reading, isQuote) {
-  const places = [];
-  for (let start = reading.text.indexOf(text); start !== -1; start = reading.text.indexOf(text, start + 1)) {
-    const end = start + text.length;
-    const from = pieceAt(reading, start);
-    const last = pieceAt(reading, end - 1);
-    const isAllOfThem =
-      reading.starts[from] === start && reading.starts[last] + reading.pieces[last].key.length === end;
-    if (isQuote || isAllOfThem) {
-      places.push({ from, to: last + 1, start, end });
-    }
-  }
-  return places;
-}
+// Where whole pieces say the words of a thing, however many they are.
+const placesOfWords = (words, reading) =>
+  placesOfQuote(words, reading).filter(
+    ({ from, to, start, end }) =>
+      reading.starts[from] === start && reading.starts[to - 1] + reading.pieces[to - 1].key.length === end,
+  );
 
-const placesOfBlanks = (keys, reading) =>
-  (reading.times.get(keys[0]) ?? [])
-    .filter((from) => keys.every((key, step) => reading.pieces[from + step]?.key === key))
-    .map((from) => ({ from, to: from + keys.length }));
+// Where things without words stand one after the other as these do.
+const placesOfBlanks = (keys, { pieces }) =>
+  startsOf(
+    keys,
+    pieces.map(({ key }) => key),
+  ).map((from) => ({ from, to: from + keys.length }));
 
 // What a thing says: the words of its pieces, joined. A thing without words says nothing.
 const ownWordsOf = ({ pieces }, { from, to }) =>
@@ -55,33 +56,18 @@ const ownWordsOf = ({ pieces }, { from, to }) =>
     .join('');
 
 function placesOf(memory, old, reading) {
-  const own = ownWordsOf(old, memory);
-  return own === ''
-    ? placesOfBlanks(
-        old.pieces.slice(memory.from, memory.to).map(({ key }) => key),
-        reading,
-      )
-    : placesOfText(memory.quote ?? own, reading, memory.quote !== null);
+  if (memory.quote !== null) {
+    return placesOfQuote(memory.quote, reading);
+  }
+  const words = ownWordsOf(old, memory);
+  const keys = old.pieces.slice(memory.from, memory.to).map(({ key }) => key);
+  return words === '' ? placesOfBlanks(keys, reading) : placesOfWords(words, reading);
 }
 
 // What is there once in both is the same thing.
 function stayed(old, now, at) {
   const [then, there] = [old, now].map((reading) => reading.times.get(old.pieces[at].key) ?? []);
   return then.length === 1 && there.length === 1 ? there[0] : null;
-}
-
-// The first place in a list from which a test holds, where it holds for all that follow: the list's length if for none.
-function firstWhere(list, holds) {
-  let [low, high] = [0, list.length];
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2);
-    if (holds(list[middle])) {
-      high = middle;
-    } else {
-      low = middle + 1;
-    }
-  }
-  return low;
 }
 
 // The pieces that stayed where they stood: of those that are there once in both, the longest run that is in the same
@@ -176,7 +162,7 @@ function sentenceAt(reading, start) {
 const placesInSentence = (reading, places, { key, offset }) =>
   places.filter(({ start }) => {
     const sentence = sentenceAt(reading, start);
-    return sentence.key === key && sentence.offset === offset;
+    return sentence.offset === offset && sentence.key === key;
   });
 
 // Selected words that other sentences say too are the ones in their own sentence, wherever that went. Sentences that say
@@ -299,12 +285,9 @@ export function saysTheSame(memory, old, now, span) {
 }
 
 const wordsIn = (text) =>
-  [...WORDS.segment(text.toLowerCase())].filter((part) => part.isWordLike).map(({ segment }) => segment);
+  new Set([...WORDS.segment(text.toLowerCase())].filter((part) => part.isWordLike).map(({ segment }) => segment));
 
-function hasMostWordsOf(a, b) {
-  const [left, right] = [new Set(wordsIn(a)), new Set(wordsIn(b))];
-  return left.size > 0 && isAtLeastHalf(left.intersection(right).size, Math.max(left.size, right.size));
-}
+const isMostlyTheSame = (a, b) => a.size > 0 && isAtLeastHalf(a.intersection(b).size, Math.max(a.size, b.size));
 
 const wordsOf = ({ nodes }) =>
   nodes
@@ -348,14 +331,22 @@ function inItsPlace(memory, old, now, around) {
   return isTaken && !isHoldingOthers(elementOver(now, around.is), now, around.is) ? around.is : null;
 }
 
-const placesIn = (reading, span, key) => (reading.times.get(key) ?? []).filter((at) => isIn(span, at));
+const placesIn = ({ pieces }, { from, to }) =>
+  Map.groupBy(
+    pieces
+      .keys()
+      .drop(from)
+      .take(to - from),
+    (at) => pieces[at].key,
+  );
 
 // A thing of several parts, such as a card, of which one still says the same: it is the same one among its equals.
 function aroundWhatStayed(memory, old, now, around) {
+  const [was, is] = [placesIn(old, around.was), placesIn(now, around.is)];
   for (let at = memory.from; at < memory.to; at++) {
     const { key } = old.pieces[at];
-    const [then, there] = [placesIn(old, around.was, key), placesIn(now, around.is, key)];
-    if (then.length === there.length) {
+    const [then, there] = [was.get(key), is.get(key)];
+    if (then.length === there?.length) {
       return climb(now.pieces[there[then.indexOf(at)]].element, memory.ups[at - memory.from], now, around.is);
     }
   }
@@ -370,7 +361,8 @@ export function isInSameGroup(memory, around, groups) {
 }
 
 export function onlyAlike(memory, now, news) {
-  const alike = news.filter((at) => hasMostWordsOf(memory.words, wordsOf(now.pieces[at])));
+  const its = wordsIn(memory.words);
+  const alike = news.filter((at) => isMostlyTheSame(its, wordsIn(wordsOf(now.pieces[at]))));
   return alike.length === 1 ? alike[0] : null;
 }
 

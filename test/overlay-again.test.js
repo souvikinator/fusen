@@ -671,3 +671,53 @@ test('where a thing stood that is damaged is no memory', () => {
     assert.equal(isMemory(rest, pieces), false, field);
   }
 });
+
+// What a collaborator's browser could send to keep the owner's busy. Compared piece by piece, each takes many seconds.
+const filled = (count, item) => Array.from({ length: count }, () => item);
+const madeUp = (fields) => ({
+  box: null,
+  words: '',
+  quote: null,
+  start: 0,
+  layer: 0,
+  ups: filled(fields.to - fields.from, 0),
+  groups: [],
+  was: [],
+  x: 0,
+  isBesideBefore: false,
+  ...fields,
+});
+const NEW_LINES = Array.from({ length: 2000 }, (_, line) => `New line ${line}`);
+const NINE_THOUSAND_WORDS = Array.from({ length: 9000 }, (_, count) => `w${count}`).join(' ');
+const MADE_UP = {
+  'a letter that is there half a million times': {
+    pieces: [['q'.repeat(500_000), false, false], ...filled(30_000, ['b', false, false])],
+    memory: madeUp({ from: 0, to: 1, quote: 'q' }),
+  },
+  'words that nearly repeat': {
+    pieces: [['q'.repeat(900_000), false, false]],
+    memory: madeUp({ from: 0, to: 1, quote: 'q'.repeat(30_000) }),
+  },
+  'thirty thousand pictures': { pieces: filled(60_000, ['', true, false]), memory: madeUp({ from: 0, to: 30_000 }) },
+  'the same line all over': {
+    pieces: [['First', false, false], ...filled(50_000, ['x', false, false]), ['Last', false, false]],
+    memory: madeUp({ from: 2, to: 30_000, start: 6 }),
+  },
+  'more words than a line has': {
+    pieces: ['First', 'Sum', 'Gone', 'Last'].map((key) => [key, false, false]),
+    memory: madeUp({ from: 1, to: 2, start: 5, words: NINE_THOUSAND_WORDS }),
+  },
+};
+
+test('a made-up comment does not hold up the page', async (t) => {
+  const made = Object.entries(MADE_UP);
+  for (const [name, { pieces, memory }] of made) {
+    await t.test(name, () => {
+      const page = pageSaying('First', ...NEW_LINES, 'Last');
+      assert.equal(isMemory(memory, pieces), true);
+      const started = performance.now();
+      lookFor({ source: 'one', memory, pieces }, page, 'two');
+      assert.ok(performance.now() - started < 3000);
+    });
+  }
+});
