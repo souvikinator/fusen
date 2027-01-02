@@ -13,7 +13,7 @@ const pageOf = (...sections) => `<!doctype html><title>Rollout</title>
 <style>body { font: 16px/1.6 system-ui; margin: 40px; } .s { padding: 12px 0; }</style>
 <main><h1>Rollout plan</h1>${sections.join('\n')}</main>`;
 
-const GONE = 'Can’t find this part on the page anymore';
+const UNSAVED = 'Its spot on the page wasn’t saved';
 const REMOVED = 'This part was removed or moved';
 const CHANGED = 'This part changed since the comment';
 
@@ -199,13 +199,13 @@ test('a paragraph that is reworded far into it says that it changed, and an edit
   await expect(review.list.getByRole('button', { name: CHANGED })).toHaveCount(1);
 });
 
-test('a comment whose saved place only holds other parts loses its pin with its text', async ({ site }) => {
+test('a comment that came without a saved spot has no pin, and says so', async ({ site }) => {
   const review = await openPage(site, COST, SCHEMA);
-  // As fusen saved a triple click before: the place is what holds both this block and the next.
-  await review.post({ body: 'Drop this', anchor: { quote: 'What to watch\n\n', selector: 'main' } });
+  // As a comment from before spots were saved: it says what was clicked, and nothing to find that by.
+  await review.post({ body: 'Drop this', anchor: { quote: 'What to watch', selector: 'main' } });
 
   await review.openList();
-  await expect(review.list.getByRole('button', { name: GONE })).toHaveCount(1);
+  await expect(review.list.getByRole('button', { name: UNSAVED })).toHaveCount(1);
   await expect(review.pins).toHaveCount(0);
 });
 

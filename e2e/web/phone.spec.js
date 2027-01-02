@@ -7,11 +7,23 @@ const PAGE = `<!doctype html><meta name="viewport" content="width=device-width, 
 <style>body{font:16px/1.6 system-ui;margin:20px}.tall{height:900px}</style>
 <h1 id="title">Latency RCA</h1><p id="first">Latency went up.</p><div class="tall"></div><p>The end.</p>`;
 
+// A comment that is there already, made as on a phone: a tap on the corner of a part, and the sheet.
+async function comment(review, body, on) {
+  const sheet = review.page.locator('.sheet');
+  await review.tool('Comment (C)').tap();
+  await expect(review.frame.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
+  await review.frame.locator(on).tap({ position: { x: 1, y: 1 } });
+  await sheet.getByRole('textbox').fill(body);
+  await sheet.getByRole('textbox').press('Enter');
+  await expect(sheet).toHaveCount(0);
+}
+
 async function report(site) {
   site.write('report.html', PAGE);
   const review = await site.open('report.html');
-  await review.post({ body: 'Why did it go up? '.repeat(8), anchor: { selector: '#title' } });
-  await review.post({ body: 'Since when?', anchor: { selector: '#first' } });
+  await comment(review, 'Why did it go up? '.repeat(8).trim(), '#title');
+  await comment(review, 'Since when?', '#first');
+  await review.open();
   await expect(review.pins).toHaveCount(2);
   return review;
 }
@@ -178,7 +190,8 @@ test('the last line of a page scrolls clear of the sheet of its open comment', a
 <p>Notes of the week.</p><div class="tall"></div><p id="last">Ship it on Friday.</p>`,
   );
   const review = await site.open('notes.html');
-  await review.post({ body: 'Which Friday?', anchor: { selector: '#last' } });
+  await comment(review, 'Which Friday?', '#last');
+  await review.open();
   await expect(review.pins).toHaveCount(1);
   const line = review.frame.getByText('Ship it on Friday.');
   await line.scrollIntoViewIfNeeded();

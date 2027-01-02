@@ -9,7 +9,7 @@ const reportWith = (version, end) => `<!doctype html><title>Latency RCA</title>
 test('an edit to the file reloads the page and shows what changed', async ({ site, page }) => {
   site.write('report.html', reportWith('v1', 'The end.'));
   const review = await site.open('report.html');
-  await review.post({ body: 'Why?', anchor: { selector: '#first' } });
+  await review.leave('Why?', { on: '#first', mode: 'Comment' });
   await expect(review.pins).toHaveCount(1);
 
   site.write('report.html', reportWith('v2', 'The end. Fixed by rolling back.'));
@@ -331,7 +331,7 @@ const expectStillAt = (pin, before) =>
 async function planPage(site) {
   site.write('plan.html', planWith());
   const review = await site.open('plan.html');
-  await review.post({ body: 'When?', anchor: { selector: '#step' } });
+  await review.leave('When?', { on: '#step', mode: 'Comment' });
   await expect(review.pins).toHaveCount(1);
   await review.frame.locator('html').evaluate((html) => html.scrollTo(0, 650));
   await expect.poll(review.scrolledTo).toBe(650);

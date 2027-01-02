@@ -547,7 +547,7 @@ test('a page the Worker lost gets a red dot, and off and on puts it up again', a
   const lost = await cloud.owner('DELETE', `/pages/${review.pageId}`);
   expect(lost.ok).toBe(true);
   // fusen finds out when it next has something to tell the Worker.
-  await review.post({ body: 'Anyone?', anchor: { selector: '#end' } });
+  await review.leave('Anyone?', { on: '#end', mode: 'Comment' });
 
   await expect(share.tool).toHaveAccessibleName('Share · the Cloudflare link doesn’t work');
   await expect(share.tool.locator('.stuck')).toBeVisible();

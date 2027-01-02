@@ -80,13 +80,16 @@ async function expectListOfBefore(guest, secrets) {
   }
 }
 
+const expectNews = (guest) =>
+  withList(guest.page, async (list) => {
+    await expect(list.locator('.citem.unread', { hasText: HELD }), 'it is news').toHaveCount(1);
+  });
+
 async function expectThreadThere(guest) {
   await expect(guest.content.locator('#added')).toBeVisible();
   await expect(guest.pins).toHaveCount(2);
   await guest.expectPinIn(2, () => guest.boxOf('#added'));
-  await withList(guest.page, async (list) => {
-    await expect(list.locator('.citem.unread', { hasText: HELD }), 'it is news').toHaveCount(1);
-  });
+  await expectNews(guest);
 }
 
 export async function expectHeldUntilPublished({ site, page, agent, review, invite, workerPhotos }) {
@@ -134,7 +137,7 @@ export async function expectHeldUntilPublished({ site, page, agent, review, invi
   }
 }
 
-// A tab can't always take a place, and the thread is held all the same.
+// A tab can't always take a place, and the thread is held all the same. Once published it is in the list, with no pin.
 export async function expectHeldWithNoPlace({ site, page, review, invite }) {
   const { guest, first } = await begin({ review, invite });
   await edit({ site, review });
@@ -158,7 +161,9 @@ export async function expectHeldWithNoPlace({ site, page, review, invite }) {
 
   await publish(page);
 
-  await expectThreadThere(guest);
+  await expect(guest.content.locator('#added')).toBeVisible();
+  await expectNews(guest);
+  await expect(guest.pins).toHaveCount(1);
 }
 
 export async function expectResolvedNeverPublished({ site, page, review, invite }) {

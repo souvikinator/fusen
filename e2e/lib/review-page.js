@@ -19,7 +19,8 @@ export function reviewPage({ page, sandbox, pageId }) {
   // The toolbar's agent status; toasts are status messages too.
   const status = page.getByRole('status', { name: /^(Agent|fusen)/ });
 
-  // For what a test needs to be there already: no clicks, the same request the page makes.
+  // A reply, or a comment on the page as a whole, that a test needs to be there already: no clicks, the same request
+  // the page makes. A comment on a part of the page is made with leave: only a click remembers where the part is.
   const post = async (fields) => {
     const url = `http://127.0.0.1:${sandbox.env.FUSEN_PORT}/api/pages/${pageId}/comments`;
     const headers = { 'content-type': 'application/json', 'x-fusen': '1' };
@@ -57,8 +58,9 @@ export function reviewPage({ page, sandbox, pageId }) {
     await button.click();
   };
 
-  // A click on the page's own content in comment mode opens the composer there.
-  const leave = async (body, { on = '#first', mode = 'Ask agent' } = {}) => {
+  // A click on the page's own content in comment mode opens the composer there: in the middle of `on`, or `at` a share
+  // of its box. Gives fusen's record of the comment.
+  const leave = async (body, { on = '#first', at = { x: 0.5, y: 0.5 }, mode = 'Ask agent' } = {}) => {
     const close = card.getByRole('button', { name: 'Close' });
     if (await close.isVisible()) {
       await close.click();
@@ -66,9 +68,20 @@ export function reviewPage({ page, sandbox, pageId }) {
     await tool('Comment (C)').click();
     // The page learns of comment mode by message: a click before that is an ordinary click.
     await expect(frame.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
-    await frame.locator(on).click();
+    const box = await frame.locator(on).boundingBox();
+    await frame.locator(on).click({ position: { x: box.width * at.x, y: box.height * at.y } });
     await send(body, mode);
     await expect.poll(async () => Boolean(await thread(body))).toBe(true);
+    return thread(body);
+  };
+
+  // A comment that arrives while this tab is busy with something else: made in another tab, as someone else's is.
+  const leaveElsewhere = async (body, spot) => {
+    const tab = await page.context().newPage();
+    const elsewhere = reviewPage({ page: tab, sandbox, pageId });
+    await elsewhere.open();
+    await elsewhere.leave(body, { ...spot, mode: 'Comment' });
+    await tab.close();
   };
 
   // Selects the whole of an element's text with the mouse and comments on that selection.
@@ -103,6 +116,7 @@ export function reviewPage({ page, sandbox, pageId }) {
     pageId,
     open,
     leave,
+    leaveElsewhere,
     leaveOnText,
     send,
     showThread,

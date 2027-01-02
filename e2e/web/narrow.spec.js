@@ -70,8 +70,9 @@ test('in a narrow window, everything stays inside it and above the toolbar', asy
 
 test('tabbing to a pin off the screen scrolls the page to it', async ({ site, page }) => {
   const review = await report(site);
-  await review.post({ body: 'Top', anchor: { selector: '#first' } });
-  await review.post({ body: 'Low', anchor: { selector: '#low' } });
+  await review.leave('Top', { on: '#first', mode: 'Comment' });
+  await review.leave('Low', { on: '#low', mode: 'Comment' });
+  await review.open();
   await expect(review.pins).toHaveCount(2);
   const top = async (number) => {
     const box = await review.pin(number).boundingBox();

@@ -14,12 +14,14 @@ const SLIDES = page({
   html: '<section>One</section><section>Two</section><section>Three<p id="low" style="margin-top:55vh">Low on it.</p></section>',
 });
 
-const LONG = 'A comment long enough to make its card tall. '.repeat(12);
+const LONG = 'A comment long enough to make its card tall. '.repeat(12).trim();
 
 async function commentOn(site, html, selector) {
   site.write('report.html', html);
   const review = await site.open('report.html');
-  await review.post({ body: LONG, anchor: { selector } });
+  // At the start of the line: the end of the page lies under the toolbar in the middle.
+  await review.leave(LONG, { on: selector, at: { x: 0.05, y: 0.5 }, mode: 'Comment' });
+  await review.open();
   await expect(review.frame.locator('body')).toBeVisible();
   // Its pin is off the screen, so nothing on screen says that the page has the comment; the list does.
   await expect(review.pins).toHaveCount(1);
