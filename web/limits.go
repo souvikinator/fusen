@@ -50,6 +50,9 @@ type SharedLimits struct {
 	PlaceKilobytes int `json:"placeKilobytes"`
 	// PlaceLevels bounds how deep the lists and objects of what is remembered lie in each other.
 	PlaceLevels int `json:"placeLevels"`
+	// PageKilobytes is how much a link is told of a page's comments before it takes no more: 2,000 of 4 KB. The Worker
+	// reads no request over 32 MB, and has 128 MB of memory for all pages.
+	PageKilobytes int `json:"pageKilobytes"`
 	// What a photo may hold: its image, its sides in page pixels, its lines of selected words, and the key of what its
 	// thing says.
 	PhotoKilobytes int `json:"photoKilobytes"`

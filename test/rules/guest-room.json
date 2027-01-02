@@ -235,5 +235,40 @@
       "status": 429,
       "message": "this page has too many comments to take more"
     }
+  },
+  {
+    "name": "a page whose comments fill what a link may be told is full for everyone",
+    "viewer": "ana",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "ben",
+        "body": { "$repeat": "a", "times": 8388608 }
+      }
+    ],
+    "commentsPerPage": 100,
+    "commentsPerGuest": 100,
+    "expect": {
+      "status": 429,
+      "message": "this page has too many comments to take more"
+    }
+  },
+  {
+    "name": "a page with long comments still has room",
+    "viewer": "ana",
+    "threads": [
+      {
+        "id": "c_1",
+        "author": "guest",
+        "guestId": "ben",
+        "body": { "$repeat": "a", "times": 4194304 }
+      }
+    ],
+    "commentsPerPage": 100,
+    "commentsPerGuest": 100,
+    "expect": {
+      "status": 0
+    }
   }
 ]

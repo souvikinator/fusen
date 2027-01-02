@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -374,7 +375,7 @@ func pageWith(t *testing.T, threads []store.Thread) (s *Server, pageID string) {
 	}
 	add := func(comment *store.Comment, parentID string) {
 		_, err := st.AddComment(page.ID, store.NewComment{
-			ID: comment.ID, Body: "x", ParentID: parentID, Author: comment.Author,
+			ID: comment.ID, Body: cmp.Or(comment.Body, "x"), ParentID: parentID, Author: comment.Author,
 			GuestID: comment.GuestID, Private: comment.Private, Withdrawn: comment.Withdrawn,
 		})
 		if err != nil {
@@ -459,15 +460,24 @@ func (want refusalCase) check(t *testing.T, name string, err error) {
 func TestRoomForAGuestCommentMatchesTheSharedCases(t *testing.T) {
 	t.Parallel()
 	type roomCase struct {
-		Name             string         `json:"name"`
-		Viewer           string         `json:"viewer"`
-		Threads          []store.Thread `json:"threads"`
-		CommentsPerPage  int            `json:"commentsPerPage"`
-		CommentsPerGuest int            `json:"commentsPerGuest"`
-		Expect           refusalCase    `json:"expect"`
+		Name             string      `json:"name"`
+		Viewer           string      `json:"viewer"`
+		Threads          shorthand   `json:"threads"`
+		CommentsPerPage  int         `json:"commentsPerPage"`
+		CommentsPerGuest int         `json:"commentsPerGuest"`
+		Expect           refusalCase `json:"expect"`
 	}
 	for _, c := range loadCases[roomCase](t, "guest-room.json") {
-		s, pageID := pageWith(t, c.Threads)
+		raw, err := json.Marshal(c.Threads.value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var threads []store.Thread
+		err = json.Unmarshal(raw, &threads)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, pageID := pageWith(t, threads)
 		limits := config.Limits{CommentsPerPage: c.CommentsPerPage, CommentsPerGuest: c.CommentsPerGuest}
 		c.Expect.check(t, c.Name, s.mayGuestComment(place{pageID: pageID, guestID: c.Viewer}, limits, s.isHidden))
 	}

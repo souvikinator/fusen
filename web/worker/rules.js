@@ -527,8 +527,11 @@ export const forViewer = (threads, viewer, isOwner, version) =>
 
 // A comment through a link is made on the copy the link shows. A place of another state came from a tab that still showed
 // an older copy, so the comment is refused, as on the wifi link. A copy an older fusen published names no state to tell
-// by.
-export function mayPlace(place, source) {
+// by. A reply is where its thread is.
+export function mayPlace(place, source, parent) {
+  if (place && parent) {
+    throw new HttpError(400, 'a reply has no place of its own');
+  }
   if (place && source && place.source !== source) {
     throw new HttpError(409, 'the page was updated; click the part again to comment on it');
   }
@@ -600,9 +603,9 @@ export function countGuest(threads, guestId) {
   return { all: all.length, own: all.filter((comment) => comment.guestId === guestId).length };
 }
 
-export function mayAdd(threads, guestId, { commentsPerPage, commentsPerGuest }) {
+export function mayAdd({ threads, places }, guestId, { commentsPerPage, commentsPerGuest }) {
   const { all, own } = countGuest(threads, guestId);
-  if (all >= commentsPerPage) {
+  if (all >= commentsPerPage || bytesOf({ threads, places }).length >= limits.pageKilobytes * 1024) {
     throw new HttpError(429, 'this page has too many comments to take more');
   }
   if (own >= commentsPerGuest) {

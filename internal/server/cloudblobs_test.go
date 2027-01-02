@@ -100,6 +100,34 @@ func TestASyncSendsWhatItsListsNameBeforeThem(t *testing.T) {
 	})
 }
 
+// The Worker reads no request over 32 MB, so many long pages sent in one would end all syncing.
+func TestLongPagesAreSentInRequestsOfTheirOwn(t *testing.T) {
+	t.Parallel()
+	h, worker, first := onCloudflare(t)
+	second := h.open("notes.html", "<p>Notes</p>")
+	status, _ := h.publish(second, targetCloudflare)
+	if status != http.StatusOK {
+		t.Fatalf("publish: %d", status)
+	}
+	h.syncs()
+	for _, id := range []string{first, second} {
+		_, err := h.server.store.AddComment(id, store.NewComment{Body: strings.Repeat("a", 5<<20)})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	sent := func() int { return len(worker.lastPushed(first)) + len(worker.lastPushed(second)) }
+
+	h.syncs()
+	if sent() != 1 || len(h.server.cloudSync.changes) != 1 {
+		t.Fatalf("%d of 2 pages sent at once, %d syncs to follow", sent(), len(h.server.cloudSync.changes))
+	}
+	h.syncs()
+	if sent() != 2 {
+		t.Errorf("%d of 2 pages sent after the next", sent())
+	}
+}
+
 func TestAPageTheWorkerLacksAFileOfIsSentAgain(t *testing.T) {
 	t.Parallel()
 	h, worker, id := onCloudflare(t)

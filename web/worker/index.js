@@ -771,12 +771,12 @@ export class Pages extends DurableObject {
     // Asked again after the waiting: the link may have ended meanwhile, and nothing is stored for an ended one. The
     // copy may be another one by now, too.
     const { source } = this.pageAt(page.token);
-    mayAdd(threads, isOwner ? null : viewer, this.limits());
+    mayAdd({ threads, places: placesOf(this.sql, page.id) }, isOwner ? null : viewer, this.limits());
     const { isAsked, isPrivate } = askOf(input, isOwner);
     const body = cleanBody(input.body);
     const anchor = cleanAnchor(input.anchor);
     const parent = parentOf(threads, input.parentId, isOwner);
-    mayPlace(sent, source);
+    mayPlace(sent, source, parent);
     this.charge(writer);
     const now = new Date().toISOString();
     const comment = {
@@ -859,6 +859,7 @@ export class Pages extends DurableObject {
         this.drop(comment, plan.withdraw !== null);
       }
       this.sql.exec('UPDATE pages SET revision = revision + 1 WHERE id = ?', page.id);
+      dropUnnamedBlobs(this.sql, page.id);
     });
     this.inboxChanged(page.id);
   }

@@ -17,6 +17,7 @@ export default {
   "readingKilobytes": 1024,
   "placeKilobytes": 64,
   "placeLevels": 4,
+  "pageKilobytes": 8192,
   "photoKilobytes": 512,
   "photoSide": 8192,
   "photoLines": 200,

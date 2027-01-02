@@ -200,8 +200,8 @@ test('each guest’s limits leave the owner’s phone alone', () => {
   assert.throws(() => mayJoin([null, 'ana'], 'ana', limits), { status: 429 });
   mayJoin([undefined, undefined], 'ana', limits);
   const phone = [thread(comment('c_1', { author: 'user', guestId: 'phone' })), thread(comment('c_2'))];
-  mayAdd(phone, null, limits);
-  assert.throws(() => mayAdd(phone, 'ana', limits), { status: 429 });
+  mayAdd({ threads: phone, places: {} }, null, limits);
+  assert.throws(() => mayAdd({ threads: phone, places: {} }, 'ana', limits), { status: 429 });
 });
 
 test('a refused socket closes with 4000 and the status it would have had', () => {

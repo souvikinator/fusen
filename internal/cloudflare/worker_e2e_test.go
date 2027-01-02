@@ -1080,6 +1080,13 @@ func guestSends(t *testing.T, client *Client, ana, ben *visitor, page *Page) {
 	if status != http.StatusConflict || !strings.Contains(body, "click the part again") {
 		t.Errorf("a comment placed on an older copy: %d %s", status, body)
 	}
+	onReply := placedOn("s1")
+	onReply["parentId"] = placed
+	status, _, body = ana.do("POST", "api/comments", onReply, nil)
+	if status != http.StatusBadRequest {
+		t.Errorf("a reply with a place: %d %s", status, body)
+	}
+	deletedAtOnce(t, client, ana, placedOn("s1"))
 	bare := say(t, ana, "on the page as a whole", "")
 	shown := ben.shown()
 	if shown.Places[placed].Reading != idOf(mine) || ben.status("GET", "api/readings/"+idOf(mine), nil) != http.StatusOK {
@@ -1117,6 +1124,34 @@ func guestSends(t *testing.T, client *Client, ana, ben *visitor, page *Page) {
 		t.Errorf("the guest's photo: %q %v", data, err)
 	}
 	takenThenDeleted(t, client, ana, page, answer)
+}
+
+// deletedAtOnce checks that a comment deleted before fusen heard of it leaves no file behind.
+func deletedAtOnce(t *testing.T, client *Client, ana *visitor, comment map[string]any) {
+	t.Helper()
+	comment["reading"] = json.RawMessage(`[["Not for long",false,true]]`)
+	files := func() int {
+		there, err := client.Blobs(context.Background(), "p_3")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(there.Readings)
+	}
+	before := files()
+	status, _, body := ana.do("POST", "api/comments", comment, nil)
+	var posted struct {
+		Comment struct {
+			ID string `json:"id"`
+		} `json:"comment"`
+	}
+	err := json.Unmarshal([]byte(body), &posted)
+	if status != http.StatusOK || err != nil || files() != before+1 {
+		t.Fatalf("a comment with a file: %d %s %v, %d files", status, body, err, files())
+	}
+	status = ana.status("DELETE", "api/comments/"+posted.Comment.ID, nil)
+	if status != http.StatusOK || files() != before {
+		t.Errorf("deleted: %d, %d files of %d left", status, files(), before)
+	}
 }
 
 // takenThenDeleted checks the Worker with lists: it refuses one that names a missing file, drops what nothing names,

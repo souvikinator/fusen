@@ -192,6 +192,18 @@ test('a guest’s place on another copy is refused like on the wifi link', () =>
   }
 });
 
+test('a reply takes no place of its own, as on the laptop', () => {
+  const parent = { thread: { id: 'c_1' } };
+  assert.equal(
+    refusal(() => mayPlace({ source: 'one' }, 'one', parent)),
+    400,
+  );
+  assert.equal(
+    refusal(() => mayPlace(null, 'one', parent)),
+    0,
+  );
+});
+
 test('a guest’s photo is checked like on the wifi link', () => {
   for (const { name, photo, expect } of photoCases) {
     assert.equal(
@@ -223,11 +235,17 @@ test('guest comments are counted like on the wifi link', () => {
 test('a guest has the same room to comment as on the wifi link', () => {
   for (const { name, viewer, threads, expect, ...limits } of roomCases) {
     assert.deepEqual(
-      refused(() => mayAdd(threads, viewer, limits)),
+      refused(() => mayAdd({ threads: expand(threads), places: {} }, viewer, limits)),
       expect,
       name,
     );
   }
+});
+
+test('where comments are on the page takes room too', () => {
+  const places = { c_1: { source: 'one', file: 'one', memory: { words: 'a'.repeat(8 * 1024 * 1024) } } };
+  const got = refused(() => mayAdd({ threads: [], places }, 'ana', { commentsPerPage: 100, commentsPerGuest: 100 }));
+  assert.equal(got.status, 429);
 });
 
 test('a guest may open as many tabs as on the wifi link', () => {

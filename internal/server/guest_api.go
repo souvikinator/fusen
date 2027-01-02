@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -475,7 +477,11 @@ type place struct {
 
 func (s *Server) mayGuestComment(at place, limits config.Limits, hidden func(*store.Comment) bool) error {
 	all, own := s.countGuestComments(at.pageID, at.guestID)
-	if all >= limits.CommentsPerPage {
+	told, err := json.Marshal(s.workerLists(at.pageID, s.store.CopyPlaces(at.pageID)))
+	if err != nil {
+		return fmt.Errorf("size of the comments on %s: %w", at.pageID, err)
+	}
+	if all >= limits.CommentsPerPage || len(told) >= web.Limits().PageKilobytes*1024 {
 		return errorf(http.StatusTooManyRequests, "this page has too many comments to take more")
 	}
 	if own >= limits.CommentsPerGuest {
