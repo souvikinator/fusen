@@ -100,18 +100,15 @@ func (s *Store) keepSource(d *state, pageID string, taken *NewPlace) error {
 	return s.layout.writeOnce(pageID, sourceBlobs, taken.Source, html)
 }
 
-// keepNewPlace keeps the place a new comment came with, if it came with one. A link shows the copy, so a place of
-// another state that came through one is from a tab on an older copy: the comment is then found by its words.
+// keepNewPlace keeps the place a new comment came with, if it came with one. A comment from a link is not sent again,
+// so one whose place names a file fusen doesn't have is kept without the place: its copy is not saved here yet, or was
+// replaced before the comment arrived.
 func (s *Store) keepNewPlace(d *state, comment *Comment, place *NewPlace) error {
 	if place == nil {
 		return nil
 	}
-	if comment.GuestID != "" && d.copyWithout(comment.PageID, place.Source) != 0 {
-		return nil
-	}
 	memories := map[string]json.RawMessage{comment.ID: place.Memory}
 	err := s.keepPlaces(d, comment.PageID, place, memories)
-	// A link can hear of a copy before fusen has saved it. Its comment is not sent again, so it is kept without a place.
 	if errors.Is(err, ErrNoSource) && comment.GuestID != "" {
 		return nil
 	}

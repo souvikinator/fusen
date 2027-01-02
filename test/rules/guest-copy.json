@@ -1,0 +1,6 @@
+[
+  { "name": "a place taken on the state of the copy", "copy": "one", "place": "one", "expect": { "allowed": true } },
+  { "name": "a comment without a place", "copy": "one", "expect": { "allowed": true } },
+  { "name": "a place taken on an older copy", "copy": "two", "place": "one", "expect": { "status": 409 } },
+  { "name": "a place on a copy from before sources", "copy": "", "place": "one", "expect": { "status": 409 } }
+]

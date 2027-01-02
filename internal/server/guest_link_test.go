@@ -147,20 +147,22 @@ func TestALinkIsNotToldOfAThreadStartedAheadOfItsCopy(t *testing.T) {
 	}
 }
 
-func TestAGuestsPlaceIsKeptOnlyOnTheCopysState(t *testing.T) {
+func TestAGuestsCommentOnAnOlderCopyIsRefused(t *testing.T) {
 	t.Parallel()
 	h, id, ana := sharedPage(t)
 	kept := ana.posts(placedOn(h.liveSource(id), "here"))
-	dropped := ana.posts(placedOn("an older copy", "there"))
+	status, _ := ana.request("POST", "api/comments", placedOn("an older copy", "there"))
 
+	if status != http.StatusConflict {
+		t.Errorf("a comment placed on an older copy: %d, want 409", status)
+	}
 	places := h.places(id)
 	view := ana.seen()
 	if len(places) != 1 || places[kept].Source == "" || !slices.Equal(view.placed(), []string{kept}) {
 		t.Errorf("places = %+v, the link's %v", places, view.placed())
 	}
-	saved, exists := h.server.store.Comment(dropped)
-	if !exists || saved.IsHeld || len(view.Threads) != 2 {
-		t.Errorf("the comment with a stale place: %v %+v", exists, saved)
+	if len(view.Threads) != 1 {
+		t.Errorf("the link has %d threads, want the one that was kept", len(view.Threads))
 	}
 }
 

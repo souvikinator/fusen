@@ -11,6 +11,7 @@ import {
   HttpError,
   mayAdd,
   mayJoin,
+  mayPlace,
   namedBlobs,
   ofCopy,
   parentOf,
@@ -24,6 +25,7 @@ import aheadCases from './rules/guest-ahead.json' with { type: 'json' };
 import answerCases from './rules/guest-answers.json' with { type: 'json' };
 import anchorCases from './rules/guest-anchor.json' with { type: 'json' };
 import askCases from './rules/guest-asks.json' with { type: 'json' };
+import copyCases from './rules/guest-copy.json' with { type: 'json' };
 import countCases from './rules/guest-count.json' with { type: 'json' };
 import guestFields from './rules/guest-fields.json' with { type: 'json' };
 import limitCases from './rules/guest-limit.json' with { type: 'json' };
@@ -180,6 +182,13 @@ test('a guest’s place is checked like on the wifi link', () => {
       kept = placeSent(expand(sent));
     });
     assert.deepEqual({ status, kept: kept !== null }, { status: expect.status ?? 0, kept: Boolean(expect.kept) }, name);
+  }
+});
+
+test('a guest’s place on another copy is refused like on the wifi link', () => {
+  for (const { name, copy, place, expect } of copyCases) {
+    const status = refusal(() => mayPlace(place && { source: place }, copy));
+    assert.equal(status, expect.allowed ? 0 : expect.status, name);
   }
 });
 

@@ -96,7 +96,7 @@ func (s *Server) takePhoto(ctx context.Context, client *cloudflare.Client, entry
 }
 
 // entryPlace is the place that came with a comment on the Worker. One that can't be had is left out, and the comment
-// is then found by its words.
+// then has no pin.
 func (s *Server) entryPlace(ctx context.Context, client *cloudflare.Client, entry *cloudflare.Entry) (sent *store.NewPlace, err error) {
 	if entry.Place == nil {
 		return sent, nil

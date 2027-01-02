@@ -1059,41 +1059,45 @@ func guestSends(t *testing.T, client *Client, ana, ben *visitor, page *Page) {
 	t.Helper()
 	ctx := context.Background()
 	mine := json.RawMessage(`[["Mine",false,true]]`)
-	post := func(source string) string {
-		status, _, body := ana.do("POST", "api/comments", map[string]any{
+	placedOn := func(source string) map[string]any {
+		return map[string]any{
 			"body": "here", "place": map[string]any{"source": source, "memory": map[string]any{"from": 0}}, "reading": mine,
-		}, nil)
-		var posted struct {
-			Comment struct {
-				ID    string `json:"id"`
-				Place any    `json:"place"`
-			} `json:"comment"`
 		}
-		err := json.Unmarshal([]byte(body), &posted)
-		if status != http.StatusOK || err != nil || posted.Comment.Place != nil {
-			t.Fatalf("a comment with a place: %d %s %v", status, body, err)
-		}
-		return posted.Comment.ID
 	}
-	placed, stale := post("s1"), post("an older copy")
+	status, _, body := ana.do("POST", "api/comments", placedOn("s1"), nil)
+	var posted struct {
+		Comment struct {
+			ID    string `json:"id"`
+			Place any    `json:"place"`
+		} `json:"comment"`
+	}
+	err := json.Unmarshal([]byte(body), &posted)
+	if status != http.StatusOK || err != nil || posted.Comment.Place != nil {
+		t.Fatalf("a comment with a place: %d %s %v", status, body, err)
+	}
+	placed := posted.Comment.ID
+	status, _, body = ana.do("POST", "api/comments", placedOn("an older copy"), nil)
+	if status != http.StatusConflict || !strings.Contains(body, "click the part again") {
+		t.Errorf("a comment placed on an older copy: %d %s", status, body)
+	}
+	bare := say(t, ana, "on the page as a whole", "")
 	shown := ben.shown()
-	_, hasStale := shown.Places[stale]
-	if shown.Places[placed].Reading != idOf(mine) || hasStale || ben.status("GET", "api/readings/"+idOf(mine), nil) != http.StatusOK {
+	if shown.Places[placed].Reading != idOf(mine) || ben.status("GET", "api/readings/"+idOf(mine), nil) != http.StatusOK {
 		t.Errorf("another guest is shown %+v", shown.Places)
 	}
 
 	photo := "api/comments/" + placed + "/photo"
 	for who, want := range map[*visitor]int{ben: http.StatusNotFound, ana: http.StatusOK} {
-		status := who.status("PUT", photo, photoOf(otherWebp))
-		if status != want {
-			t.Errorf("a photo: %d, want %d", status, want)
+		got := who.status("PUT", photo, photoOf(otherWebp))
+		if got != want {
+			t.Errorf("a photo: %d, want %d", got, want)
 		}
 	}
-	status, _, body := ana.do("PUT", photo, photoOf(webp), nil)
+	status, _, body = ana.do("PUT", photo, photoOf(webp), nil)
 	if status != http.StatusConflict || !strings.Contains(body, `"code":"taken"`) {
 		t.Errorf("a second photo: %d %s", status, body)
 	}
-	if ana.status("PUT", "api/comments/"+stale+"/photo", photoOf([]byte("\x89PNG"))) != http.StatusBadRequest {
+	if ana.status("PUT", "api/comments/"+bare+"/photo", photoOf([]byte("\x89PNG"))) != http.StatusBadRequest {
 		t.Error("a PNG was kept")
 	}
 

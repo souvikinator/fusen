@@ -134,12 +134,12 @@ func TestANewCommentsPlaceOnAnotherStateThanTheCopys(t *testing.T) {
 		isKept    bool
 		isCopied  bool
 	}{
-		"laptop, nothing published":  {isKept: true},
-		"link, nothing published":    {guestID: "g", isKept: true},
-		"laptop, the copy's state":   {published: "two", isKept: true, isCopied: true},
-		"link, the copy's state":     {published: "two", guestID: "g", isKept: true, isCopied: true},
-		"laptop, ahead of the copy":  {published: "one", isHeld: true, isKept: true},
-		"link, a tab on an old copy": {published: "one", guestID: "g"},
+		"laptop, nothing published": {isKept: true},
+		"link, nothing published":   {guestID: "g", isKept: true},
+		"laptop, the copy's state":  {published: "two", isKept: true, isCopied: true},
+		"link, the copy's state":    {published: "two", guestID: "g", isKept: true, isCopied: true},
+		"laptop, ahead of the copy": {published: "one", isHeld: true, isKept: true},
+		"link, the copy before it":  {published: "one", guestID: "g", isKept: true},
 	} {
 		s, _ := newStore(t)
 		page := mustOpenPage(t, s, "/x/a.html")
@@ -317,7 +317,7 @@ func TestWithoutTheFileAPlaceTakesItsCopyOrIsRefused(t *testing.T) {
 	}
 }
 
-// A link can hear of a copy before fusen has saved it: the comment is kept, and found by its words.
+// A link can hear of a copy before fusen has saved it: the comment is kept, without its place.
 func TestAGuestsPlaceThatNothingCanBeKeptOfIsLeftOut(t *testing.T) {
 	t.Parallel()
 	s, _ := newStore(t)

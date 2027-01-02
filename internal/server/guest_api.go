@@ -398,6 +398,27 @@ func (s *Server) charge(pageID, viewer string, limits config.Limits) error {
 
 var errGuestAsk = errorf(http.StatusForbidden, "only the owner asks the agent")
 
+var errOtherCopy = errorf(http.StatusConflict, "the page was updated; click the part again to comment on it")
+
+// mayPlaceOnCopy refuses a place that a link's tab took on another state of the page than its copy has: the tab was
+// still showing an older copy. Nobody on the link could be told of such a place.
+func mayPlaceOnCopy(place *store.NewPlace, copySource string) error {
+	if place != nil && place.Source != copySource {
+		return errOtherCopy
+	}
+	return nil
+}
+
+// guestPlace is the place that came with a guest's new comment, ready to keep.
+func (s *Server) guestPlace(pageID string, req *commentRequest) (*store.NewPlace, error) {
+	sent, err := s.placeOn(pageID, req)
+	if err != nil {
+		return nil, err
+	}
+	latest, _ := s.store.LatestVersion(pageID)
+	return sent, mayPlaceOnCopy(sent, latest.Source)
+}
+
 func (s *Server) guestComment(r *http.Request) (any, error) {
 	var req guestCommentRequest
 	err := decode(r, &req)
@@ -419,7 +440,7 @@ func (s *Server) guestComment(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	sent, err := s.placeOn(share.PageID, &req.commentRequest)
+	sent, err := s.guestPlace(share.PageID, &req.commentRequest)
 	if err != nil {
 		return nil, err
 	}

@@ -523,6 +523,14 @@ export const forViewer = (threads, viewer, isOwner, version) =>
 // missed a publish doesn't show.
 export const isOfCopy = (place, source) => place.source === source;
 
+// A comment through a link is made on the copy the link shows. A place of another state came from a tab that still showed
+// an older copy: nobody on the link could be told of it, so the comment is refused, as on the wifi link.
+export function mayPlace(place, source) {
+  if (place && !isOfCopy(place, source)) {
+    throw new HttpError(409, 'the page was updated; click the part again to comment on it');
+  }
+}
+
 // What a link is told of the copy it shows. Its source and check are what a tab needs to tell whether its reading is the
 // file's; a copy from an earlier release says less.
 export const versionSeen = ({ version, published_at: createdAt, source, file_check: fileCheck }) => ({

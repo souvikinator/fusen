@@ -32,11 +32,11 @@ import {
   hashOf,
   HttpError,
   imageType,
-  isOfCopy,
   isSameText,
   LIMITS,
   mayAdd,
   mayJoin,
+  mayPlace,
   merge,
   messagesIn,
   namedBlobs,
@@ -769,13 +769,15 @@ export class Pages extends DurableObject {
 
   add(writer, input, sent) {
     const { page, viewer, threads, isOwner } = writer;
-    // Asked again after the waiting: the link may have ended meanwhile, and nothing is stored for an ended one.
-    this.pageAt(page.token);
+    // Asked again after the waiting: the link may have ended meanwhile, and nothing is stored for an ended one. The
+    // copy may be another one by now, too.
+    const { source } = this.pageAt(page.token);
     mayAdd(threads, isOwner ? null : viewer, this.limits());
     const { isAsked, isPrivate } = askOf(input, isOwner);
     const body = cleanBody(input.body);
     const anchor = cleanAnchor(input.anchor);
     const parent = parentOf(threads, input.parentId, isOwner);
+    mayPlace(sent, source);
     this.charge(writer);
     const now = new Date().toISOString();
     const comment = {
@@ -796,9 +798,8 @@ export class Pages extends DurableObject {
     return asGuest(comment, viewer);
   }
 
-  // A place from a tab that still shows an older copy is not kept: nobody would be told of it, and fusen drops it.
   placed(page, comment, sent) {
-    if (!sent || !isOfCopy(sent, page.source)) {
+    if (!sent) {
       return comment;
     }
     const { source, memory, file, readingId, reading } = sent;

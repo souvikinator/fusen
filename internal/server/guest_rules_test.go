@@ -215,6 +215,29 @@ func TestAGuestsPlaceMatchesTheSharedCases(t *testing.T) {
 	}
 }
 
+func TestAPlaceOnAnotherCopyMatchesTheSharedCases(t *testing.T) {
+	t.Parallel()
+	type copyCase struct {
+		Name   string `json:"name"`
+		Copy   string `json:"copy"`
+		Place  string `json:"place"`
+		Expect struct {
+			Status  int  `json:"status"`
+			Allowed bool `json:"allowed"`
+		} `json:"expect"`
+	}
+	for _, c := range loadCases[copyCase](t, "guest-copy.json") {
+		var place *store.NewPlace
+		if c.Place != "" {
+			place = &store.NewPlace{Source: c.Place}
+		}
+		err := mayPlaceOnCopy(place, c.Copy)
+		if c.Expect.Allowed != (err == nil) || (err != nil && statusOf(err) != c.Expect.Status) {
+			t.Errorf("%s: got %v, want allowed %v or status %d", c.Name, err, c.Expect.Allowed, c.Expect.Status)
+		}
+	}
+}
+
 func TestAGuestsPhotoMatchesTheSharedCases(t *testing.T) {
 	t.Parallel()
 	type photoCase struct {
