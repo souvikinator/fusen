@@ -643,9 +643,23 @@ function piecesOf(reading) {
 export const writtenPieces = (index, isWritten) =>
   piecesOf(readingOf(index, index.doc.body, { isDrawn: false, isWritten }));
 
-// A thing as it is on the page now, at the point where its pin is: where it lies in a reading, the pieces of that
-// reading, and the state of the page's source they are of.
-export function remember(hit, point, index, { file, isWritten }) {
+// Where a pin at point is at its thing: how far across the area the thing shares with its neighbours, and whether it
+// stands beside the piece before it.
+function pinAt(point, thing, [before, after]) {
+  const beside = [before, after].filter(Boolean).map(({ element }) => element);
+  const area = commonElement([thing, ...beside]).getBoundingClientRect();
+  return {
+    x: (point.x - area.left) / (area.width || 1),
+    isBesideBefore:
+      Boolean(before) &&
+      isShown(before.element) &&
+      isBeside(before.element.getBoundingClientRect(), thing.getBoundingClientRect()),
+  };
+}
+
+// A thing as it is on the page now: where it lies in a reading, the pieces of that reading, and the state of the page's
+// source they are of. pinOf says where its pin is at it.
+function take(hit, index, { file, isWritten }, pinOf) {
   const { thing, letter, quote } = subjectOf(hit);
   const box = isWritten(thing) ? null : boxOf(thing, isWritten);
   const root = box ?? index.doc.body;
@@ -658,9 +672,6 @@ export function remember(hit, point, index, { file, isWritten }) {
   if (start === null) {
     return null;
   }
-  const [before, after] = [reading.pieces[span.from - 1], reading.pieces[span.to]];
-  const beside = [before, after].filter(Boolean).map(({ element }) => element);
-  const area = commonElement([thing, ...beside]).getBoundingClientRect();
   const memory = {
     box: box && placeOf(box),
     ...span,
@@ -671,14 +682,18 @@ export function remember(hit, point, index, { file, isWritten }) {
     ups: reading.pieces.slice(span.from, span.to).map(({ element }) => stepsUp(element, thing)),
     groups: groupsOf(reading, thing),
     was: [],
-    x: (point.x - area.left) / (area.width || 1),
-    isBesideBefore:
-      Boolean(before) &&
-      isShown(before.element) &&
-      isBeside(before.element.getBoundingClientRect(), thing.getBoundingClientRect()),
+    ...pinOf(thing, [reading.pieces[span.from - 1], reading.pieces[span.to]]),
   };
   return isWithin(memory, limits.placeKilobytes) ? { source: file, memory, pieces: piecesOf(reading) } : null;
 }
+
+// A thing that is drawn, remembered with its pin at point.
+export const remember = (hit, point, index, page) =>
+  take(hit, index, page, (thing, beside) => pinAt(point, thing, beside));
+
+// A thing that is not drawn has nothing to measure: its pin stays where memory has it.
+export const rememberUndrawn = (hit, { x, isBesideBefore }, index, page) =>
+  take(hit, index, page, () => ({ x, isBesideBefore }));
 
 // Where a thing is gone on the page as it is now, for those who get this state of it and no other. hit is the gap found
 // there, by the thing remembered as memory.

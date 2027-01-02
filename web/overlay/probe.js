@@ -4,6 +4,7 @@ import {
   remember,
   rememberedAfter,
   rememberStood,
+  rememberUndrawn,
   thingFrom,
   writtenPieces,
 } from './again.js';
@@ -41,6 +42,9 @@ const LOAD = crypto.getRandomValues(new Uint32Array(2)).join('-');
 const WRITTEN = JSON.parse(script.dataset.fusenWritten || '[]');
 // The elements the page's file has: all others were added by a script.
 const isWritten = writtenBy(document, WRITTEN);
+// What the file wrote, read as the page loads: the places that name their file lie in this. Read any later, it would be
+// what the page's scripts have made of it since.
+const FILE_PIECES = writtenPieces(textIndex(document), isWritten);
 const SCROLL_KEY = `fusen:scroll:${PAGE_ID}`;
 const FLASH_MS = 1200;
 const UNMARKED = new Set(['resolved', 'draft']);
@@ -147,16 +151,15 @@ const isPosted = (thread) => thread.status !== 'draft' && Boolean(thread.anchor)
 // A place that names its file, of the state shown here, lies in what this page's file wrote.
 const isOfThisFile = ({ place }) => Boolean(place?.file) && place.source === FILE;
 
-// A comment that is being written has its reading with it: it isn't saved yet. written is what this page's file wrote,
-// for the places that name it: they have no pieces where the page's scripts have since rewritten it.
-function piecesOf(thread, written) {
+// A comment that is being written has its reading with it: it isn't saved yet.
+function piecesOf(thread) {
   if (thread.status === 'draft') {
     return thread.reading;
   }
-  return isOfThisFile(thread) ? piecesIfNamed(written, thread.place.file) : readings.get(thread.place?.reading);
+  return isOfThisFile(thread) ? piecesIfNamed(FILE_PIECES, thread.place.file) : readings.get(thread.place?.reading);
 }
 
-const thingOf = (thread, written) => thingFrom(thread.place, piecesOf(thread, written));
+const thingOf = (thread) => thingFrom(thread.place, piecesOf(thread));
 
 // A comment that is being written is known by its thing as it was at the click.
 const knownOf = (thread) => known.get(thread.id) ?? thingOf(thread);
@@ -186,10 +189,8 @@ function know(threads) {
     known.delete(id);
   }
   const unknown = [...posted].filter(([id]) => !known.has(id));
-  const isAnyOfThisFile = unknown.some(([, thread]) => isOfThisFile(thread));
-  const written = isAnyOfThisFile ? writtenPieces(textIndex(document), isWritten) : null;
   for (const [id, thread] of unknown) {
-    known.set(id, thingOf(thread, written));
+    known.set(id, thingOf(thread));
   }
 }
 
@@ -212,7 +213,9 @@ function lackOf({ thread, view }) {
 // What a thing is remembered by from now on, taken where it was found.
 function rememberedAgain({ thread, hit, index }, thing, page) {
   const sight = sightOf(hit, thread.anchor);
-  const next = sight.isDrawn ? remember(hit, sight.held, index, page) : null;
+  const next = sight.isDrawn
+    ? remember(hit, sight.held, index, page)
+    : rememberUndrawn(hit, thing.place.memory, index, page);
   return next && rememberedAfter(thing, next);
 }
 

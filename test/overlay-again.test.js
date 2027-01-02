@@ -14,6 +14,7 @@ import {
   remember,
   rememberedAfter,
   rememberStood,
+  rememberUndrawn,
   sameWords,
   saysTheSame,
   surroundingsOf,
@@ -403,6 +404,16 @@ test('a memory that is taken on a thing, or on selected words of it, is a memory
   const selected = structuredClone(rememberOn(page, { range }));
   assert.equal(selected.memory.quote, 'odand');
   assert.equal(isMemory(selected.memory, selected.pieces), true);
+});
+
+test('a thing that is not drawn is remembered all the same, with its pin where it was', () => {
+  const page = pageSaying('Rent', 'Food and drinks', 'Travel');
+  const hit = { element: page.paragraphs[1] };
+  const seen = structuredClone(rememberOn(page, hit));
+  const pin = { x: 0.25, isBesideBefore: true };
+  const unseen = structuredClone(rememberUndrawn(hit, { ...seen.memory, ...pin }, page.index, PAGE));
+  assert.deepEqual(unseen, { ...seen, memory: { ...seen.memory, ...pin } });
+  assert.equal(isMemory(unseen.memory, unseen.pieces), true);
 });
 
 test('a memory that is too long to be saved is not taken', () => {
