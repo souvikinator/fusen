@@ -72,6 +72,9 @@ Connected Applications**.
 People comment on the link. Their comments wait on the Worker until fusen on your laptop fetches
 them. Nothing is lost while your laptop sleeps.
 
+When a link expires, the Worker deletes the page. Comments that fusen hasn't fetched yet wait there for
+30 more days, with their photos.
+
 The Worker can't talk to your agent. Only fusen on your laptop can.
 
 ## Updates

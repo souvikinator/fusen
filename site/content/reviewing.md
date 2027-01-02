@@ -78,6 +78,15 @@ share the page with never see this.
 When the agent edits the file, the page reloads by itself. Your comments stay in place. A small
 bar next to the toolbar takes you through each change, one at a time.
 
+### Before and after
+
+fusen takes a photo of the part you comment on. When that part says something else later, or goes away,
+fusen takes another one, and the thread shows **Before** and **After**. Click the arrow under a photo to
+open or fold it. A change in looks alone gets no new photo.
+
+The photo is drawn from the page itself, so nothing else on your screen is in it. On a shared page,
+[others see photos too](../sharing/#comments-and-photos).
+
 ## Close a thread
 
 Happy with the answer? Click ✓ on the thread. Only you can do this. The agent can't close threads.
