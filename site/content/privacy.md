@@ -38,8 +38,9 @@ when:
   updating download fusen from GitHub too.
 - **Your agent** gets the questions you ask it, and can read the comments on your pages. What it does
   with them is up to the agent.
-- **Comments** are kept on your computer, with a small photo of the part they are about. Some also keep
-  the page's text, so their pins find their place again.
+- **Comments** are kept on your computer, with a small photo of the part they are about. A comment
+  on something a script drew also keeps the page's text as the browser showed it, so its pin finds its place again.
+  When you share the page on wifi or Cloudflare, the photo and that text go with the comment.
 - **Connecting** Cloudflare or GitHub logs you in with them directly. The logins stay on your computer.
 - **Sharing on wifi** sends the page, its comments and their photos straight from your computer to people
   on your network.

@@ -76,8 +76,8 @@ Wifi and Cloudflare links show the comments on the page, with
 
 - Links get photos only of versions you published. Photos of other versions stay on your laptop.
 - A new comment on a version you haven't published yet stays on your laptop too. It goes out when you
-  publish.
-- When someone comments on a link, their browser takes the photo and sends it with the comment.
+  publish, unless you resolved it before.
+- When someone comments on a link, their browser takes the photo and sends it right after the comment.
 
 ## Wifi
 
