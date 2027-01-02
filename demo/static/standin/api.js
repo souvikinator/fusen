@@ -4,6 +4,7 @@ import { deletionOf } from '/_fusen/overlay/state.js';
 import { editAt, makeEdit } from './page.js';
 import { tell } from './live.js';
 import { StandIn } from './server.js';
+import { remembered } from './spots.js';
 import { THREADS, VISIT } from './threads.js';
 
 export * from '/_fusen/overlay/api.js';
@@ -18,6 +19,8 @@ export const standIn = new StandIn({
   makeEdit,
   tell,
   goneWith,
+  remembered,
 });
 
 export const request = (method, url, body) => standIn.answer(method, url, body);
+export const fetchFile = (url) => standIn.file(url);
