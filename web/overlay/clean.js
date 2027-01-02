@@ -50,7 +50,40 @@ export function cleanAnchor(anchor) {
   });
 }
 
+const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+const isSource = (source) => typeof source === 'string' && source !== '';
+
+// A place as the page remembered it: fusen reads its memory only back in a page.
+const cleanPlace = (place) =>
+  isSource(place?.source) && isObject(place.memory) ? { source: place.source, memory: place.memory } : null;
+
+const cleanReading = (reading) => (Array.isArray(reading) ? reading : null);
+
+// The place of a comment that is being written comes with its reading, or not at all.
+export function cleanRemembered(message) {
+  const place = cleanPlace(message?.place);
+  const reading = cleanReading(message?.reading);
+  return place && reading ? { place, reading } : {};
+}
+
+// The places the page took again, all in one reading.
+export function cleanPlaces({ source, reading, memories, isStood }) {
+  const kept = isObject(memories) ? Object.entries(memories).filter(([, memory]) => isObject(memory)) : [];
+  return isSource(source) && cleanReading(reading) && kept.length > 0
+    ? { source, reading, memories: Object.fromEntries(kept), isStood: isStood === true }
+    : null;
+}
+
 export const cleanIds = (ids) => new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []);
+
+// What a pin is marked with to tell about its thing.
+const SPOT_MARKS = new Set(['removed', 'changed', 'unsure']);
+
+// cleanMarks maps each thread whose pin the page marks to its mark.
+export function cleanMarks(marks) {
+  const entries = marks && typeof marks === 'object' ? Object.entries(marks) : [];
+  return new Map(entries.filter(([, mark]) => SPOT_MARKS.has(mark)));
+}
 
 // cleanPoints maps each thread the page placed to its point, and each one it looked for and couldn't place to null.
 export function cleanPoints(points, missing) {
@@ -72,7 +105,8 @@ export function cleanBubble(bubble) {
   const at = point(bubble);
   const pin = point(bubble?.pin);
   const anchor = cleanAnchor(bubble?.anchor);
-  return at && pin && anchor ? { ...at, pin, anchor } : null;
+  const isWhole = at && pin && anchor && isNumber(bubble.bottom);
+  return isWhole ? { ...at, bottom: bubble.bottom, pin, anchor, ...cleanRemembered(bubble) } : null;
 }
 
 const count = (value) => (isNumber(value) ? Math.max(0, Math.floor(value)) : 0);
@@ -84,4 +118,44 @@ export function cleanChanges(message) {
     isUpdate: message.isUpdate === true,
     unpublished: isNumber(message.unpublished) ? count(message.unpublished) : null,
   };
+}
+
+const IMAGES = new Set(['image/webp', 'image/jpeg']);
+
+const isSide = (value) => Number.isSafeInteger(value) && value >= 1 && value <= limits.photoSide;
+const isShare = (value) => isNumber(value) && value >= 0 && value <= 1;
+
+const cleanBox = (box) =>
+  [box?.x, box?.y, box?.width, box?.height].every((value) => isShare(value))
+    ? { x: box.x, y: box.y, width: box.width, height: box.height }
+    : null;
+
+const cleanLines = (lines) =>
+  Array.isArray(lines)
+    ? lines
+        .slice(0, limits.photoLines)
+        .map((line) => cleanBox(line))
+        .filter(Boolean)
+    : undefined;
+
+const isImage = (image) =>
+  image instanceof Blob && IMAGES.has(image.type) && image.size <= limits.photoKilobytes * 1024;
+
+// What only some photos say: that they are of a gap, and the state of the page they are of.
+const onlySome = ({ isGap, source }) => ({
+  isGap: isGap === true || undefined,
+  source: isSource(source) ? source : undefined,
+});
+
+// A photo the page took, as fusen keeps it, or nothing.
+export function cleanPhoto(photo) {
+  const mark = cleanBox(photo?.mark);
+  const isSized = isSide(photo?.width) && isSide(photo?.height);
+  const isNamed = typeof photo?.says === 'string' && photo.says.length <= limits.photoKeyRunes;
+  if (!mark || !isSized || !isNamed || !isImage(photo.image)) {
+    return null;
+  }
+  const { image, width, height, says } = photo;
+  const lines = cleanLines(photo.lines);
+  return withoutMissing({ image, width, height, mark, lines, says, ...onlySome(photo) });
 }

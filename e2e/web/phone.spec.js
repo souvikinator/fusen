@@ -169,3 +169,27 @@ test.describe('on a 360 pixel phone', () => {
     expect(at.x + at.width).toBeLessThanOrEqual(360);
   });
 });
+
+test('the last line of a page scrolls clear of the sheet of its open comment', async ({ site, page }) => {
+  site.write(
+    'notes.html',
+    `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Notes</title>
+<style>body{font:16px/1.6 system-ui;margin:20px}.tall{height:1200px}</style>
+<p>Notes of the week.</p><div class="tall"></div><p id="last">Ship it on Friday.</p>`,
+  );
+  const review = await site.open('notes.html');
+  await review.post({ body: 'Which Friday?', anchor: { selector: '#last' } });
+  await expect(review.pins).toHaveCount(1);
+  const line = review.frame.getByText('Ship it on Friday.');
+  await line.scrollIntoViewIfNeeded();
+
+  await review.pin(1).tap();
+  const sheet = page.locator('.sheet');
+  await expect(sheet).toBeVisible();
+  const underSheet = async () => {
+    const { y, height } = await line.boundingBox();
+    const { y: top } = await sheet.boundingBox();
+    return y + height - top;
+  };
+  await expect.poll(underSheet, 'the commented line is seen above the sheet').toBeLessThanOrEqual(0);
+});

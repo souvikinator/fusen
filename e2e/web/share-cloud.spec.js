@@ -2,7 +2,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test } from '../lib/local-worker.js';
+import {
+  expectHeldUntilPublished,
+  expectHeldWithNoPlace,
+  expectOnlyACommentToPublish,
+  expectResolvedNeverPublished,
+} from '../lib/held.js';
+import { expectChangesForBoth, WHOLE } from '../lib/changed.js';
+import { A_SECTION, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
 import { expectMarked, reportPage } from '../lib/page-text.js';
+import { middleOf, pinsOf } from '../lib/pins.js';
 import { PHONE } from '../lib/share-fixtures.js';
 import {
   askAgainAsGuest,
@@ -14,6 +23,7 @@ import {
   presence,
   redacted,
   sharePanel,
+  sourcesAskedBy,
   visit,
 } from '../lib/sharing.js';
 
@@ -187,13 +197,14 @@ test('comments, replies and published updates travel between the owner and a col
   await expect(heading).toHaveCSS('color', 'rgb(0, 128, 0)');
   await expectMarked(guest.content, 'H1');
 
-  // A part the owner removes takes its pin with it for the collaborator too, and their list says so.
+  // A part the owner removes leaves its pin where it stood for the collaborator too, and their list says so.
   site.write('report.html', reportPage({ version: 'v3' }).replace('<p id="end">The end.</p>', ''));
   await sharePanel(page).pill.getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(heading).toHaveText('Latency RCA v3');
-  await expect(guest.pins).toHaveText(['1']);
+  await expect(guest.pins).toHaveText(['1', '2']);
+  await expect(guest.page.getByRole('button', { name: 'Comment 2', exact: true })).toHaveClass(/removed/);
   await guest.page.getByRole('button', { name: /^Comments, 2 open/ }).click();
-  const gone = guest.page.getByRole('button', { name: 'Can’t find this part on the page anymore' });
+  const gone = guest.page.getByRole('button', { name: 'This part was removed or moved' });
   await expect(gone).toHaveCount(1);
   await expect(gone).toContainText('I do, from the runbook.');
 });
@@ -669,4 +680,200 @@ test('a link that ran out is simply off, and turning it on brings it back', asyn
   expect(again === link, 'the same link as before').toBe(true);
   const guest = await arrive(join, again);
   await expect(guest.pins).toHaveCount(1);
+});
+
+// A page with no comments, out on Cloudflare.
+async function openShared(site, page, text = reportPage()) {
+  site.write('report.html', text);
+  const review = await site.open('report.html', { title: 'Rollout plan' });
+  return { review, link: await shareOnCloudflare(page) };
+}
+
+// Someone on the link, with what tells where their pins are on the page.
+async function invite(join, link, watch) {
+  const page = await join();
+  watch?.(page);
+  await visit(page, link);
+  const guest = collaborator(page);
+  const pin = (number) => guest.page.getByRole('button', { name: `Comment ${number}`, exact: true });
+  return { ...guest, ...pinsOf({ page: guest.page, frame: guest.content, pin }) };
+}
+
+const recordOf = (sandbox, review) => sandbox.api(`/api/pages/${review.pageId}`);
+const hasPhoto = async (review, body) => {
+  const thread = await review.thread(body);
+  return Boolean(thread?.photo);
+};
+const isLoaded = (image) => image.complete && image.naturalWidth > 0;
+
+async function openOnCloudflare({ site, page, join }) {
+  const { review, link } = await openShared(site, page);
+  return { review, invite: (watch) => invite(join, link, watch) };
+}
+
+test('on a Cloudflare link, a thread started on an unpublished version is told to nobody until it is published', async ({
+  site,
+  page,
+  agent,
+  cloud,
+  join,
+}) => {
+  const { review, invite: someone } = await openOnCloudflare({ site, page, join });
+  const workerPhotos = async () => {
+    const response = await cloud.owner('GET', `/pages/${review.pageId}/blobs`);
+    const { photos } = await response.json();
+    return photos;
+  };
+  await expectHeldUntilPublished({ site, page, agent, review, invite: someone, workerPhotos });
+});
+
+for (const [name, expectation] of [
+  ['with no place is held too', expectHeldWithNoPlace],
+  ['that is resolved before a publish is never published', expectResolvedNeverPublished],
+  ['can be published when the page is back as it was', expectOnlyACommentToPublish],
+]) {
+  test(`on a Cloudflare link, a thread started on an unpublished version ${name}`, async ({
+    site,
+    page,
+    cloud: _cloud,
+    join,
+  }) => {
+    const { review, invite: someone } = await openOnCloudflare({ site, page, join });
+    await expectation({ site, page, review, invite: someone });
+  });
+}
+
+test('on a Cloudflare link, a section that is removed is pinned where it stood for the guest too', async ({
+  site,
+  sandbox,
+  page,
+  cloud: _cloud,
+  join,
+}) => {
+  const { review, link } = await openShared(site, page, A_SECTION.whole);
+  const guest = await invite(join, link);
+  await expectRemovedPartPinnedForBoth({ site, sandbox, page, review, guest, thing: A_SECTION });
+});
+
+test('on a Cloudflare link, a part the owner rewords and removes by hand has its photos once published', async ({
+  site,
+  page,
+  cloud: _cloud,
+  join,
+}) => {
+  const { review, link } = await openShared(site, page, WHOLE);
+  const guest = await invite(join, link);
+  await expectChangesForBoth({ site, page, review, guest });
+});
+
+test("on a Cloudflare link, a collaborator's comment is pinned by its place for everyone", async ({
+  site,
+  sandbox,
+  page,
+  cloud: _cloud,
+  join,
+}) => {
+  const { review, link } = await openShared(site, page);
+  const asked = [];
+  const watched = async () => {
+    const tab = await join();
+    asked.push(sourcesAskedBy(tab));
+    return tab;
+  };
+  const ana = await invite(watched, link);
+  const sent = ana.page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/comments'));
+  const { x, y } = middleOf(await ana.wordBox('#first', 'spiked'));
+
+  await ana.page.mouse.dblclick(x, y);
+  await ana.page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await ana.post('Which spike?', 'Ana');
+
+  await expect.poll(() => review.thread('Which spike?'), 'the laptop has the comment').toBeTruthy();
+  const { id } = await review.thread('Which spike?');
+  const record = await recordOf(sandbox, review);
+  expect(record.places[id]?.file, 'the laptop has its place').toBeTruthy();
+  const posted = await sent;
+  const comment = posted.postDataJSON();
+  expect(comment.reading, 'no pieces go up').toBeUndefined();
+  expect(comment.place.file).toBe(record.places[id].file);
+  const bo = await invite(watched, link);
+  await expect(bo.pins).toHaveCount(1);
+  // A pin of selected words stands just past them.
+  await bo.expectPinIn(1, () => bo.wordBox('#first', 'spiked'), 16);
+  const given = JSON.parse(await givenTo(bo.page));
+  expect(given.places[id], 'the link has the same place').toEqual(record.places[id]);
+  expect(asked, 'neither tab asked for a source').toEqual([[], []]);
+});
+
+test('on a Cloudflare link, a collaborator’s thread gets its photo, and Before and After of an answer', async ({
+  site,
+  page,
+  cloud: _cloud,
+  join,
+  agent,
+}) => {
+  const { review, link } = await openShared(site, page);
+  const ana = await invite(join, link);
+
+  await ana.comment('Is this the p99?', { on: '#first', name: 'Ana' });
+
+  await expect.poll(() => hasPhoto(review, 'Is this the p99?'), 'a photo').toBe(true);
+  const thread = () => review.thread('Is this the p99?');
+  const { id } = await thread();
+  await review.showThread(1);
+  await review.card.getByRole('button', { name: 'Show or hide the photo' }).click();
+  await expect.poll(() => review.card.locator('.views img').evaluate(isLoaded), 'the owner sees it').toBe(true);
+
+  site.write('report.html', reportPage().replace('p99 latency spiked', 'p95 latency doubled'));
+  await agent.reply(id, 'It was the p95, fixed.');
+  await expect
+    .poll(async () => {
+      const found = await thread();
+      return found.changes?.some((change) => change.answer === found.replies.at(-1)?.id) ?? false;
+    }, 'the change of the answer')
+    .toBe(true);
+
+  await ana.openThread(1);
+  await expect(ana.card).toContainText('It was the p95, fixed.');
+  await ana.card.getByRole('button', { name: 'Show or hide the photo' }).click();
+  const shots = ana.card.locator('.views img');
+  await expect(shots).toHaveCount(1);
+  await expect(ana.card.getByRole('button', { name: 'After' })).toBeHidden();
+
+  await sharePanel(page).pill.getByRole('button', { name: 'Publish', exact: true }).click();
+
+  await expect(ana.card.getByRole('button', { name: 'Before' })).toBeVisible();
+  await expect(ana.card.getByRole('button', { name: 'After' })).toBeVisible();
+  await expect(shots).toHaveCount(2);
+  const both = await shots.all();
+  for (const shot of both) {
+    await expect.poll(() => shot.evaluate(isLoaded), 'the collaborator sees it').toBe(true);
+  }
+});
+
+test('on a Cloudflare link, a comment left while fusen is off arrives with its place and photo', async ({
+  site,
+  sandbox,
+  page,
+  cloud: _cloud,
+  join,
+}) => {
+  const { review, link } = await openShared(site, page);
+  const ana = await invite(join, link);
+  await sandbox.fusen(['stop']);
+
+  await ana.comment('Anyone around?', { on: '#first', name: 'Ana' });
+  await expect.poll(() => givenTo(ana.page), 'the Worker has the photo').toContain('"photo"');
+
+  await sandbox.fusen(['open', 'report.html', '--session', 'web', '--title', 'Rollout plan']);
+
+  await expect.poll(() => hasPhoto(review, 'Anyone around?'), 'the photo').toBe(true);
+  const { id, photo } = await review.thread('Anyone around?');
+  const record = await recordOf(sandbox, review);
+  expect(record.places[id]?.file, 'its place').toBeTruthy();
+  await review.open();
+  await review.showThread(1);
+  await review.card.getByRole('button', { name: 'Show or hide the photo' }).click();
+  await expect(review.card.locator('.views img')).toHaveAttribute('src', new RegExp(`${photo.id}$`));
+  await expect.poll(() => review.card.locator('.views img').evaluate(isLoaded), 'the owner sees it').toBe(true);
 });

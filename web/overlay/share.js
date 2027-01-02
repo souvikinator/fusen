@@ -2,7 +2,8 @@ import { html, useEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js'
 import { fetchFile, PAGE_API, request, SITE, STALE } from './api.js';
 import { Text, Toggle, useCopy } from './components.js';
 import { Icon } from './icons.js';
-import { isBehind, isLive, isOn, placesBehind, titlesOf } from './published.js';
+import { isBehind, isLive, isOn, placesBehind, titlesOf, waitingText } from './published.js';
+import { checkToPublish } from './sources.js';
 import { ERROR_TOAST_MS, placeTitle, plural } from './util.js';
 
 // paused is what a place that is on but doesn't work says in its row. A paused wifi link has one cause and one fix, so
@@ -106,10 +107,16 @@ function useWork(load, flash) {
 const failedConfirm = (confirm, error) =>
   error.code === STALE ? { ...confirm, preview: null } : { name: confirm.name, kind: 'failed', reason: error.message };
 
-function usePublish({ flash, onPublished, setConfirm }) {
+function usePublish({ flash, onPublished, setConfirm, source }) {
   return async (preview, to, expires) => {
     try {
-      const result = await request('POST', `${PAGE_API}/publish`, { checksum: preview.checksum, to, expires });
+      const fileCheck = await checkToPublish(source);
+      const result = await request('POST', `${PAGE_API}/publish`, {
+        checksum: preview.checksum,
+        to,
+        expires,
+        fileCheck,
+      });
       setConfirm(null);
       await onPublished(result.version.number);
       if (result.missed.length > 0) {
@@ -138,17 +145,19 @@ const PREPARE_FAILED = "Couldn't prepare the copy";
 const PUBLISH_FAILED = "Couldn't publish";
 const DOWNLOAD_FAILED = "Couldn't download the page";
 
-// A confirm says what goes out. loads counts the page's loads, so when the page changes under an open confirm, the
-// confirm asks again and stays true.
-function useFreshConfirm({ confirm, setConfirm, loads, flash }) {
+// A confirm says what goes out. pageLoad names the load of the page that shows, so when the page changes under an open
+// confirm, the confirm asks again and stays true.
+function useFreshConfirm({ confirm, setConfirm, pageLoad, flash }) {
   useEffect(() => {
-    let isCurrent = Boolean(confirm?.preview) && confirm.loads !== loads;
+    let isCurrent = Boolean(confirm?.preview) && confirm.pageLoad !== pageLoad;
     const refresh = async () => {
       try {
         const preview = await prepare(confirm);
         if (isCurrent) {
           setConfirm((current) =>
-            current?.name === confirm.name && current.kind === confirm.kind ? { ...current, preview, loads } : current,
+            current?.name === confirm.name && current.kind === confirm.kind
+              ? { ...current, preview, pageLoad }
+              : current,
           );
         }
       } catch (error) {
@@ -161,7 +170,7 @@ function useFreshConfirm({ confirm, setConfirm, loads, flash }) {
     return () => {
       isCurrent = false;
     };
-  }, [confirm, setConfirm, loads, flash]);
+  }, [confirm, setConfirm, pageLoad, flash]);
 }
 
 // The download is the copy publishing makes, for the checksum the panel showed and checked for secrets. The blob
@@ -189,11 +198,11 @@ function useSave() {
   };
 }
 
-export function useSharing({ state, load }, { loads, flash, onPublished, onNeedsCheck }) {
+export function useSharing({ state, load }, { pageLoad, source, flash, onPublished, onNeedsCheck }) {
   const { busy, work } = useWork(load, flash);
   const [confirm, setConfirm] = useState(null);
-  useFreshConfirm({ confirm, setConfirm, loads, flash });
-  const publish = usePublish({ flash, onPublished, setConfirm });
+  useFreshConfirm({ confirm, setConfirm, pageLoad, flash });
+  const publish = usePublish({ flash, onPublished, setConfirm, source });
   const save = useSave();
   // A place that can't be turned on says why, in place of asking what to send there.
   const ask = async (name, kind) => {
@@ -203,13 +212,13 @@ export function useSharing({ state, load }, { loads, flash, onPublished, onNeeds
       setConfirm({ name, kind: 'setup' });
       return;
     }
-    setConfirm(place.ready ? { name, kind, preview, loads } : { name, kind: 'failed', reason: place.reason });
+    setConfirm(place.ready ? { name, kind, preview, pageLoad } : { name, kind: 'failed', reason: place.reason });
   };
   const update = async () => {
     const asked = { name: 'update', kind: 'update' };
     const preview = await prepare(asked);
     if (preview.secrets.length > 0) {
-      setConfirm({ ...asked, preview, loads });
+      setConfirm({ ...asked, preview, pageLoad });
       onNeedsCheck();
       return;
     }
@@ -219,7 +228,7 @@ export function useSharing({ state, load }, { loads, flash, onPublished, onNeeds
     const asked = { name: 'download', kind: 'download' };
     const preview = await prepare(asked);
     if (preview.secrets.length > 0) {
-      setConfirm({ ...asked, preview, loads });
+      setConfirm({ ...asked, preview, pageLoad });
       return;
     }
     await save(preview);
@@ -464,15 +473,15 @@ function PhoneRow({ cloudflare, sharing }) {
   `;
 }
 
-function footState({ state, unpublished }) {
+function footState({ state, unpublished, held }) {
   if (!state.version) {
     return { text: 'Turn on a place to share it', canPublish: false };
   }
   if (state.targets.every((target) => !isLive(target))) {
     return { text: 'Not shared anywhere', canPublish: false };
   }
-  if (unpublished > 0) {
-    return { text: `${plural(unpublished, 'change')} not published`, hasDot: true, canPublish: true };
+  if (unpublished > 0 || held > 0) {
+    return { text: waitingText({ unpublished, held }), hasDot: true, canPublish: true };
   }
   const behind = placesBehind(state);
   if (behind) {
@@ -491,8 +500,8 @@ const SecretsConfirm = ({ sharing, label, onConfirm }) => html`
   </div>
 `;
 
-function ShareFoot({ state, unpublished, sharing }) {
-  const foot = footState({ state, unpublished });
+function ShareFoot({ state, unpublished, held, sharing }) {
+  const foot = footState({ state, unpublished, held });
   return html`
     ${sharing.confirm?.kind === 'update' && sharing.confirm.preview && html`<${SecretsConfirm} sharing=${sharing} label="Publish" onConfirm=${sharing.confirmUpdate} />`}
     <div class="sf">
@@ -507,7 +516,7 @@ function ShareFoot({ state, unpublished, sharing }) {
   `;
 }
 
-export function SharePanel({ sharing, unpublished, flash, onClose }) {
+export function SharePanel({ sharing, unpublished, held, flash, onClose }) {
   const { state } = sharing;
   const cloudflare = state?.targets.find((target) => target.name === 'cloudflare');
   return html`
@@ -526,7 +535,7 @@ export function SharePanel({ sharing, unpublished, flash, onClose }) {
           <div class="places">${state.targets.map((target) => html`<${PlaceRow} key=${target.name} target=${target} sharing=${sharing} flash=${flash} />`)}</div>
           ${cloudflare && html`<div class="grp">You</div><div class="places"><${PhoneRow} cloudflare=${cloudflare} sharing=${sharing} /></div>`}
         </div>
-        <${ShareFoot} state=${state} unpublished=${unpublished} sharing=${sharing} />`
+        <${ShareFoot} state=${state} unpublished=${unpublished} held=${held} sharing=${sharing} />`
       }
     </div>
   `;

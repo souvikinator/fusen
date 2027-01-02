@@ -3,7 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import jsQR from 'jsqr';
-import { expectMarked, reportPage } from '../lib/page-text.js';
+import {
+  expectHeldUntilPublished,
+  expectHeldWithNoPlace,
+  expectOnlyACommentToPublish,
+  expectResolvedNeverPublished,
+} from '../lib/held.js';
+import { expectChangesForBoth, WHOLE } from '../lib/changed.js';
+import { A_DRAWN_BAR, A_SECTION, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
+import { BESIDE, expectMarked, reportPage } from '../lib/page-text.js';
+import { middleOf, pinsOf } from '../lib/pins.js';
 import { expect, PHONE, test } from '../lib/share-fixtures.js';
 import { reviewPage } from '../lib/review-page.js';
 import { collaborator, editRecord, givenTo, needsWifi, presence, redacted, sharePanel, visit } from '../lib/sharing.js';
@@ -670,4 +679,199 @@ test('a guest of a page that changes by itself sees only the edit marked', async
 
   await expect(guest.content.locator('h1')).toHaveText('Latency RCA v2');
   await expectMarked(guest.content, 'H1');
+});
+
+// Someone on the link, with what tells where their pins are on the page.
+async function invite(join, link, watch) {
+  const guest = collaborator(await join());
+  watch?.(guest.page);
+  await visit(guest.page, link);
+  const pin = (number) => guest.page.getByRole('button', { name: `Comment ${number}`, exact: true });
+  return { ...guest, ...pinsOf({ page: guest.page, frame: guest.content, pin }) };
+}
+
+async function openOnWifi({ site, sandbox, page, join }) {
+  const review = await openReport(site, sandbox);
+  const link = await shareOnWifi(page);
+  return { review, invite: (watch) => invite(join, link, watch) };
+}
+
+test('a thread started on an unpublished version is told to no guest until it is published', async ({
+  site,
+  sandbox,
+  page,
+  agent,
+  join,
+}) => {
+  const { review, invite: someone } = await openOnWifi({ site, sandbox, page, join });
+  await expectHeldUntilPublished({ site, page, agent, review, invite: someone });
+});
+
+for (const [name, expectation] of [
+  ['with no place is held too', expectHeldWithNoPlace],
+  ['that is resolved before a publish is never published', expectResolvedNeverPublished],
+  ['can be published when the page is back as it was', expectOnlyACommentToPublish],
+]) {
+  test(`a thread started on an unpublished version ${name}`, async ({ site, sandbox, page, join }) => {
+    const { review, invite: someone } = await openOnWifi({ site, sandbox, page, join });
+    await expectation({ site, page, review, invite: someone });
+  });
+}
+
+for (const [name, thing] of [
+  ['a section', A_SECTION],
+  ['a bar that a script draws', A_DRAWN_BAR],
+]) {
+  test(`${name} that is removed is pinned where it stood for the guest too`, async ({ site, sandbox, page, join }) => {
+    const review = await openReport(site, sandbox, thing.whole);
+    const guest = await invite(join, await shareOnWifi(page));
+    await expectRemovedPartPinnedForBoth({ site, sandbox, page, review, guest, thing });
+  });
+}
+
+test('a part the owner rewords and removes by hand has its photos, for the guest once published', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  const review = await openReport(site, sandbox, WHOLE);
+  const guest = await invite(join, await shareOnWifi(page));
+  await expectChangesForBoth({ site, page, review, guest });
+});
+
+const withPicture = (end) => `<!doctype html><title>Report</title><style>body{margin:40px}</style>
+<h1>Report</h1><img id="chart" alt="Latency" src="chart.svg"><p id="end">${end}</p>`;
+
+// A shared copy has the picture's file in it, and the owner's page its address.
+test('an edit elsewhere is no change of a picture, commented on by the owner or by a guest', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  site.write('chart.svg', square(80));
+  const review = await openReport(site, sandbox, withPicture('The end.'));
+  await review.leave('Which weeks?', { on: '#chart', mode: 'Comment' });
+  const guest = await invite(join, await shareOnWifi(page));
+  await expect(guest.pins).toHaveCount(1);
+  await expect(guest.pins).not.toHaveClass(/changed/);
+  await guest.comment('Which region?', { on: '#chart', name: 'Ana' });
+  await review.leave('And then?', { on: '#end', mode: 'Comment' });
+  const bodies = ['Which weeks?', 'Which region?', 'And then?'];
+  const threads = () => Promise.all(bodies.map((body) => review.thread(body)));
+  await expect
+    .poll(async () => {
+      const all = await threads();
+      return all.map((thread) => Boolean(thread?.photo));
+    }, 'the first photos')
+    .toEqual([true, true, true]);
+
+  site.write('report.html', withPicture('The end, for now.'));
+
+  await expect
+    .poll(async () => {
+      const all = await threads();
+      return all.map(({ changes }) => changes?.length ?? 0);
+    })
+    .toEqual([0, 0, 1]);
+});
+
+test("a guest's comment is pinned by its place for everyone", async ({ site, sandbox, page, join }) => {
+  const review = await openReport(site, sandbox);
+  const link = await shareOnWifi(page);
+  const ana = await invite(join, link);
+  const word = () => ana.wordBox('#first', 'spiked');
+  const { x, y } = middleOf(await word());
+
+  await ana.page.mouse.dblclick(x, y);
+  await ana.page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await ana.post('Which spike?', 'Ana');
+
+  const { id } = await review.thread('Which spike?');
+  const record = await sandbox.api(`/api/pages/${review.pageId}`);
+  expect(record.places[id]?.file, 'the owner has its place').toBeTruthy();
+  const given = JSON.parse(await givenTo(ana.page));
+  expect(given.places[id], 'and so does the link').toEqual(record.places[id]);
+  const bo = await invite(join, link);
+  await expect(bo.pins).toHaveCount(1);
+  // A pin of selected words stands just past them.
+  await bo.expectPinIn(1, () => bo.wordBox('#first', 'spiked'), 16);
+});
+
+const isLoaded = (image) => image.complete && image.naturalWidth > 0;
+
+// The guest's photo is from a narrower window than the owner's, which shows other words around the thing.
+test("an answer without an edit is no change to a guest's photo from another window", async ({
+  site,
+  sandbox,
+  page,
+  agent,
+  join,
+}) => {
+  const review = await openReport(site, sandbox, reportPage({ extra: BESIDE }));
+  const ana = await invite(join, await shareOnWifi(page));
+  await ana.page.setViewportSize({ width: 700, height: 900 });
+  await ana.comment('Why a second lookup?', { on: '#cause', name: 'Ana' });
+  const hasPhoto = async (body) => {
+    const found = await review.thread(body);
+    return Boolean(found?.photo);
+  };
+  await expect.poll(() => hasPhoto('Why a second lookup?'), 'a photo').toBe(true);
+  const { id } = await review.thread('Why a second lookup?');
+
+  await agent.reply(id, 'It was one per line item.');
+  await review.leave('One more', { on: 'h1', mode: 'Comment' });
+  await expect.poll(() => hasPhoto('One more'), 'the photos asked for before are taken').toBe(true);
+
+  const answered = await review.thread('Why a second lookup?');
+  expect(answered.changes).toBeUndefined();
+  await review.showThread(1);
+  await expect(review.card.locator('.shot')).toContainText('Photo from when the comment was made');
+  await expect(review.card.locator('.tag')).toHaveCount(0);
+});
+
+test("a guest's thread gets its photo, and everyone sees it", async ({ site, sandbox, page, agent, join }) => {
+  const review = await openReport(site, sandbox);
+  const ana = await invite(join, await shareOnWifi(page));
+
+  await ana.comment('Is this the p99?', { on: '#first', name: 'Ana' });
+
+  const thread = () => review.thread('Is this the p99?');
+  await expect
+    .poll(async () => {
+      const found = await thread();
+      return Boolean(found?.photo);
+    }, 'a photo')
+    .toBe(true);
+  const { id } = await thread();
+  await review.showThread(1);
+  await review.card.getByRole('button', { name: 'Show or hide the photo' }).click();
+  await expect.poll(() => review.card.locator('.views img').evaluate(isLoaded), 'the owner sees it').toBe(true);
+
+  site.write('report.html', reportPage().replace('p99 latency spiked', 'p95 latency doubled'));
+  await agent.reply(id, 'It was the p95, fixed.');
+  await expect
+    .poll(async () => {
+      const found = await thread();
+      return found.changes?.some((change) => change.answer === found.replies.at(-1)?.id) ?? false;
+    }, 'the change of the answer')
+    .toBe(true);
+
+  await ana.openThread(1);
+  await expect(ana.card).toContainText('It was the p95, fixed.');
+  await ana.card.getByRole('button', { name: 'Show or hide the photo' }).click();
+  const shots = ana.card.locator('.views img');
+  await expect(shots).toHaveCount(1);
+  await expect(ana.card.getByRole('button', { name: 'After' })).toBeHidden();
+
+  await sharePanel(page).pill.getByRole('button', { name: 'Publish', exact: true }).click();
+
+  await expect(ana.card.getByRole('button', { name: 'Before' })).toBeVisible();
+  await expect(ana.card.getByRole('button', { name: 'After' })).toBeVisible();
+  await expect(shots).toHaveCount(2);
+  const both = await shots.all();
+  for (const shot of both) {
+    await expect.poll(() => shot.evaluate(isLoaded), 'the guest sees it').toBe(true);
+  }
 });

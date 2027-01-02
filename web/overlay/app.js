@@ -16,9 +16,12 @@ import { useFrame } from './frame.js';
 import { fanOut, keepClear, roomForBar, roomUnder } from './geometry.js';
 import { attachShell, mountPoint } from './host.js';
 import { useIsPhone, usePageActions, usePageData, useShortcuts, useTheme, useVisibleLayer } from './hooks.js';
+import { changesOf } from './photos.js';
+import { readingIdOf, useReadings } from './readings.js';
+import { BigView } from './shot.js';
 import { draftIdOf, initialUi, numberThreads, spotNote, uiReducer } from './state.js';
 import { useBarSpot, useGuestName, useRememberFold, useSeen, withRememberedFold } from './storage.js';
-import { ComposerPop, Pin, ThreadPop } from './thread.js';
+import { ComposerPop, Pin, roomFor, ThreadPop } from './thread.js';
 import { useNews, usePeopleNews, useStartHint, useToast } from './toasts.js';
 import { useServerVersion } from './update.js';
 import { NOBODY, placeAt, plural } from './util.js';
@@ -35,27 +38,62 @@ const FLASH_MS = 2300;
 const PIN_MARGIN = 48;
 const OFFLINE_ASK = 'Saved. It goes to the agent once one is listening.';
 
-const forProbe = ({ id, anchor, status }) => ({ id, anchor, status });
+// The probe gets the pieces by an id it does not look into.
+const forProbe = ({ id, anchor, status }, places) => {
+  const place = places[id] && { ...places[id], reading: readingIdOf(places[id]) };
+  return { id, anchor, status, place };
+};
 
-function usePins(numbered, ui, frame) {
+function usePins({ numbered, places, ui, frame, flash }) {
   const { post, isReady } = frame;
   const { points } = frame.spots;
   const draftId = draftIdOf(ui);
-  const draftAnchor = ui.composer?.anchor;
+  const { anchor: draftAnchor, place: draftPlace, reading: draftReading } = ui.composer ?? {};
   const shown = useMemo(
     () => numbered.filter(({ thread }) => thread.status !== 'resolved' || thread.id === ui.openId),
     [numbered, ui.openId],
   );
+  const named = useMemo(() => shown.map(({ thread }) => places[thread.id]).filter(Boolean), [shown, places]);
+  const readings = useReadings(named, frame.source, flash);
+  const { pageLoad } = frame;
+  // Each time the page has loaded it is told of the threads anew: what it was told before may be of another state. The
+  // message says which state it was made for, as the frame may hold another page before this tab has heard of it.
   useEffect(() => {
-    const draft = draftId ? [{ id: draftId, anchor: draftAnchor, status: 'draft' }] : [];
-    post('threads', { threads: [...shown.map(({ thread }) => forProbe(thread)), ...draft] });
-  }, [shown, draftId, draftAnchor, post]);
+    if (!isReady || !readings) {
+      return;
+    }
+    const draft = draftId
+      ? [{ id: draftId, anchor: draftAnchor, status: 'draft', place: draftPlace, reading: draftReading }]
+      : [];
+    post('threads', {
+      source: frame.source,
+      threads: [...shown.map(({ thread }) => forProbe(thread, places)), ...draft],
+      readings,
+    });
+  }, [shown, places, readings, frame.source, draftId, draftAnchor, draftPlace, draftReading, isReady, pageLoad, post]);
+  useAsking({ frame, shown, readings });
   if (!isReady) {
     return [];
   }
   const placed = shown.filter(({ thread }) => points[thread.id]);
   const spots = fanOut(placed.map(({ thread }) => points[thread.id]));
   return placed.map((pin, index) => ({ ...pin, point: spots[index] }));
+}
+
+// useAsking asks the page for the photos this tab wants, once it has been told about their threads. On a link that is
+// only the first photo of a thread the tab posted itself: changes are photographed on the owner's laptop alone.
+function useAsking({ frame, shown, readings }) {
+  const { post, photos, isReady, pageLoad } = frame;
+  useEffect(() => {
+    if (!isReady || !readings) {
+      return;
+    }
+    const threads = shown.map(({ thread }) => thread);
+    const requests = photos.requests(threads, pageLoad, IS_ON_LINK ? null : frame.source);
+    for (const request of requests) {
+      post('photo', request);
+    }
+  }, [shown, readings, isReady, pageLoad, frame.source, photos, post]);
 }
 
 // useReveal scrolls the page to the pin of a thread, or of a comment being written (which has no id), if it's out of view.
@@ -118,15 +156,15 @@ function useRevealOnPhone(isPhone, id, y, reveal) {
   }, [isPhone, id, y, reveal]);
 }
 
-// openOf is the open thread beside its pin, or, when the page looked for it and couldn't place it, with no point: it
-// opens all the same, and moves to its pin if its spot comes back.
+// openOf is the open thread beside its pin, or, when the page has no place for it, with no point: it opens all the same,
+// and moves to its pin if its spot comes back. The page has none for a thread it looked for and couldn't place.
 function openOf({ pins, numbered, openId, points }) {
   const pinned = pins.find(({ thread }) => thread.id === openId);
-  if (pinned || points[openId] !== null) {
+  if (pinned) {
     return pinned;
   }
   const unplaced = numbered.find(({ thread }) => thread.id === openId);
-  return unplaced && { ...unplaced, point: null };
+  return unplaced && points[openId] === null ? { ...unplaced, point: null } : undefined;
 }
 
 // viewFor is the view a card is placed for: where the page is, or where it will be while it's on its way to the open thread.
@@ -138,7 +176,10 @@ function PinLayer({ app, pins, clear, reveal }) {
   useRevealOnPhone(isPhone, ui.openId, open?.point?.y ?? ui.composer?.y, reveal);
   const scroll = viewFor(ui.openId, frame);
   const close = () => dispatch({ type: 'closePopovers' });
-  const onComment = () => dispatch({ type: 'comment', composer: { anchor: ui.bubble.anchor, ...ui.bubble.pin } });
+  const onComment = () => {
+    const { anchor, place, reading, pin } = ui.bubble;
+    dispatch({ type: 'comment', composer: { anchor, place, reading, ...pin } });
+  };
   return html`
     <div class="pins">
       <div class="scroller" ref=${frame.scrollerRef}>
@@ -147,7 +188,7 @@ function PinLayer({ app, pins, clear, reveal }) {
             thread,
             number,
             point,
-          }) => html`<${Pin} key=${thread.id} thread=${thread} number=${number} point=${point} look=${look}
+          }) => html`<${Pin} key=${thread.id} thread=${thread} number=${number} point=${point} look=${look} mark=${frame.spots.marks.get(thread.id) ?? ''}
             isOpen=${thread.id === ui.openId} isUnread=${isUnread(thread)} isFlashing=${thread.id === ui.flashId}
             onFocus=${() => reveal(thread.id, point.y)} onClick=${() => dispatch({ type: 'togglePopover', id: thread.id })} />`,
         )}
@@ -163,15 +204,27 @@ function PinLayer({ app, pins, clear, reveal }) {
           ui.composer &&
           !isPhone &&
           html`<${ComposerPop} composer=${ui.composer} isMoving=${frame.spots.isMoving} scroll=${scroll} clear=${clear} look=${look} guest=${guest}
-            onPost=${(text, mode, name) => actions.post(text, ui.composer.anchor, name, mode)} onCancel=${close} />`
+            onPost=${(text, mode, name) => actions.post(text, ui.composer, name, mode)} onCancel=${close} />`
         }
-        ${ui.bubble && html`<${SelectionBubble} bubble=${ui.bubble} onComment=${onComment} />`}
+        ${ui.bubble && html`<${SelectionBubble} bubble=${ui.bubble} room=${roomFor(scroll, clear)} onComment=${onComment} />`}
       </div>
     </div>
   `;
 }
 
-function useActions({ data, dispatch, toaster, clearSelection }) {
+function BigViewLayer({ app }) {
+  const { ui, dispatch, numbered, look } = app;
+  const open = numbered.find(({ thread }) => thread.id === ui.openId);
+  const changes = open ? changesOf(open.thread).changes : [];
+  if (ui.bigChange === null || changes.length === 0) {
+    return null;
+  }
+  return html`<${BigView} thread=${open.thread} number=${open.number} changes=${changes} viewer=${look.viewer}
+    picked=${Math.min(ui.bigChange, changes.length)} onPick=${(change) => dispatch({ type: 'viewBig', change })}
+    onClose=${() => dispatch({ type: 'closeBig' })} />`;
+}
+
+function useActions({ data, dispatch, toaster, clearSelection, frame }) {
   const agentNow = useRef(data.agent.state);
   agentNow.current = data.agent.state;
   const onAsked = useCallback(() => {
@@ -179,7 +232,16 @@ function useActions({ data, dispatch, toaster, clearSelection }) {
       toaster.flash(OFFLINE_ASK);
     }
   }, [toaster]);
-  return usePageActions({ reload: data.reload, dispatch, flash: toaster.flash, clearSelection, onAsked });
+  return usePageActions({
+    reload: data.reload,
+    dispatch,
+    flash: toaster.flash,
+    clearSelection,
+    onAsked,
+    onPosted: frame.photos.want,
+    copy: data.version,
+    source: frame.source,
+  });
 }
 
 // The text selected in the page is let go when a thread or a panel opens, like its Comment bubble. Text selected after
@@ -205,8 +267,8 @@ const startUi = (ui) => ({ ...withRememberedFold(ui), hasPages: VIEWER === 'owne
 
 function useBase() {
   const [ui, dispatch] = useReducer(uiReducer, initialUi, startUi);
-  const frame = useFrame(dispatch);
   const toaster = useToast();
+  const frame = useFrame(dispatch, toaster.flash);
   const { showNewVersion, showEdit, catchUp } = frame;
   const onNewVersion = IS_ON_LINK ? showNewVersion : showEdit;
   const guestName = useGuestName();
@@ -220,7 +282,7 @@ function useBase() {
   });
   useRememberFold(ui.isFolded);
   const clearSelection = useClearSelection(ui, frame.post);
-  const actions = useActions({ data, dispatch, toaster, clearSelection });
+  const actions = useActions({ data, dispatch, toaster, clearSelection, frame });
   const theme = useTheme(frame.post);
   const isPhone = useIsPhone();
   return { ui, dispatch, frame, toaster, data, guestName, actions, theme, isPhone, serverVersion };
@@ -249,8 +311,10 @@ function App() {
   useEffect(() => frame.post('mode', { mode: ui.mode }), [ui.mode, frame.post]);
   useEffect(() => frame.post('open', { id: ui.openId }), [ui.openId, frame.post]);
   const pageRoom = roomUnder(box);
-  useEffect(() => frame.post('room', { height: pageRoom }), [pageRoom, frame.post]);
-  const pins = usePins(numbered, ui, frame);
+  // In a layout effect, which runs before every other effect of the same render: the page has the room before it is
+  // asked to scroll into it.
+  useLayoutEffect(() => frame.post('room', { height: pageRoom }), [pageRoom, frame.post]);
+  const pins = usePins({ numbered, places: data.places, ui, frame, flash: toaster.flash });
   const reveal = useReveal(frame, clear);
   useGotoFlash({ ui, dispatch, pins, reveal, post: frame.post });
   const look = useLook(data, seen);
@@ -272,6 +336,7 @@ function App() {
     <${PinLayer} app=${app} pins=${pins} clear=${clear} reveal=${reveal} />
     <div class="layer" ref=${layer}>
       <${Shell} app=${app} />
+      <${BigViewLayer} app=${app} />
       ${
         frame.isAway &&
         html`<button class="away" style=${`top:${clear.top + 8}px`} onClick=${frame.goBack}>This isn't the page under review <u>Back to it</u></button>`

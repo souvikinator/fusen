@@ -1,10 +1,15 @@
+import { BUBBLE_HEIGHT } from './styles.js';
+
 const BAR_MARGIN = 12;
 const BAR_BOTTOM = 16;
 const POP_GAP = 8;
 
-// roomUnder is the empty room the page gets after its end, so its last line can scroll above the bar. It follows the
-// bar's size, not where it sits, so moving the bar never changes the page's length.
-export const roomUnder = (box) => (box ? Math.ceil(box.height) + BAR_BOTTOM + POP_GAP : 0);
+// What the bar keeps clear: itself, and what is docked on it.
+const reachOf = (box) => box.reach ?? box;
+
+// roomUnder is the empty room the page gets after its end, so its last line can scroll above the bar and what is docked
+// on it. It follows their size, not where the bar sits, so moving the bar never changes the page's length.
+export const roomUnder = (box) => (box ? Math.ceil(reachOf(box).height) + BAR_BOTTOM + POP_GAP : 0);
 
 export const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low, high));
 
@@ -79,12 +84,15 @@ export const cardRoom = (scroll, view, clear) => ({
   view: { left: scroll.x, right: scroll.x + view.width, top: scroll.y, bottom: scroll.y + view.height },
 });
 
+// Whether any of a pin's height is in this stretch of the page. A pin stands above its point.
+export const isSeenDown = (pin, top, bottom) => pin.y - PIN_SIZE < bottom && pin.y > top;
+
 // roomBeside is the room a card is fitted into beside its pin: the room in the window while the pin is in the window.
 // Along a direction the pin has scrolled out in, there is no limit, so the card stays beside the pin and the two are
 // still together when the pin is scrolled back.
 function roomBeside(pin, room) {
   const isInAcross = pin.x < room.view.right && pin.x + PIN_SIZE > room.view.left;
-  const isInDown = pin.y - PIN_SIZE < room.view.bottom && pin.y > room.view.top;
+  const isInDown = isSeenDown(pin, room.view.top, room.view.bottom);
   return {
     left: isInAcross ? room.left : -Infinity,
     right: isInAcross ? room.right : Infinity,
@@ -108,6 +116,19 @@ export function cardBox(pin, size, room, side) {
     side: isRight ? 'right' : 'left',
     edge: top < natural ? 'top' : 'bottom',
   };
+}
+
+const BUBBLE_GAP = 8;
+
+// bubbleTop places the Comment button of selected text, which lies from y down to bottom: above it, or under it where
+// there is no room above. While any of the text is in the window, so is the button.
+export function bubbleTop({ y, bottom }, room) {
+  const above = y - BUBBLE_GAP - BUBBLE_HEIGHT;
+  const isSeen = y < room.view.bottom && bottom > room.view.top;
+  if (!isSeen) {
+    return above;
+  }
+  return clamp(above < room.top ? bottom + BUBBLE_GAP : above, room.top, room.bottom - BUBBLE_HEIGHT);
 }
 
 // A pin hides another when it covers more than half of it.
@@ -194,7 +215,7 @@ export function keepClear(box, view) {
   if (!box) {
     return { top: 0, bottom: 0 };
   }
-  const reach = box.reach ?? box;
+  const reach = reachOf(box);
   return isInTopHalf(box, view)
     ? { top: reach.y + reach.height + POP_GAP, bottom: 0 }
     : { top: 0, bottom: view.height - reach.y + POP_GAP };

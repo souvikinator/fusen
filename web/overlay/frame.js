@@ -1,10 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
-import { FRAME_ORIGIN } from './api.js';
+import { commentUrl, FRAME_ORIGIN, IS_ON_LINK, PAGE_API, request, STALE, TAKEN } from './api.js';
 import { cleanPicture } from './changes.js';
-import { cleanAnchor, cleanBubble, cleanChanges, cleanIds, cleanPoints, distance, point, text } from './clean.js';
+import {
+  cleanAnchor,
+  cleanBubble,
+  cleanChanges,
+  cleanIds,
+  cleanMarks,
+  cleanPhoto,
+  cleanPlaces,
+  cleanPoints,
+  cleanRemembered,
+  distance,
+  point,
+  text,
+} from './clean.js';
 import { clamp } from './geometry.js';
 import { SHORTCUT_KEYS } from './keys.js';
+import { photoBook } from './photos.js';
+import { travellingFor } from './sources.js';
+import { NO_SPOTS } from './state.js';
 import { DARKEN } from './styles.js';
+import { ERROR_TOAST_MS } from './util.js';
 
 const frameElement = document.querySelector('#fusen-page');
 
@@ -13,10 +30,8 @@ const target = FRAME_ORIGIN === 'null' ? '*' : FRAME_ORIGIN;
 const PROBE_PATIENCE_MS = 1500;
 const REMEMBER_PATIENCE_MS = 400;
 
-const STATE_MESSAGES = new Set(['threads', 'open', 'mode', 'theme', 'compare', 'room']);
+const STATE_MESSAGES = new Set(['open', 'mode', 'theme', 'compare', 'room']);
 
-// Where the page placed each thread, and the threads whose spot was removed from it.
-const NO_SPOTS = { points: {}, gone: new Set(), isMoving: false };
 const NO_CHANGES = { count: 0, position: -1, isUpdate: false, unpublished: null };
 
 const tell = (type, data = {}) => frameElement.contentWindow?.postMessage({ fusen: type, ...data }, target);
@@ -24,9 +39,64 @@ const tell = (type, data = {}) => frameElement.contentWindow?.postMessage({ fuse
 // Replaces what the frame shows. Setting its src would add a step to the browser's history, which Back then undoes.
 const loadAfresh = () => frameElement.contentWindow.location.replace(frameElement.src);
 
+// Only the owner's laptop tab saves the places the page takes again. fusen refuses those taken on a file that has changed
+// since: the page is then loaded again, and takes them anew.
+async function keepPlaces(places, flash) {
+  if (IS_ON_LINK || !places) {
+    return;
+  }
+  try {
+    const { source, reading, memories, isStood } = places;
+    const content = await travellingFor(source, reading);
+    await request('PUT', `${PAGE_API}/places`, { source, memories, isStood, ...content });
+  } catch (error) {
+    if (error.code === STALE) {
+      return;
+    }
+    flash(`Couldn't save where the pins are: ${error.message}`, ERROR_TOAST_MS);
+  }
+}
+
+const base64Of = async (blob) => {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  return btoa(Array.from(bytes, (byte) => String.fromCodePoint(byte)).join(''));
+};
+
+// A thread's first photo goes on its first message, and each later one into its list of changes.
+function savePhoto({ id, after }, photo) {
+  return after
+    ? request('POST', `${commentUrl(id)}/changes`, { ...photo, after })
+    : request('PUT', `${commentUrl(id)}/photo`, photo);
+}
+
+// Saves the photo the page took, if this tab asked for it: the page's own scripts can post messages too.
+async function keepPhoto(message, { photos, flash }) {
+  const asked = photos.answered(message.ask);
+  if (!asked) {
+    return;
+  }
+  const problem = text(message.problem, 200);
+  if (problem !== undefined) {
+    flash(`Couldn't take the photo: ${problem}`, ERROR_TOAST_MS);
+  }
+  const photo = cleanPhoto(message.photo);
+  if (!photo) {
+    return;
+  }
+  try {
+    const image = await base64Of(photo.image);
+    await savePhoto(asked, { ...photo, image });
+  } catch (error) {
+    if (error.code === TAKEN) {
+      return;
+    }
+    flash(`Couldn't save the photo: ${error.message}`, ERROR_TOAST_MS);
+  }
+}
+
 const heard = (shell) => ({
   ready: (message) => {
-    shell.become('ready');
+    shell.become('ready', { source: text(message.source, 64), load: text(message.load, 64) });
     const title = text(message.title, 200);
     if (title) {
       document.title = `${title} · fusen`;
@@ -36,7 +106,13 @@ const heard = (shell) => ({
   leave: () => shell.become('loading'),
   points: (message) => {
     const points = cleanPoints(message.points, message.missing);
-    shell.setSpots({ points, gone: cleanIds(message.gone), isMoving: message.isMoving === true });
+    shell.setSpots({
+      points,
+      marks: cleanMarks(message.marks),
+      away: cleanIds(message.away),
+      gone: cleanIds(message.gone),
+      isMoving: message.isMoving === true,
+    });
     shell.dispatch({ type: 'draftPlaced', points });
     shell.setReach(distance(message.reach));
     shell.moveTo(point(message.scroll));
@@ -48,9 +124,11 @@ const heard = (shell) => ({
   },
   pin: (message) => {
     const at = point(message);
-    if (at) {
-      shell.dispatch({ type: 'pin', composer: { anchor: cleanAnchor(message.anchor), ...at } });
+    if (!at) {
+      return;
     }
+    const composer = { anchor: cleanAnchor(message.anchor), ...cleanRemembered(message), ...at };
+    shell.dispatch({ type: 'pin', composer });
   },
   selection: (message) => shell.dispatch({ type: 'selection', bubble: cleanBubble(message.bubble) }),
   click: () => shell.dispatch({ type: 'pageClick' }),
@@ -64,6 +142,8 @@ const heard = (shell) => ({
   },
   changes: (message) => shell.setChanges(cleanChanges(message)),
   picture: (message) => shell.onPicture(cleanPicture(message.picture)),
+  places: (message) => void keepPlaces(cleanPlaces(message), shell.flash),
+  photo: (message) => void keepPhoto(message, shell),
 });
 
 function listen(handlers) {
@@ -194,18 +274,22 @@ function useLoading({ post, isReadyNow, takePicture, toMark }) {
   return { showEdit, catchUp, showNewVersion };
 }
 
-export function useFrame(dispatch) {
+export function useFrame(dispatch, flash) {
   const [status, setStatus] = useState('loading');
   const statusNow = useRef(status);
   const wasAnswered = useRef(false);
   const [spots, setSpots] = useState(NO_SPOTS);
   const [changes, setChanges] = useState(NO_CHANGES);
-  const [loads, setLoads] = useState(0);
+  // The name of the load of the page that shows, or showed last.
+  const [pageLoad, setPageLoad] = useState(null);
+  // The state of the page's source that the page shows, as it says itself; null while it isn't ready.
+  const [source, setSource] = useState(null);
   const { scroll, scrollerRef, landing, moveTo, setReach, land, scrollFor } = useScroller();
   const sent = useRef(new Map());
   const toMark = useRef(null);
   const isReadyNow = useCallback(() => statusNow.current === 'ready', []);
   const { takePicture, onPicture } = usePicture(isReadyNow);
+  const [photos] = useState(photoBook);
 
   const post = useCallback((type, data = {}) => {
     if (STATE_MESSAGES.has(type)) {
@@ -215,12 +299,13 @@ export function useFrame(dispatch) {
   }, []);
 
   useEffect(() => {
-    const become = (next) => {
+    const become = (next, shown = null) => {
       statusNow.current = next;
       setStatus(next);
+      setSource(shown?.source ?? null);
       if (next === 'ready') {
         wasAnswered.current = true;
-        setLoads((count) => count + 1);
+        setPageLoad(shown.load);
       } else {
         setSpots(NO_SPOTS);
         setChanges(NO_CHANGES);
@@ -229,20 +314,21 @@ export function useFrame(dispatch) {
     };
     const replay = () => replayTo(sent.current, toMark);
     const stopListening = listen(
-      heard({ dispatch, become, replay, moveTo, setReach, land, setSpots, setChanges, onPicture }),
+      heard({ dispatch, become, replay, moveTo, setReach, land, setSpots, setChanges, onPicture, flash, photos }),
     );
     const stopGreeting = greet(wasAnswered, () => become('away'));
     return () => {
       stopListening();
       stopGreeting();
     };
-  }, [dispatch, moveTo, setReach, land, onPicture]);
+  }, [dispatch, moveTo, setReach, land, onPicture, flash, photos]);
 
   const loading = useLoading({ post, isReadyNow, takePicture, toMark });
 
   return {
     isReady: status === 'ready',
-    loads,
+    pageLoad,
+    source,
     isAway: status === 'away',
     spots,
     changes,
@@ -251,6 +337,7 @@ export function useFrame(dispatch) {
     landing,
     scrollFor,
     post,
+    photos,
     takePicture,
     ...loading,
     goBack: loadAfresh,

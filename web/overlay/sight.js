@@ -2,38 +2,38 @@ import { elementOfHit, textIndex } from './anchors.js';
 import { scrollBoxesTo } from './boxes.js';
 import { clickAgain } from './opens.js';
 import { revealElement } from './reveal.js';
-import { findSpot, sightOf } from './spots.js';
+import { sightOf } from './spots.js';
 
 const SCROLLED_BY_PERSON = new Set(['auto', 'scroll']);
 const SCROLLED_BY_PAGE_TOO = new Set(['auto', 'scroll', 'hidden']);
 const EDGE_MARGIN = 24;
 const SCROLL_TRIES = 3;
 
-function lookFor(anchor, doc) {
-  const hit = findSpot(anchor, textIndex(doc));
+function lookFor(anchor, doc, find) {
+  const hit = find(textIndex(doc));
   return hit ? { hit, ...sightOf(hit, anchor) } : null;
 }
 
-function scrollToSpot(anchor, doc, overflows) {
+function scrollToSpot(look, overflows) {
   for (let tries = 0; tries < SCROLL_TRIES; tries++) {
-    const spot = lookFor(anchor, doc);
+    const spot = look();
     if (!spot?.isDrawn || !scrollBoxesTo(spot.lying, spot.held, { overflows, margin: EDGE_MARGIN })) {
       return;
     }
   }
 }
 
-function isSeenAfterScrolling(anchor, doc) {
-  if (lookFor(anchor, doc)?.isSeen) {
+function isSeenAfterScrolling(look) {
+  if (look()?.isSeen) {
     return true;
   }
-  scrollToSpot(anchor, doc, SCROLLED_BY_PERSON);
-  return lookFor(anchor, doc)?.isSeen === true;
+  scrollToSpot(look, SCROLLED_BY_PERSON);
+  return look()?.isSeen === true;
 }
 
-function openersOf(anchor, doc) {
+function openersOf(anchor, doc, look) {
   const declared = () => {
-    const spot = lookFor(anchor, doc);
+    const spot = look();
     if (spot) {
       revealElement(elementOfHit(spot.hit));
     }
@@ -42,16 +42,18 @@ function openersOf(anchor, doc) {
   return [declared, ...remembered];
 }
 
-export async function bringIntoSight(anchor, doc, settle) {
-  if (isSeenAfterScrolling(anchor, doc)) {
+// find looks for the comment's thing on the page as it is at that moment.
+export async function bringIntoSight(anchor, doc, find, settle) {
+  const look = () => lookFor(anchor, doc, find);
+  if (isSeenAfterScrolling(look)) {
     return;
   }
-  for (const open of openersOf(anchor, doc)) {
+  for (const open of openersOf(anchor, doc, look)) {
     open();
     await settle();
-    if (isSeenAfterScrolling(anchor, doc)) {
+    if (isSeenAfterScrolling(look)) {
       return;
     }
   }
-  scrollToSpot(anchor, doc, SCROLLED_BY_PAGE_TOO);
+  scrollToSpot(look, SCROLLED_BY_PAGE_TOO);
 }

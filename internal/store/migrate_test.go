@@ -69,11 +69,11 @@ func TestOpenUpgradesAPageFileOnce(t *testing.T) {
 	t.Parallel()
 	s, home := newStore(t)
 	page := mustOpenPage(t, s, "/x/a.html")
-	upgrades := []step{func(d *state) {
+	upgrades := append(slices.Clone(steps), func(d *state) {
 		for _, page := range d.Pages {
 			page.Title += ", upgraded"
 		}
-	}}
+	})
 	for range 2 {
 		reopened, err := openWith(home, nil, upgrades)
 		if err != nil {
@@ -81,7 +81,7 @@ func TestOpenUpgradesAPageFileOnce(t *testing.T) {
 		}
 		upgraded, _ := reopened.Page(page.ID)
 		saved := readFile(t, pageFileOf(home, page.ID))
-		if upgraded.Title != page.Title+", upgraded" || !strings.Contains(saved, upgraded.Title) || !strings.Contains(saved, `"format": 4`) {
+		if upgraded.Title != page.Title+", upgraded" || !strings.Contains(saved, upgraded.Title) || !strings.Contains(saved, `"format": 5`) {
 			t.Fatalf("title = %q, saved file = %s", upgraded.Title, saved)
 		}
 	}
@@ -96,7 +96,7 @@ func TestOpenSetsAsideAPageOfNoRelease(t *testing.T) {
 	s, home := newStore(t)
 	page := mustOpenPage(t, s, "/x/a.html")
 	file := pageFileOf(home, page.ID)
-	unknown := strings.Replace(readFile(t, file), `"format": 3`, `"format": 2`, 1)
+	unknown := strings.Replace(readFile(t, file), `"format": 4`, `"format": 2`, 1)
 	err := os.WriteFile(file, []byte(unknown), safefile.PrivateFile)
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +142,30 @@ func TestOpenWithoutDataDoesNotCreateAnything(t *testing.T) {
 		t.Fatal(err)
 	}
 	entries, dirErr := os.ReadDir(home)
-	if dirErr != nil || len(entries) != 0 || s.data.Format != 3 {
+	if dirErr != nil || len(entries) != 0 || s.data.Format != 4 {
 		t.Fatalf("entries=%v err=%v format=%d", entries, dirErr, s.data.Format)
+	}
+}
+
+func TestAVersionSavedBeforeSourcesTakesItsChecksumAsItsSource(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	old, err := openWith(home, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := mustOpenPage(t, old, "/x/a.html")
+	_, _, err = old.AddVersion(NewVersion{PageID: page.ID, HTML: []byte("<p>x</p>"), Checksum: "abc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	upgraded, err := Open(home, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, _ := upgraded.LatestVersion(page.ID)
+	saved := readFile(t, pageFileOf(home, page.ID))
+	if version.Source != "abc" || !strings.Contains(saved, `"source": "abc"`) || !strings.Contains(saved, `"format": 4`) {
+		t.Fatalf("source = %q, saved file = %s", version.Source, saved)
 	}
 }

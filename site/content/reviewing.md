@@ -17,8 +17,8 @@ aliases: ["/toolbar/"]
 ### Point at something
 
 Select some text. Or press <kbd>C</kbd> and click anything: a chart, a table cell, a button. Your
-comment stays on that spot, even when the page changes. If that part is removed, the pin goes away. The
-comment stays in the [Comments list](#the-comments-list), with a note that its part is gone.
+comment stays on that spot, even when the page changes. If that part is removed or moved elsewhere, a dashed
+pin stays where it was, and the [Comments list](#the-comments-list) says so.
 
 </li>
 <li>

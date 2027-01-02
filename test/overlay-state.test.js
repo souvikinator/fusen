@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { newPositions } from '../web/overlay/diff.js';
 import {
   barBox,
+  bubbleTop,
   cardBox,
   cardRoom,
   centredCard,
@@ -20,6 +21,7 @@ import {
   spotOf,
   unionOf,
 } from '../web/overlay/geometry.js';
+import { BUBBLE_HEIGHT } from '../web/overlay/styles.js';
 import { firstLine } from '../web/overlay/markdown.js';
 import deletionCases from './rules/deletions.json' with { type: 'json' };
 import {
@@ -38,7 +40,6 @@ import {
   placeOf,
   initialUi,
   isSiteOnBar,
-  isSpotGone,
   isUnanswered,
   isUnread,
   laneGroups,
@@ -51,6 +52,7 @@ import {
   pinTone,
   removalNote,
   seenAll,
+  spotChange,
   spotNote,
   threadState,
   updateNews,
@@ -127,15 +129,37 @@ test('clicking a pin toggles its popover and closes the composer and panel', () 
   assert.equal(uiReducer(opened, { type: 'togglePopover', id: 'c_2' }).openId, 'c_2');
 });
 
-test('posting closes the composer and leaves the Comment tool', () => {
-  const posted = uiReducer({ ...initialUi, mode: 'comment', composer }, { type: 'posted' });
-  assert.deepEqual([posted.composer, posted.mode], [null, 'browse']);
+const commenting = { ...initialUi, mode: 'comment' };
+const sent = (state) => ({ type: 'posted', composer: state.composer });
+
+test('posting closes the composer and leaves the Comment tool, also after the composer moved', () => {
+  const writing = uiReducer(commenting, { type: 'pin', composer });
+  const moved = uiReducer(writing, { type: 'pin', composer: { ...composer, x: 30 } });
+  for (const state of [writing, moved]) {
+    const posted = uiReducer(state, sent(writing));
+    assert.deepEqual([posted.composer, posted.mode], [null, 'browse']);
+  }
+});
+
+test('a comment that is posted leaves alone the next one, started while it was on its way', () => {
+  const writing = uiReducer(commenting, { type: 'pin', composer });
+  const closed = uiReducer(writing, { type: 'closePopovers' });
+  const next = uiReducer(closed, { type: 'pin', composer });
+  assert.equal(uiReducer(next, sent(writing)), next);
+  assert.equal(uiReducer(closed, sent(writing)).mode, 'browse', 'it puts the tool away that it was made with');
+});
+
+test('a comment on selected text that is posted leaves the Comment tool as it is', () => {
+  const writing = uiReducer(initialUi, { type: 'comment', composer });
+  const again = uiReducer(writing, { type: 'mode', mode: 'comment' });
+  assert.deepEqual([writing.mode, uiReducer(again, sent(writing)).mode], ['browse', 'comment']);
 });
 
 test('the selection bubble hands over to the composer', () => {
   const state = uiReducer(initialUi, { type: 'selection', bubble: { anchor: 'a' } });
   const next = uiReducer(state, { type: 'comment', composer });
-  assert.deepEqual([next.bubble, next.composer], [null, composer]);
+  assert.equal(next.bubble, null);
+  assert.deepEqual(next.composer, { ...composer, began: 1, isByTool: false });
 });
 
 test('opening a thread, a panel or the Comment tool takes the selection bubble away', () => {
@@ -156,14 +180,14 @@ test('opening a thread, a panel or the Comment tool takes the selection bubble a
 test('a page posting "pin" gets a comment box only while the Comment tool is on', () => {
   const pin = { type: 'pin', composer };
   assert.equal(uiReducer(initialUi, pin).composer, null);
-  assert.equal(uiReducer({ ...initialUi, mode: 'comment' }, pin).composer, composer);
+  assert.deepEqual(uiReducer(commenting, pin).composer, { ...composer, began: 1, isByTool: true });
 });
 
 test('a second "pin" moves the comment box that is open to the new spot, and the Comment tool stays on', () => {
   const placing = uiReducer({ ...initialUi, mode: 'comment' }, { type: 'pin', composer });
   const elsewhere = { anchor: { quote: 'somewhere else' }, x: 1, y: 2 };
   const moved = uiReducer(placing, { type: 'pin', composer: elsewhere });
-  assert.deepEqual([moved.composer, moved.mode], [elsewhere, 'comment']);
+  assert.deepEqual([moved.composer, moved.mode], [{ ...elsewhere, began: 1, isByTool: true }, 'comment']);
 });
 
 test('a comment being written goes where the page says its spot is, and stays when the page says nothing of it', () => {
@@ -397,6 +421,15 @@ test('the owner and guests give the threads guests see the same numbers', () => 
   const later = thread(say('c_5', 8));
   assert.deepEqual(numbersOf([asked, open, gone, kept, later]), ['1:c_2', '2:c_4', '3:c_5', '4:c_1', '5:c_3']);
   assert.deepEqual(numbersOf([open, kept, later]), ['1:c_2', '2:c_4', '3:c_5'], 'what a guest gets');
+});
+
+test('a thread that is not published is numbered after those guests see, so theirs are the owner’s too', () => {
+  const held = thread(say('c_1', 1, { isHeld: true }));
+  const told = thread(say('c_2', 2));
+  const published = thread(say('c_1', 1));
+  assert.deepEqual(numbersOf([held, told]), ['1:c_2', '2:c_1']);
+  assert.deepEqual(numbersOf([told]), ['1:c_2'], 'what a guest gets');
+  assert.deepEqual(numbersOf([published, told]), ['1:c_1', '2:c_2'], 'published, by when it was started');
 });
 
 test('names on comments depend on who is looking', () => {
@@ -684,22 +717,71 @@ test('a card with no pin sits at the top of the room, in the middle, and may be 
   assert.equal(fitCard({ width: 5000, height: 300 }, ROOM, null).width, ROOM.right - ROOM.left);
 });
 
-test('a spot that was removed from the page is told apart from one that is hidden on it', () => {
+test('the Comment button stands above the selected text, or under it where there is no room above', () => {
+  const above = bubbleTop({ y: 300, bottom: 325 }, ROOM);
+  assert.ok(above < 300 && above > 250);
+  const under = bubbleTop({ y: 0, bottom: 25 }, ROOM);
+  assert.equal(under - 25, 300 - above - BUBBLE_HEIGHT, 'as far under it as above it');
+  const underBar = cardRoom({ x: 0, y: 0 }, WINDOW, { top: 64, bottom: 0 });
+  assert.ok(bubbleTop({ y: 80, bottom: 105 }, underBar) > 105, 'the bar takes the room above');
+});
+
+test('the Comment button is in the window while any of the selected text is', () => {
+  const scrolled = cardRoom({ x: 0, y: 1000 }, WINDOW, { top: 0, bottom: 68 });
+  const isIn = (top) => top >= scrolled.top && top + BUBBLE_HEIGHT <= scrolled.bottom;
+  assert.ok(isIn(bubbleTop({ y: 900, bottom: 1900 }, scrolled)), 'text that fills the window');
+  assert.ok(isIn(bubbleTop({ y: 1780, bottom: 1805 }, scrolled)), 'text beside the bar');
+  const away = bubbleTop({ y: 300, bottom: 325 }, scrolled);
+  assert.ok(away < 300, 'text that is scrolled away keeps it');
+});
+
+const spotsOf = ({ points = {}, gone = [], away = [], marks = {} } = {}) => ({
+  points,
+  gone: new Set(gone),
+  away: new Set(away),
+  marks: new Map(Object.entries(marks)),
+});
+
+// A note that says something broke or changed, and one that only says where the comment is.
+const warning = (words) => ({ words, isWarning: true });
+const quiet = (words) => ({ words, isWarning: false });
+
+test('a spot that the page can’t find is told apart from one that is hidden on it', () => {
   const onText = { id: 'c_1', anchor: { quote: 'The new retry line' } };
   const onElement = { id: 'c_1', anchor: { selector: '#chart' } };
   const onPage = { id: 'c_1', anchor: null };
-  const removed = { points: { c_1: null }, gone: new Set(['c_1']) };
-  const hidden = { points: { c_1: null }, gone: new Set() };
+  const lost = spotsOf({ points: { c_1: null }, gone: ['c_1'] });
+  const hidden = spotsOf({ points: { c_1: null } });
   for (const onSpot of [onText, onElement]) {
-    assert.equal(isSpotGone(onSpot, removed), true);
-    assert.equal(spotNote(onSpot, removed), 'Can’t find this part on the page anymore');
-    assert.equal(isSpotGone(onSpot, hidden), false);
-    assert.equal(spotNote(onSpot, hidden), 'Its spot isn’t on the page now');
+    assert.deepEqual(spotNote(onSpot, lost), warning('Can’t find this part on the page anymore'));
+    assert.equal(spotChange(onSpot, lost), 'Can’t find this part on the page anymore');
+    assert.deepEqual(spotNote(onSpot, hidden), quiet('Its spot isn’t on the page now'));
+    assert.equal(spotChange(onSpot, hidden), '', 'the list says nothing about a spot that is only out of sight');
   }
-  assert.equal(spotNote(onText, { points: {}, gone: new Set() }), '', 'not looked for yet');
-  assert.equal(spotNote(onText, { points: { c_1: { x: 1, y: 2 } }, gone: new Set() }), '');
-  assert.equal(isSpotGone(onPage, removed), false, 'a comment on the page as a whole has no spot');
-  assert.equal(spotNote(onPage, removed), '');
+  assert.equal(spotNote(onText, spotsOf()), null, 'not looked for yet');
+  assert.equal(spotNote(onText, spotsOf({ points: { c_1: { x: 1, y: 2 } } })), null);
+  assert.equal(spotNote(onPage, lost), null, 'a comment on the page as a whole has no spot');
+  assert.equal(spotChange(onPage, lost), '');
+});
+
+test('a spot on another screen, and one that changed, say so whether or not they are in sight', () => {
+  const onText = { id: 'c_1', anchor: { quote: 'The new retry line' } };
+  const away = spotsOf({ points: { c_1: null }, away: ['c_1'] });
+  assert.deepEqual(spotNote(onText, away), quiet('On another screen of this page'));
+  assert.equal(spotChange(onText, away), 'On another screen of this page');
+  const notes = {
+    removed: 'This part was removed or moved',
+    changed: 'This part changed since the comment',
+    unsure: 'Another copy of this part was added or removed, so it may be about the one beside it',
+  };
+  for (const [mark, words] of Object.entries(notes)) {
+    const placed = spotsOf({ points: { c_1: { x: 1, y: 2 } }, marks: { c_1: mark } });
+    assert.deepEqual(spotNote(onText, placed), warning(words));
+    assert.equal(spotChange(onText, placed), words);
+    const outOfSight = spotsOf({ points: { c_1: null }, marks: { c_1: mark } });
+    assert.deepEqual(spotNote(onText, outOfSight), warning(words), 'out of sight');
+  }
+  assert.equal(spotChange({ id: 'c_2', anchor: onText.anchor }, away), '', 'another comment');
 });
 
 test("a card sits on the pin's right, level with it, and grows away from it and down", () => {
@@ -833,4 +915,16 @@ test('the page gets room for the bar under its end, the same wherever the bar si
   const atTop = { ...atBottom, y: 12 };
   assert.equal(roomUnder(atBottom), 44 + 16 + 8);
   assert.equal(roomUnder(atTop), roomUnder(atBottom), 'moving the bar never changes the length of the page');
+  const withSheet = { ...atBottom, reach: { ...atBottom, y: atBottom.y - 300, height: atBottom.height + 300 } };
+  assert.equal(roomUnder(withSheet), 344 + 16 + 8, 'as much room as the bar and what is docked on it keep clear');
+});
+
+test('Escape closes the big view of a thread’s photos before the thread, and closing the thread closes both', () => {
+  const open = uiReducer({ ...initialUi, openId: 'c1' }, { type: 'viewBig', change: 2 });
+  assert.equal(open.bigChange, 2);
+  const shut = uiReducer(open, { type: 'key', key: 'Escape' });
+  assert.deepEqual([shut.bigChange, shut.openId], [null, 'c1']);
+  assert.equal(uiReducer(open, { type: 'closeBig' }).openId, 'c1');
+  assert.equal(uiReducer(open, { type: 'togglePopover', id: 'c2' }).bigChange, null);
+  assert.equal(uiReducer(open, { type: 'closePopovers' }).bigChange, null);
 });

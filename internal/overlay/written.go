@@ -15,9 +15,9 @@ import (
 
 // Written says what each part of a page reads in its file, before any script runs, so the probe can tell an edit from
 // what the page changes by itself. It is a JSON tree along the page's elements, from the body down: each is
-// [place among its siblings, fingerprint of what the file says there, ...the elements in it]. The fingerprint is 0 for
-// an element changes aren't marked on, and one that has no part in it at all is left out. The tree is empty for a page
-// without scripts of its own, which changes nothing by itself.
+// [place among its siblings, fingerprint of what the file says there, ...the elements in it]. Every element is in it, so
+// the probe also knows which elements a script added; the fingerprint is 0 for one that changes aren't marked on. The
+// tree is empty for a page without scripts of its own, which changes nothing by itself.
 func Written(page []byte) (string, error) {
 	// The probe's own script is in the tree the browser builds, so it is in this one.
 	root, err := html.Parse(bytes.NewReader(insertLast(page, []byte("<script></script>"))))
@@ -51,9 +51,6 @@ func partsAt(element *html.Node, place int) string {
 		}
 	}
 	isBlock := slices.Contains(web.Blocks(), element.Data)
-	if !isBlock && inner.Len() == 0 {
-		return ""
-	}
 	var said uint32
 	if isBlock {
 		said = fingerprint(element)

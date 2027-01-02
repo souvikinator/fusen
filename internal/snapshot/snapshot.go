@@ -4,9 +4,7 @@ package snapshot
 import (
 	"bytes"
 	"cmp"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -32,28 +30,36 @@ var ErrTooBig = fmt.Errorf("the page with its files is too big to publish (over 
 
 // Result is a frozen page and what went into it.
 type Result struct {
-	HTML     []byte   `json:"-"`
-	Checksum string   `json:"checksum"`
-	Bytes    int      `json:"bytes"`
-	Inlined  []string `json:"inlined"`
-	Skipped  []string `json:"skipped"`
-	Secrets  []string `json:"secrets"`
+	HTML     []byte `json:"-"`
+	Checksum string `json:"checksum"`
+	// Source is the Fingerprint of what was packed.
+	Source  string   `json:"source"`
+	Bytes   int      `json:"bytes"`
+	Inlined []string `json:"inlined"`
+	Skipped []string `json:"skipped"`
+	Secrets []string `json:"secrets"`
 }
 
 const (
 	srcAttr  = "src"
 	hrefAttr = "href"
+	linkTag  = "link"
+	imgTag   = "img"
 	cssType  = "text/css"
 	oggType  = "audio/ogg"
 )
 
+// pictureAttr keeps the address a picture has in the page beside its file in the shared copy: the overlay tells by it
+// whether a commented picture is still the same one, on the laptop and on a link alike.
+const pictureAttr = "data-fusen-src"
+
 var inlinable = map[string][]string{
-	"img":    {srcAttr},
+	imgTag:   {srcAttr},
 	"source": {srcAttr},
 	"video":  {srcAttr, "poster"},
 	"audio":  {srcAttr},
 	"script": {srcAttr},
-	"link":   {hrefAttr},
+	linkTag:  {hrefAttr},
 	"input":  {srcAttr},
 	"image":  {hrefAttr, "xlink:href"},
 }
@@ -63,7 +69,7 @@ var inlinable = map[string][]string{
 var frameTags = []string{"iframe", "frame"}
 
 // srcsetTags offer the browser several files for one picture, to choose from by screen.
-var srcsetTags = []string{"img", "source"}
+var srcsetTags = []string{imgTag, "source"}
 
 var addresses = map[string][]string{
 	"a":      {hrefAttr},
@@ -94,9 +100,12 @@ func Build(file string) (Result, error) {
 	if len(out) > maxTotalBytes {
 		return Result{}, ErrTooBig
 	}
-	sum := sha256.Sum256(out)
+	source, err := Fingerprint(page, filepath.Dir(file))
+	if err != nil {
+		return Result{}, err
+	}
 	return Result{
-		HTML: out, Checksum: hex.EncodeToString(sum[:]), Bytes: len(out),
+		HTML: out, Checksum: Checksum(out), Source: source, Bytes: len(out),
 		Inlined: nonNil(b.inlined), Skipped: nonNil(b.skipped), Secrets: nonNil(b.secrets),
 	}, nil
 }
@@ -158,20 +167,28 @@ func (b *builder) token(tokens *html.Tokenizer, kind html.TokenType, inStyle boo
 
 func (b *builder) inlineTag(token *html.Token) (bool, error) {
 	attrs := inlinable[token.Data]
-	if token.Data == "link" && !isInlinableLink(token) {
+	if token.Data == linkTag && !isInlinableLink(token) {
 		attrs = nil
 	}
 	changed := false
+	picture := ""
 	for i := range token.Attr {
 		attr := &token.Attr[i]
 		value, err := b.packedValue(token.Data, attrs, attr)
 		if err != nil {
 			return false, err
 		}
-		if value != attr.Val {
-			attr.Val = value
-			changed = true
+		if value == attr.Val {
+			continue
 		}
+		if token.Data == imgTag && attr.Key == srcAttr {
+			picture = attr.Val
+		}
+		attr.Val = value
+		changed = true
+	}
+	if picture != "" {
+		token.Attr = append(token.Attr, html.Attribute{Key: pictureAttr, Val: picture})
 	}
 	return changed, nil
 }
@@ -223,15 +240,18 @@ func addOnce(list []string, item string) []string {
 	return append(list, item)
 }
 
+const stylesheetRel = "stylesheet"
+
+var inlinableRels = []string{stylesheetRel, "icon", "apple-touch-icon"}
+
 func isInlinableLink(token *html.Token) bool {
+	return slices.ContainsFunc(inlinableRels, func(rel string) bool { return hasRel(token, rel) })
+}
+
+func hasRel(token *html.Token, rel string) bool {
 	for _, attr := range token.Attr {
-		if attr.Key != "rel" {
-			continue
-		}
-		for rel := range strings.FieldsSeq(strings.ToLower(attr.Val)) {
-			if rel == "stylesheet" || rel == "icon" || rel == "apple-touch-icon" {
-				return true
-			}
+		if attr.Key == "rel" && slices.Contains(strings.Fields(strings.ToLower(attr.Val)), rel) {
+			return true
 		}
 	}
 	return false
@@ -381,7 +401,7 @@ func IsHidden(rel string) bool {
 }
 
 var mediaTypes = map[string]string{
-	".html": "text/html", ".htm": "text/html", ".css": cssType, ".js": "text/javascript", ".mjs": "text/javascript",
+	".html": htmlType, ".htm": htmlType, ".css": cssType, ".js": "text/javascript", ".mjs": "text/javascript",
 	".json": "application/json", ".txt": "text/plain", ".csv": "text/csv", ".pdf": "application/pdf",
 	".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 	".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif", ".ico": "image/x-icon",

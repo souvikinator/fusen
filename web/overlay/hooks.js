@@ -13,6 +13,7 @@ import {
 import { PICTURE_FORMAT } from './changes.js';
 import { mountPoint } from './host.js';
 import { listen } from './live.js';
+import { sendPlaced } from './sources.js';
 import { MODES } from './state.js';
 import { readJson, readStored, writeJson, writeStored } from './storage.js';
 import { wantsDark } from './theme.js';
@@ -39,7 +40,7 @@ function useNewest(url, first = null) {
 
 const withName = (url, name) => (name ? `${url}?name=${encodeURIComponent(name)}` : url);
 
-const NO_PAGE = { page: null, threads: [], people: [], agent: { state: 'offline' } };
+const NO_PAGE = { page: null, threads: [], places: {}, people: [], agent: { state: 'offline' } };
 
 export function usePageData({ onNewVersion, onServerBack, onServerVersion, flash, name }) {
   const [data, ask] = useNewest(PAGE_API, SHIPPED_VIEW ?? NO_PAGE);
@@ -253,9 +254,9 @@ export function useOverview() {
   return { overview, problem: failure?.message ?? '', isLost: failure instanceof UnreachableError, reload };
 }
 
-// The sharing state is asked for at the start, each time the page loads (loads: its file may have changed), when Share
-// opens, and whenever the server says the page is shared differently now (news).
-export function useSharingState({ isOpen, news, loads, flash }) {
+// The sharing state is asked for at the start, each time the page loads (pageLoad: its file may have changed), when
+// Share opens, and whenever the server says the page is shared differently now (news).
+export function useSharingState({ isOpen, news, pageLoad, flash }) {
   const [state, ask] = useNewest(`${PAGE_API}/sharing`);
   const load = useCallback(async () => {
     try {
@@ -274,7 +275,7 @@ export function useSharingState({ isOpen, news, loads, flash }) {
   }, [isOpen, load]);
   useEffect(() => {
     void load();
-  }, [news, loads, load]);
+  }, [news, pageLoad, load]);
   return { state, load };
 }
 
@@ -305,7 +306,7 @@ export function useShortcuts(dispatch) {
   }, [dispatch]);
 }
 
-export function usePageActions({ reload, dispatch, flash, clearSelection, onAsked }) {
+export function usePageActions({ reload, dispatch, flash, clearSelection, onAsked, onPosted, copy, source }) {
   return useMemo(() => {
     const action =
       (work) =>
@@ -327,16 +328,22 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
     const signed = (comment, name) => (IS_GUEST ? { ...comment, name } : comment);
     const say = async (comment, mode) => {
       const asked = MODES[mode].request;
-      await request('POST', `${PAGE_API}/comments`, { ...comment, ...asked });
+      const added = await request('POST', `${PAGE_API}/comments`, { ...comment, ...asked });
       if (asked.ask) {
         onAsked();
       }
+      return added.comment;
     };
 
     return {
-      post: action(async (body, anchor, name, mode) => {
-        await say(signed({ body, anchor }, name), mode);
-        dispatch({ type: 'posted' });
+      post: action(async (body, composer, name, mode) => {
+        const { anchor, place, reading } = composer;
+        // The state an author's tab shows says whether their thread is ahead of the published copy. A link's is not.
+        const shown = IS_ON_LINK ? undefined : source;
+        const send = (placed) => say(signed({ body, anchor, source: shown, ...placed }, name), mode);
+        const { id } = await sendPlaced(send, { place, reading }, copy);
+        onPosted(id, source);
+        dispatch({ type: 'posted', composer });
         clearSelection();
       }),
       reply: action((id, body, mode, name) => say(signed({ body, parentId: id }, name), mode)),
@@ -353,6 +360,7 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
         await request('POST', `${commentUrl(id)}/public`);
         flash('Everyone on the link sees it now');
       }),
+      viewBig: (change) => dispatch({ type: 'viewBig', change }),
       remove: action(async (id, plan) => {
         await request('DELETE', commentUrl(id));
         if (!plan.wholeThread) {
@@ -362,5 +370,5 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
         flash('Thread deleted');
       }),
     };
-  }, [reload, dispatch, flash, clearSelection, onAsked]);
+  }, [reload, dispatch, flash, clearSelection, onAsked, onPosted, copy, source]);
 }

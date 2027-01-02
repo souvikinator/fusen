@@ -236,9 +236,7 @@ func (g *guest) request(method, path string, body any) (status int, data []byte)
 
 type guestViewBody struct {
 	Threads []guestThread `json:"threads"`
-	Version struct {
-		Number int `json:"number"`
-	} `json:"version"`
+	Version seenVersion   `json:"version"`
 }
 
 func (g *guest) view() guestViewBody {

@@ -5,6 +5,7 @@ import { useMeasuredHeight, useStill } from './hooks.js';
 import { Icon } from './icons.js';
 import { firstLine } from './markdown.js';
 import { RowConfirm, RowDelete, useRemoval } from './removal.js';
+import { Shot, ShotTag, useShot, useShownMessage } from './shot.js';
 import {
   authorLabel,
   bodyOf,
@@ -30,7 +31,7 @@ const KEY_GROWTH = {
   ArrowUp: { x: 0, y: -RESIZE_STEP },
 };
 
-const roomFor = (scroll, clear) => cardRoom(scroll, { width: innerWidth, height: innerHeight }, clear);
+export const roomFor = (scroll, clear) => cardRoom(scroll, { width: innerWidth, height: innerHeight }, clear);
 
 const boxStyle = (box, isSized) =>
   isSized ? `${placeAt(box.left, box.top)}; width:${box.width}px; height:${box.height}px` : placeAt(box.left, box.top);
@@ -109,9 +110,10 @@ export const Avatar = ({ author, name }) => html`
 
 const TypeRow = () => html`<div class="typerow" role="status"><span>Agent is writing</span><i /><i /><i /></div>`;
 
-const rowClass = (comment, removal) =>
+const rowClass = (comment, removal, isShown) =>
   [
     'msg',
+    isShown && 'shown',
     removal.canDelete(comment.id) && 'can',
     removal.isMarked(comment.id) && 'doomed',
     removal.isPicked(comment.id) && 'selected',
@@ -123,10 +125,11 @@ const rowClass = (comment, removal) =>
 function Message({ comment, view, removal, onReveal }) {
   const name = authorLabel(comment, view.viewer);
   const canReveal = view.viewer !== 'guest' && comment.private && comment.author === 'agent';
+  const { row, isShown } = useShownMessage(view.shot, comment);
   return html`
-    <div class=${rowClass(comment, removal)} onClick=${(event) => removal.onTap(event, comment.id)}>
+    <div class=${rowClass(comment, removal, isShown)} ref=${row} onClick=${(event) => removal.onTap(event, comment.id)}>
       <${Avatar} author=${comment.author} name=${name} />
-      <div class="who">${name}<span class="meta">${timeAgo(comment.createdAt)}</span>${view.isNew(comment) && html`<span class="ndot" aria-label="New" />`}</div>
+      <div class="who">${name}<span class="meta">${timeAgo(comment.createdAt)}</span>${view.isNew(comment) && html`<span class="ndot" aria-label="New" />`}<${ShotTag} shot=${view.shot} comment=${comment} /></div>
       <div class="body md"><${Markdown} text=${bodyOf(comment)} /></div>
       <div class="racts">
         ${canReveal && html`<button class="mini" onClick=${() => onReveal(comment.id)}>Make public</button>`}
@@ -345,14 +348,16 @@ function ThreadContent({ thread, number, look, guest, actions, byTap, spotNote, 
   const nameInput = useRef();
   const textInput = useRef();
   const isNew = useNewSince(look.lastSeenOf(thread.id), look.viewer);
-  const view = { ...look, isNew };
+  const shot = useShot(thread);
+  const view = { ...look, isNew, shot };
   const removal = useRemoval({ thread, viewer: look.viewer, byTap, actions });
   const isOpen = thread.status !== 'resolved';
   const isNameNeeded = guest !== undefined && !guest.name;
   return html`
     <${ThreadHead} thread=${thread} number=${number} view=${view} actions=${actions} onClose=${onClose} />
-    ${spotNote !== '' && html`<p class="note warn spot-gone">${spotNote}</p>`}
+    ${spotNote && html`<p class="note ${spotNote.isWarning ? 'warn ' : ''}spot-gone">${spotNote.words}</p>`}
     <${QuoteLine} anchor=${thread.anchor} />
+    <${Shot} shot=${shot} onBig=${actions.viewBig} />
     <${Messages} thread=${thread} view=${view} removal=${removal} onReveal=${actions.makePublic} />
     ${isUnanswered(thread, look) && html`<${AskAgain} thread=${thread} canAsk=${look.viewer === 'owner'} actions=${actions} />`}
     ${
@@ -439,19 +444,19 @@ export function Sheet({ open, composer, look, guest, actions, sheet, spotNote, o
       ${
         !open &&
         html`<${ComposerContent} composer=${composer} look=${look} guest=${guest}
-          onPost=${(text, mode, name) => actions.post(text, composer.anchor, name, mode)} onCancel=${onClose} />`
+          onPost=${(text, mode, name) => actions.post(text, composer, name, mode)} onCancel=${onClose} />`
       }
     </div>
   `;
 }
 
-export function Pin({ thread, number, point, look, isOpen, isUnread, isFlashing, onClick, onFocus }) {
+export function Pin({ thread, mark, number, point, look, isOpen, isUnread, isFlashing, onClick, onFocus }) {
   const [isHovered, setIsHovered] = useState(false);
   const latest = messagesOf(thread).at(-1);
   const tone = pinTone(thread, look);
   const isWorking = tone === 'working';
   return html`
-    <button class="pin ${tone} ${isOpen ? 'open' : ''} ${isFlashing ? 'flash' : ''}" style=${placeAt(point.x, point.y)}
+    <button class="pin ${tone} ${mark} ${isOpen ? 'open' : ''} ${isFlashing ? 'flash' : ''}" style=${placeAt(point.x, point.y)}
       aria-label=${`Comment ${number}`}
       onClick=${(event) => {
         event.stopPropagation();

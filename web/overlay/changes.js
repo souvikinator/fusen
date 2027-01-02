@@ -25,7 +25,7 @@ export const cleanPicture = (picture) => ({
 
 const blocksIn = (root) => [...root.body.querySelectorAll(BLOCKS)].filter((element) => !element.closest('svg svg'));
 
-function fingerprint(text) {
+export function fingerprint(text) {
   let hash = FNV_OFFSET;
   for (const character of text) {
     hash = Math.imul(hash ^ character.codePointAt(0), FNV_PRIME) >>> 0;
@@ -73,20 +73,32 @@ function textOf(element) {
   return (content ?? '').replaceAll(/\s+/g, ' ').trim();
 }
 
-// The parts the page's file has, in its order: what the file says there, and the element in that place now with its text.
-// A script may have put another one there, or none. See Written in internal/overlay for the tree.
+// Each element the page's file has, in its order, with the one in that place now and what the file says there. A script
+// may have put another one there, or none. See Written in internal/overlay for the tree.
+function* partsOf(element, part) {
+  yield { element, said: part[1] };
+  for (const inner of part.slice(2)) {
+    yield* partsOf(element?.children[inner[0]], inner);
+  }
+}
+
+// The parts changes are marked on, with their text now.
 function placesIn(root, tree) {
-  const places = [];
-  const visit = (element, [, said, ...inner]) => {
-    if (said) {
-      places.push({ said: said.toString(RADIX), element, text: element ? textOf(element) : null });
-    }
-    for (const part of inner) {
-      visit(element?.children[part[0]], part);
-    }
-  };
-  visit(root.body, tree);
-  return places;
+  return partsOf(root.body, tree)
+    .filter(({ said }) => said)
+    .map(({ said, element }) => ({ said: said.toString(RADIX), element, text: element ? textOf(element) : null }))
+    .toArray();
+}
+
+const allIn = (root) => [root.body, ...root.body.querySelectorAll('*')];
+
+// Tells the elements the page's file has from those added to it. Its root is always its own. A page without scripts of
+// its own has no tree: its file has what is in it now, as it has just loaded. What comes later is somebody else's, like
+// a helper of a browser extension, and no part of the page. A page it frames is a file of its own.
+export function writtenBy(root, tree) {
+  const inBody = tree.length === 0 ? allIn(root) : partsOf(root.body, tree).map(({ element }) => element);
+  const written = new Set([root.documentElement, ...inBody]);
+  return (element) => element.ownerDocument !== root || written.has(element);
 }
 
 // Each part with a key for what it shows and one for what the file says there (said is empty if the file doesn't have it).

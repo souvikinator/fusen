@@ -18,7 +18,8 @@ var (
 
 // Version is the frozen copy of a page made at its latest publish. File is the name of the copy in
 // the page's versions folder. Secrets lists what in the copy looks like a secret, like
-// "plan.html seems to contain a GitHub token", so turning on another place asks again.
+// "plan.html seems to contain a GitHub token", so turning on another place asks again. Source is the state of the
+// page's source the copy was packed from.
 type Version struct {
 	ID        string   `json:"id"`
 	PageID    string   `json:"pageId"`
@@ -28,6 +29,10 @@ type Version struct {
 	Checksum  string   `json:"checksum,omitempty"`
 	Secrets   []string `json:"secrets,omitempty"`
 	CreatedAt Time     `json:"createdAt"`
+	Source    string   `json:"source"`
+	// FileCheck is the fingerprint of the reading that the file of Source gives, made by the tab that published. A copy
+	// that carries none was not packed from the state the tab showed, or is from an earlier release.
+	FileCheck string `json:"fileCheck,omitempty"`
 }
 
 // Origin is the network a wifi link was made on, and the laptop's address there that the link went out with.
@@ -67,12 +72,16 @@ type NewVersion struct {
 	PageID   string
 	HTML     []byte
 	Checksum string
-	Secrets  []string
+	Source   string
+	// FileCheck is the check of the reading the file of Source gives, or empty if nobody made one of it.
+	FileCheck string
+	Secrets   []string
 }
 
-// AddVersion saves a published copy in the page's versions folder and records it. The file is written
-// before the store is locked, so a large page does not hold up other calls. Files of the versions it
-// replaces are removed afterwards; if that fails, the new version is saved all the same and leftover says why.
+// AddVersion saves a published copy in the page's versions folder and records it, with the places the page's comments
+// have on the state it was packed from, and publishes the threads that waited for it. The file is written before the
+// store is locked, so a large page does not hold up other calls. Files of the versions it replaces are removed
+// afterwards; if that fails, the new version is saved all the same and leftover says why.
 func (s *Store) AddVersion(v NewVersion) (added Version, leftover, err error) {
 	_, exists := s.Page(v.PageID)
 	if !exists {
@@ -103,8 +112,12 @@ func (s *Store) AddVersion(v NewVersion) (added Version, leftover, err error) {
 			Checksum:  v.Checksum,
 			Secrets:   v.Secrets,
 			CreatedAt: d.now(),
+			Source:    v.Source,
+			FileCheck: v.FileCheck,
 		}
 		d.Versions[added.ID] = &added
+		d.publishPlaces(v.PageID, v.Source)
+		d.releaseHeld(v.PageID)
 		return []string{v.PageID}, nil
 	})
 	if err != nil {

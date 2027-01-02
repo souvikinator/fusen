@@ -3,8 +3,6 @@ package overlay
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"fmt"
 	"html"
 	"io/fs"
 	"net/http"
@@ -75,30 +73,32 @@ func ShellPolicy(frameSource string, connect ...string) string {
 		"; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"
 }
 
-// Probe tells the probe which page it is in, who may talk to it, and what the page's file says (see Written). Origin
+// Probe tells the probe which page it is in, who may talk to it, what the page's file says (see Written), and which
+// state of its source this is: by Source the probe knows a page that was edited from one that only loaded again. Origin
 // is where the page is served, which is where the probe's scripts come from.
 type Probe struct {
 	PageID       string
 	Origin       string
 	ShellOrigins []string
 	Written      string
+	Source       string
 }
 
 const probeFolder = "/_fusen/"
 
 var lastBody = regexp.MustCompile(`(?i)</body\s*>`)
 
-// InjectProbe adds the probe's script before the last </body>, or at the end, and lets it run if the page limits its
-// scripts. The checksum of the file tells the probe after a restart of fusen whether the page was edited meanwhile.
+// InjectProbe adds the probe's script before the last </body>, or at the end, and lets it work on a page that limits
+// what it accepts.
 func InjectProbe(page []byte, probe Probe) ([]byte, error) {
-	allowed, err := allowScripts(page, probe.Origin+probeFolder)
+	allowed, err := allowProbe(page, probe.Origin+probeFolder)
 	if err != nil {
 		return nil, err
 	}
 	return insertLast(allowed, []byte(`<script type="module" src="`+probeFolder+`probe.js"`+
 		` data-fusen-probe="`+html.EscapeString(probe.PageID)+`"`+
 		` data-fusen-shell="`+html.EscapeString(strings.Join(probe.ShellOrigins, " "))+`"`+
-		` data-fusen-file="`+fmt.Sprintf("%x", sha256.Sum256(page))+`"`+
+		` data-fusen-file="`+html.EscapeString(probe.Source)+`"`+
 		` data-fusen-written="`+html.EscapeString(probe.Written)+`"></script>`)), nil
 }
 
@@ -113,7 +113,11 @@ func insertLast(page, tag []byte) []byte {
 
 var moduleName = regexp.MustCompile(`^[a-z-]+\.js$`)
 
-var probeModules = []string{"probe.js", "anchors.js", "blocks.js", "changes.js", "diff.js", "theme.js", "styles.js", "tokens.js", "colors.js", "views.js", "keys.js", "reveal.js", "opens.js", "boxes.js", "spots.js", "sight.js", "follow.js", "motion.js"}
+// What the probe loads, by the folder it is in: its own modules, and the library that draws a photo.
+var probeFiles = map[string][]string{
+	"overlay": {"probe.js", "anchors.js", "blocks.js", "changes.js", "diff.js", "theme.js", "styles.js", "tokens.js", "colors.js", "views.js", "keys.js", "reveal.js", "opens.js", "boxes.js", "spots.js", "sight.js", "follow.js", "motion.js", "reading.js", "again.js", "limits.js", "photo.js", "geometry.js"},
+	"vendor":  {"snapdom.js"},
+}
 
 const moduleType = "text/javascript; charset=utf-8"
 
@@ -123,11 +127,11 @@ type ModuleOptions struct {
 	AnyOrigin bool
 }
 
-// Modules serves the overlay's scripts under /_fusen/.
+// Modules serves the overlay's scripts, or the vendored ones, under /_fusen/.
 func Modules(dir string, opts ModuleOptions) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("file")
-		if !moduleName.MatchString(name) || (opts.ProbeOnly && !slices.Contains(probeModules, name)) {
+		if !moduleName.MatchString(name) || (opts.ProbeOnly && !slices.Contains(probeFiles[dir], name)) {
 			http.NotFound(w, r)
 			return
 		}

@@ -17,7 +17,8 @@ func snapshot(t *testing.T, s *Store) string {
 	defer s.mu.Unlock()
 	raw, err := json.Marshal(map[string]any{
 		"format": s.data.Format, "pages": s.data.Pages, "comments": s.data.Comments, "versions": s.data.Versions,
-		"shares": s.data.Shares, "gists": s.data.Gists, "cloudflare": s.data.Cloudflare,
+		"shares": s.data.Shares, "gists": s.data.Gists, "cloudflare": s.data.Cloudflare, "places": s.data.Places,
+		"copyPlaces": s.data.CopyPlaces,
 	})
 	if err != nil {
 		t.Fatal(err)

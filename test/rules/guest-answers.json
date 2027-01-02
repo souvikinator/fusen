@@ -1,0 +1,87 @@
+[
+  {
+    "name": "a change of a private answer is told without its name",
+    "isOwner": false,
+    "thread": {
+      "id": "c_1",
+      "author": "user",
+      "photo": {
+        "id": "first"
+      },
+      "changes": [
+        {
+          "photo": {
+            "id": "one"
+          },
+          "answer": "c_2"
+        },
+        {
+          "photo": {
+            "id": "two"
+          },
+          "answer": "c_3"
+        }
+      ],
+      "replies": [
+        {
+          "id": "c_2",
+          "author": "agent",
+          "private": true
+        },
+        {
+          "id": "c_3",
+          "author": "agent"
+        }
+      ]
+    },
+    "expect": ["", "c_3"]
+  },
+  {
+    "name": "the owner is told which private answer made it",
+    "isOwner": true,
+    "thread": {
+      "id": "c_1",
+      "author": "user",
+      "photo": {
+        "id": "first"
+      },
+      "changes": [
+        {
+          "photo": {
+            "id": "one"
+          },
+          "answer": "c_2"
+        }
+      ],
+      "replies": [
+        {
+          "id": "c_2",
+          "author": "agent",
+          "private": true
+        }
+      ]
+    },
+    "expect": ["c_2"]
+  },
+  {
+    "name": "an answer that is gone is not named",
+    "isOwner": false,
+    "thread": {
+      "id": "c_1",
+      "author": "user",
+      "photo": {
+        "id": "first"
+      },
+      "changes": [
+        {
+          "photo": {
+            "id": "one"
+          },
+          "answer": "c_2"
+        }
+      ],
+      "replies": []
+    },
+    "expect": [""]
+  }
+]

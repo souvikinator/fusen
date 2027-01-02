@@ -18,6 +18,8 @@ export const Icon = {
   down: () => svg(html`<path d="M6 9l6 6 6-6" />`, 2.2),
   up: () => svg(html`<path d="M6 15l6-6 6 6" />`, 2.2),
   right: () => svg(html`<path d="M9 6l6 6-6 6" />`, 2.4),
+  left: () => svg(html`<path d="M15 6l-6 6 6 6" />`, 2.4),
+  grow: () => svg(html`<path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />`),
   plus: () => svg(html`<path d="M12 5v14M5 12h14" />`, 2.2),
   search: () => svg(html`<circle cx="11" cy="11" r="6.5" /><path d="M20 20l-4.2-4.2" />`, 2.2),
   clock: () => svg(html`<circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" />`),

@@ -159,6 +159,16 @@
     "expect": { "status": 400 }
   },
   {
+    "name": "an element keeps the key of what it said",
+    "anchor": { "selector": "#cause", "text": "The tax service", "said": "1kx9f2a" },
+    "expect": { "anchor": { "selector": "#cause", "text": "The tax service", "said": "1kx9f2a" } }
+  },
+  {
+    "name": "the key of what an element said may not hold 17 characters",
+    "anchor": { "said": { "$repeat": "a", "times": 17 } },
+    "expect": { "status": 400 }
+  },
+  {
     "name": "a spot in empty space keeps the piece it is beside and how far from it",
     "anchor": {
       "selector": "main",

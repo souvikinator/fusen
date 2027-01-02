@@ -18,3 +18,9 @@ export async function expectMarked(content, ...tags) {
     await expect(marked.nth(index)).toHaveJSProperty('tagName', tag);
   }
 }
+
+// A note beside the cause in a wide window, out of the area its photo shows, and under it in a narrow one.
+export const BESIDE = `<div style="display: flex; flex-wrap: wrap; column-gap: 200px">
+<p id="cause" style="width: 440px">The tax service added a second lookup on 12 December.</p>
+<p>Owner: the payments team.</p>
+</div>`;

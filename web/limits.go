@@ -16,6 +16,7 @@ type AnchorLimits struct {
 	Text     int `json:"text"`
 	Frame    int `json:"frame"`
 	Tag      int `json:"tag"`
+	Said     int `json:"said"`
 }
 
 // OpensLimits bound the controls an anchor remembers clicking to show its part of the page.
@@ -43,6 +44,19 @@ type SharedLimits struct {
 	AnchorOpens        OpensLimits  `json:"anchorOpens"`
 	AnchorMeasuredFrom []string     `json:"anchorMeasuredFrom"`
 	Page               PageLimits   `json:"page"`
+	// ReadingKilobytes bounds the text of a page that comments' places lie in.
+	ReadingKilobytes int `json:"readingKilobytes"`
+	// PlaceKilobytes bounds how one comment's thing is remembered in a reading.
+	PlaceKilobytes int `json:"placeKilobytes"`
+	// What a photo may hold: its image, its sides in page pixels, its lines of selected words, and the key of what its
+	// thing says.
+	PhotoKilobytes int `json:"photoKilobytes"`
+	PhotoSide      int `json:"photoSide"`
+	PhotoLines     int `json:"photoLines"`
+	PhotoKeyRunes  int `json:"photoKeyRunes"`
+	// WaitingDays is how long after a link expires the laptop still asks the Worker for the comments left before,
+	// and the Worker keeps them.
+	WaitingDays int `json:"waitingDays"`
 }
 
 // Limits is SharedLimits, read once from the embedded limits.js.

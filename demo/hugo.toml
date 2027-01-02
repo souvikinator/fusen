@@ -45,4 +45,4 @@ target = 'static/_fusen/overlay'
 [[module.mounts]]
 source = '../web/vendor'
 target = 'static/_fusen/vendor'
-files = ['htm-preact.js']
+files = ['htm-preact.js', 'snapdom.js']

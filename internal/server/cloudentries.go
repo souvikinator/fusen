@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"regexp"
@@ -9,31 +10,37 @@ import (
 	"github.com/souvikinator/fusen/internal/store"
 )
 
+// entryPhoto is the kind of an entry that is the photo of the comment it targets.
+const entryPhoto = "photo"
+
 var (
 	commentIDPattern = regexp.MustCompile(`^c_[0-9a-f]{8}$`)
 	guestIDPattern   = regexp.MustCompile(`^[0-9a-f]{16}$`)
 	errBadEntry      = errorf(http.StatusBadRequest, "not a guest comment fusen can take")
 )
 
-func (s *Server) takeGuestComments(entries []cloudflare.Entry) error {
+func (s *Server) takeGuestComments(ctx context.Context, client *cloudflare.Client, entries []cloudflare.Entry) error {
 	for i := range entries {
 		entry := &entries[i]
-		err := s.takeGuestComment(entry)
+		err := s.takeGuestComment(ctx, client, entry)
 		if err == nil {
 			continue
 		}
 		if isUnexpected(err) {
 			return err
 		}
-		s.log.Info("skipped a guest comment from cloudflare", "id", entry.ID, "page", entry.PageID, "why", err)
+		s.log.Info("skipped a guest comment, or its photo, from cloudflare", "id", entry.ID, "page", entry.PageID, "why", err)
 	}
 	return nil
 }
 
-func (s *Server) takeGuestComment(entry *cloudflare.Entry) error {
+func (s *Server) takeGuestComment(ctx context.Context, client *cloudflare.Client, entry *cloudflare.Entry) error {
 	record, ok := s.store.CloudflareOf(entry.PageID)
 	if !ok || !guestIDPattern.MatchString(entry.GuestID) {
 		return errBadEntry
+	}
+	if entry.Kind == entryPhoto {
+		return s.takePhoto(ctx, client, entry)
 	}
 	isOwner := entry.Kind != "" || entry.Author == string(store.AuthorUser)
 	if isOwner && record.Phone == "" {
@@ -42,10 +49,10 @@ func (s *Server) takeGuestComment(entry *cloudflare.Entry) error {
 	if entry.Kind != "" {
 		return s.takePhoneAction(entry)
 	}
-	return s.takeComment(entry)
+	return s.takeComment(ctx, client, entry)
 }
 
-func (s *Server) takeComment(entry *cloudflare.Entry) error {
+func (s *Server) takeComment(ctx context.Context, client *cloudflare.Client, entry *cloudflare.Entry) error {
 	if !commentIDPattern.MatchString(entry.ID) {
 		return errBadEntry
 	}
@@ -62,7 +69,62 @@ func (s *Server) takeComment(entry *cloudflare.Entry) error {
 	if exists {
 		return nil
 	}
-	return s.addGuestComment(entry)
+	return s.addGuestComment(ctx, client, entry)
+}
+
+// takePhoto keeps the photo that followed a comment through the link. It is an entry of its own, so it gives a photo
+// to a comment fusen has and never brings back one fusen deleted.
+func (s *Server) takePhoto(ctx context.Context, client *cloudflare.Client, entry *cloudflare.Entry) error {
+	if entry.Photo == nil {
+		return errBadEntry
+	}
+	image, err := fetchBlob(ctx, client, entry.PageID, cloudflare.BlobPhotos, entry.Photo.ID)
+	if err != nil {
+		return err
+	}
+	photo := store.NewPhoto{PhotoFacts: entry.Photo.PhotoFacts, Image: image}
+	err = checkPhoto(&photo)
+	if err != nil {
+		return err
+	}
+	err = s.store.SetPhotoBy(entry.PageID, entry.GuestID, entry.Target, photo)
+	// The Worker says an entry again until fusen has told it that it took it.
+	if errors.Is(err, store.ErrPhotoTaken) {
+		return nil
+	}
+	return err
+}
+
+// entryPlace is the place that came with a comment on the Worker. One that can't be had is left out, and the comment
+// is then found by its words.
+func (s *Server) entryPlace(ctx context.Context, client *cloudflare.Client, entry *cloudflare.Entry) (sent *store.NewPlace, err error) {
+	if entry.Place == nil {
+		return sent, nil
+	}
+	reading, err := s.entryReading(ctx, client, entry)
+	if err == nil {
+		sent, err = newPlace(&placeRequest{Source: entry.Place.Source, Memory: entry.Place.Memory, File: entry.Place.File}, reading)
+	}
+	if err == nil {
+		err = s.readFileFor(entry.PageID, sent)
+	}
+	if err != nil && !isUnexpected(err) {
+		s.log.Info("skipped the place of a guest comment from cloudflare", "id", entry.ID, "page", entry.PageID, "why", err)
+		sent, err = nil, nil
+	}
+	return sent, err
+}
+
+// entryReading is the reading an entry's place names; a place that names its file has none.
+func (s *Server) entryReading(ctx context.Context, client *cloudflare.Client, entry *cloudflare.Entry) ([]byte, error) {
+	if entry.Place.File != "" {
+		return nil, nil
+	}
+	reading, err := s.store.ReadReading(entry.PageID, entry.Place.Reading)
+	if errors.Is(err, store.ErrNoReading) {
+		return fetchBlob(ctx, client, entry.PageID, cloudflare.BlobReadings, entry.Place.Reading)
+	}
+	return reading, err
 }
 
 func (s *Server) takePhoneAction(entry *cloudflare.Entry) error {
@@ -83,7 +145,7 @@ func (s *Server) checkGuestLimits(entry *cloudflare.Entry) error {
 	return s.mayGuestComment(place{pageID: entry.PageID, parentID: entry.ParentID, guestID: entry.GuestID}, limits, s.isPrivate)
 }
 
-func (s *Server) addGuestComment(entry *cloudflare.Entry) error {
+func (s *Server) addGuestComment(ctx context.Context, client *cloudflare.Client, entry *cloudflare.Entry) error {
 	isPlaceholder := entry.Withdrawn && entry.Author == string(store.AuthorGuest)
 	text := ""
 	if !isPlaceholder {
@@ -111,6 +173,10 @@ func (s *Server) addGuestComment(entry *cloudflare.Entry) error {
 		if err != nil {
 			return err
 		}
+	}
+	comment.Place, err = s.entryPlace(ctx, client, entry)
+	if err != nil {
+		return err
 	}
 	_, err = s.store.AddComment(entry.PageID, comment)
 	if errors.Is(err, store.ErrCommentExists) {

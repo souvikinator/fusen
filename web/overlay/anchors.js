@@ -57,10 +57,13 @@ function squashedOf(text) {
   return { text: at.map((index) => text[index]).join(''), at };
 }
 
-export function textIndex(doc) {
+// A page's code is text to the browser, but nobody reads it there.
+export const isCode = (element) => Boolean(element?.closest('script, style, template, noscript'));
+
+export function textIndex(doc, root = doc.body) {
   const nodes = [];
   let text = '';
-  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     nodes.push({ node, start: text.length });
     text += node.data;
@@ -205,6 +208,9 @@ export const lastLineRect = (range) => [...range.getClientRects()].at(-1) ?? ran
 
 export const elementOfHit = (hit) => hit.element ?? elementOf(hit.range.startContainer);
 
+// The words of a comment, looked for in one element only.
+export const locateIn = (element, anchor) => locateQuote(anchor, textIndex(element.ownerDocument, element));
+
 // A comment stays with its spot by what the spot says, then by the text around it, then by its place among the page's
 // elements. A spot none of them finds is gone from the page.
 export const locate = (anchor, index) =>
@@ -268,6 +274,8 @@ function textAround(range) {
   return { prefix: before.toString().slice(-CONTEXT_CHARS), suffix: after.toString().slice(0, CONTEXT_CHARS) };
 }
 
+export const placeOf = (element) => cssPath(element, fromBothEnds);
+
 export const inFrame = (anchor, view) => (view.frame ? { ...anchor, frame: view.frame } : anchor);
 
 export function anchorOfRange(range) {
@@ -285,14 +293,14 @@ function ownText(element) {
   const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   let text = '';
   for (let node = walker.nextNode(); node && text.length < LABEL_CHARS; node = walker.nextNode()) {
-    if (!node.parentElement.closest('script, style')) {
+    if (!isCode(node.parentElement)) {
       text = `${text}${node.data}`.replaceAll(/\s+/g, ' ').trimStart();
     }
   }
   return text;
 }
 
-function labelOf(element) {
+export function labelOf(element) {
   const label = ownText(element) || element.getAttribute('alt') || element.getAttribute('aria-label') || '';
   return label.trim().slice(0, LABEL_CHARS);
 }

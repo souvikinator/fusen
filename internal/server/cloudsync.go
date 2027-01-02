@@ -15,20 +15,24 @@ import (
 	"github.com/souvikinator/fusen/internal/config"
 	"github.com/souvikinator/fusen/internal/people"
 	"github.com/souvikinator/fusen/internal/store"
+	"github.com/souvikinator/fusen/web"
 )
 
 const (
-	retryAfter      = time.Second
-	retryMax        = 5 * time.Minute
-	lookAgain       = 5 * time.Minute
-	syncSettle      = time.Second
-	syncAfterExpiry = 24 * time.Hour
+	retryAfter = time.Second
+	retryMax   = 5 * time.Minute
+	lookAgain  = 5 * time.Minute
+	syncSettle = time.Second
 )
+
+var errLackingFiles = errors.New("the Worker lacks files of some pages, so it did not take their lists")
 
 type cloudSync struct {
 	s       *Server
 	failing bool
 	changes chan struct{}
+	// lists holds a page while its lists are read and sent, with what they name: by a sync or by a publish.
+	lists pageLocks
 
 	mu         sync.Mutex
 	instance   int64
@@ -245,8 +249,9 @@ func (c *cloudSync) isGone(pageID string) bool {
 
 func (s *Server) pagesToSync(now time.Time, conn *cloudflare.Connection) []string {
 	var pages []string
+	waiting := time.Duration(web.Limits().WaitingDays) * 24 * time.Hour
 	for _, record := range s.store.CloudflarePages() {
-		if onWorker(&record, conn) && (record.ExpiresAt == nil || now.Before(record.ExpiresAt.Add(syncAfterExpiry))) {
+		if onWorker(&record, conn) && (record.ExpiresAt == nil || now.Before(record.ExpiresAt.Add(waiting))) {
 			pages = append(pages, record.PageID)
 		}
 	}
@@ -300,42 +305,71 @@ func (c *cloudSync) trade(ctx context.Context, client *cloudflare.Client, pages 
 	if err != nil {
 		return err
 	}
-	req, sums, err := c.news(pages, limits)
-	if err != nil {
+	req, sums, answer, err := c.exchange(ctx, client, pages, limits, isAsked)
+	if err != nil || req == nil {
 		return err
 	}
-	now := told{ack: req.Ack, limits: limits}
-	if !isAsked && len(req.Threads) == 0 && len(req.People) == 0 && len(req.Agents) == 0 && now == c.told {
-		return nil
-	}
-	answer, err := client.Sync(ctx, req)
-	if err != nil {
-		return err
-	}
-	c.told = now
+	c.told = told{ack: req.Ack, limits: limits}
 	if answer.Instance != c.instance {
 		c.instance, c.pushed = answer.Instance, map[string][sha256.Size]byte{}
+	}
+	for _, pageID := range answer.Missing {
+		delete(sums, pageID)
 	}
 	maps.Copy(c.pushed, sums)
 	maps.Copy(c.toldPeople, req.People)
 	maps.Copy(c.toldAgents, req.Agents)
 	c.setAway(answer.People)
 	c.noteGone(pages, answer.Pages)
-	err = c.s.takeGuestComments(answer.Entries)
+	err = c.s.takeGuestComments(ctx, client, answer.Entries)
 	if err != nil {
 		return err
 	}
 	c.ack = answer.Rev
+	if len(answer.Missing) > 0 {
+		return fmt.Errorf("%w: %v", errLackingFiles, answer.Missing)
+	}
 	return nil
+}
+
+// exchange sends this side's news, with what its lists name first, and returns the Worker's. No publish sends one of
+// the pages meanwhile. req is nil when there was nothing to say.
+func (c *cloudSync) exchange(ctx context.Context, client *cloudflare.Client, pages []string, limits config.Limits, isAsked bool) (
+	req *cloudflare.SyncRequest, sums map[string][sha256.Size]byte, answer cloudflare.SyncResponse, err error,
+) {
+	unlock := c.lists.lockAll(pages)
+	defer unlock()
+	req, sums, err = c.news(pages, limits)
+	if err != nil {
+		return nil, nil, answer, err
+	}
+	now := told{ack: req.Ack, limits: limits}
+	if !isAsked && len(req.Threads) == 0 && len(req.People) == 0 && len(req.Agents) == 0 && now == c.told {
+		return nil, nil, answer, nil
+	}
+	for pageID, threads := range req.Threads {
+		err = c.s.sendBlobs(ctx, client, pageID, &cloudLists{Threads: threads, Places: req.Places[pageID]})
+		if err != nil {
+			return nil, nil, answer, err
+		}
+	}
+	answer, err = client.Sync(ctx, req)
+	return req, sums, answer, err
 }
 
 func (c *cloudSync) news(pages []string, limits config.Limits) (*cloudflare.SyncRequest, map[string][sha256.Size]byte, error) {
 	req := &cloudflare.SyncRequest{
-		Instance: c.instance, Ack: c.ack, Threads: map[string][]store.Thread{},
+		Instance: c.instance, Ack: c.ack, Threads: map[string][]store.Thread{}, Places: map[string]map[string]store.Place{},
 		People: map[string][]people.Person{}, Agents: map[string]cloudflare.Agent{}, Limits: limits,
 	}
 	sums := map[string][sha256.Size]byte{}
+	now := time.Now()
 	for _, pageID := range pages {
+		// The Worker takes nothing for an ended page. It is synced only for the comments left before.
+		record, ok := c.s.store.CloudflareOf(pageID)
+		if ok && isExpired(record.ExpiresAt, now) {
+			continue
+		}
 		here := c.s.peopleHere(pageID)
 		if !slices.Equal(here, c.toldPeople[pageID]) {
 			req.People[pageID] = here
@@ -345,14 +379,14 @@ func (c *cloudSync) news(pages []string, limits config.Limits) (*cloudflare.Sync
 		if !isTold || agent != told {
 			req.Agents[pageID] = agent
 		}
-		threads := c.s.workerThreads(pageID)
-		raw, err := json.Marshal(threads)
+		lists := c.s.workerLists(pageID, c.s.store.CopyPlaces(pageID))
+		raw, err := json.Marshal(lists)
 		if err != nil {
 			return nil, nil, fmt.Errorf("cloudflare sync: %w", err)
 		}
 		sum := sha256.Sum256(raw)
 		if sum != c.pushed[pageID] {
-			req.Threads[pageID], sums[pageID] = threads, sum
+			req.Threads[pageID], req.Places[pageID], sums[pageID] = lists.Threads, lists.Places, sum
 		}
 	}
 	return req, sums, nil

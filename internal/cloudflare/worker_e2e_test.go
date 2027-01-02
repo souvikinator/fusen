@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -48,13 +49,16 @@ func TestWorkerOnWrangler(t *testing.T) {
 		t.Fatal("a wrong secret was let in")
 	}
 
+	listsAndFiles(t, client, base)
+	placesThatNameTheirFile(t, client, base)
+
 	content := "<body>" + strings.Repeat("<p>long page</p>", 200_000) + "</body>"
 	token := strings.Repeat("t", 43)
 	owner := store.Thread{ID: "c_00000001", PageID: "p_1", Author: store.AuthorUser, Body: "Looks good </script>", Status: store.CommentDelivered, CreatedAt: store.Now()}
 	page := &Page{
 		ID: "p_1", Token: token, Title: "Plan", Version: 1, Shell: []byte("<html><body>shell</body></html>"), Content: []byte(content),
 		ShellPolicy: "default-src 'self'", ContentPolicy: "sandbox allow-scripts; frame-ancestors " + base,
-		Threads: []store.Thread{owner},
+		Threads: []store.Thread{owner}, Places: map[string]store.Place{},
 	}
 	err = client.Put(ctx, page)
 	if err != nil {
@@ -202,7 +206,7 @@ func TestWorkerOnWrangler(t *testing.T) {
 	}
 	sent := store.Thread{Comment: asSent(&answer.Entries[0]), Replies: []store.Comment{asSent(&answer.Entries[1])}}
 	answer, err = client.Sync(ctx, &SyncRequest{
-		Instance: answer.Instance, Ack: answer.Rev, Threads: map[string][]store.Thread{"p_1": {owner, sent}},
+		Instance: answer.Instance, Ack: answer.Rev, Threads: map[string][]store.Thread{"p_1": {owner, sent}}, Places: noPlaces("p_1"),
 	})
 	if err != nil || len(answer.Entries) != 0 || !slices.Equal(answer.Pages, []string{"p_1"}) {
 		t.Fatalf("after acknowledging: %+v %v", answer, err)
@@ -225,7 +229,7 @@ func TestWorkerOnWrangler(t *testing.T) {
 	}
 	sent.Body, sent.Withdrawn = "", true
 	answer, err = client.Sync(ctx, &SyncRequest{
-		Instance: answer.Instance, Ack: answer.Rev, Threads: map[string][]store.Thread{"p_1": {owner, sent}},
+		Instance: answer.Instance, Ack: answer.Rev, Threads: map[string][]store.Thread{"p_1": {owner, sent}}, Places: noPlaces("p_1"),
 	})
 	if err != nil || len(answer.Entries) != 0 {
 		t.Fatalf("after acknowledging the delete: %+v %v", answer, err)
@@ -257,6 +261,10 @@ func TestWorkerOnWrangler(t *testing.T) {
 	}
 
 	answer = phoneLink(t, client, answer, ana, ben)
+	left := say(t, ana, "left before the link ended", "")
+	if ana.status("PUT", "api/comments/"+left+"/photo", photoOf(otherWebp)) != http.StatusOK {
+		t.Error("its photo was refused")
+	}
 
 	_, err = client.Sync(ctx, &SyncRequest{Instance: answer.Instance, Ack: answer.Rev, Threads: nothing, Limits: config.Limits{TabsPerPage: 2, CommentsPerMinute: 2}})
 	if err != nil {
@@ -290,6 +298,7 @@ func TestWorkerOnWrangler(t *testing.T) {
 	if err == nil {
 		t.Errorf("a tab on an expired page should be closed, got %q", message)
 	}
+	expiredKeepsWhatWaits(t, client, answer, left)
 	err = client.Delete(ctx, "p_1")
 	if err != nil {
 		t.Fatal(err)
@@ -301,6 +310,119 @@ func TestWorkerOnWrangler(t *testing.T) {
 	message, err = receiveOrClose(dial(t, SocketURL(ana.link)+"api/socket", base))
 	if err == nil {
 		t.Errorf("a socket on a deleted page should be closed, got %q", message)
+	}
+	alarmCleansUp(t, client, base)
+}
+
+// expiredKeepsWhatWaits checks an expired page with a comment fusen has not taken: fusen still gets it, and the page
+// can't be extended or opened on a phone.
+func expiredKeepsWhatWaits(t *testing.T, client *Client, answer SyncResponse, waiting string) {
+	t.Helper()
+	ctx := context.Background()
+	got, err := client.Sync(ctx, &SyncRequest{Instance: answer.Instance, Ack: answer.Rev})
+	if err != nil || !slices.ContainsFunc(got.Entries, func(entry Entry) bool { return entry.ID == waiting }) {
+		t.Errorf("a comment left before the link ended: %+v %v", got, err)
+	}
+	photo, err := client.Blob(ctx, "p_1", BlobPhotos, idOf(otherWebp))
+	if err != nil || !bytes.Equal(photo, otherWebp) {
+		t.Errorf("its photo: %q %v", photo, err)
+	}
+	later := time.Now().Add(time.Hour)
+	err = client.SetExpiry(ctx, "p_1", &later)
+	if err == nil {
+		t.Error("an expired page was extended")
+	}
+	err = client.SetPhone(ctx, "p_1", strings.Repeat("a", 64))
+	if err == nil {
+		t.Error("an expired page was opened on a phone")
+	}
+}
+
+// alarmCleansUp ends a link and syncs nothing: only the Worker's alarm can empty the page. A comment still on its way
+// then is refused.
+func alarmCleansUp(t *testing.T, client *Client, base string) {
+	t.Helper()
+	ctx := context.Background()
+	token := strings.Repeat("a", 43)
+	err := client.PutBlob(ctx, "p_4", BlobPhotos, idOf(webp), webp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = client.Put(ctx, &Page{
+		ID: "p_4", Token: token, Title: "Plan", Version: 1, Shell: []byte("<html><body>shell</body></html>"),
+		Content: []byte("<body></body>"), ShellPolicy: "default-src 'self'", ContentPolicy: "sandbox",
+		Threads: []store.Thread{{
+			ID: "c_00000001", PageID: "p_4", Author: store.AuthorUser, Body: "public", CreatedAt: store.Now(),
+			Photo: &store.Photo{ID: idOf(webp), Width: 10, Height: 10},
+		}},
+		Places: map[string]store.Place{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ana := &visitor{t: t, link: base + "/s/" + token + "/"}
+	ana.do("GET", "", nil, nil)
+	finish := slowComment(t, ana)
+	ana.view()
+
+	past := time.Now().Add(-time.Minute)
+	err = client.SetExpiry(ctx, "p_4", &past)
+	if err != nil {
+		t.Fatal(err)
+	}
+	isEmptied := func() bool {
+		there, failed := client.Blobs(ctx, "p_4")
+		return failed == nil && len(there.Photos) == 0
+	}
+	if !eventually(isEmptied) {
+		t.Fatal("the alarm did not empty an expired page")
+	}
+	gone := ana.status("GET", "", nil)
+	if gone != http.StatusGone {
+		t.Errorf("an expired link with nothing waiting: %d, want 410", gone)
+	}
+	status := finish()
+	got, err := client.Sync(ctx, &SyncRequest{})
+	if err != nil || status == http.StatusOK || slices.ContainsFunc(got.Entries, func(entry Entry) bool { return entry.PageID == "p_4" }) {
+		t.Errorf("a comment that arrived after the link ended: %d %+v %v", status, got, err)
+	}
+}
+
+// slowComment starts a comment and holds its body back until finish is called, which returns the answer's status.
+func slowComment(t *testing.T, who *visitor) (finish func() int) {
+	t.Helper()
+	body, send := io.Pipe()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, who.link+"api/comments", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Fusen", "1")
+	req.Header.Set("Cookie", who.cookie)
+	answered := make(chan int, 1)
+	go func() {
+		resp, failed := http.DefaultClient.Do(req)
+		if failed != nil {
+			t.Error(failed)
+			answered <- 0
+			return
+		}
+		_ = resp.Body.Close()
+		answered <- resp.StatusCode
+	}()
+	_, err = send.Write([]byte(`{"body":`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func() int {
+		_, err := send.Write([]byte(`"too late"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = send.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return <-answered
 	}
 }
 
@@ -739,7 +861,8 @@ func refusedCommentsAreFree(t *testing.T, client *Client, base string) {
 	token := strings.Repeat("u", 43)
 	err := client.Put(ctx, &Page{
 		ID: "p_2", Token: token, Title: "Plan", Version: 1, Shell: []byte("<html><body>shell</body></html>"),
-		Content: []byte("<body></body>"), Threads: []store.Thread{}, ShellPolicy: "default-src 'self'", ContentPolicy: "sandbox",
+		Content: []byte("<body></body>"), Threads: []store.Thread{}, Places: map[string]store.Place{},
+		ShellPolicy: "default-src 'self'", ContentPolicy: "sandbox",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -757,5 +880,341 @@ func refusedCommentsAreFree(t *testing.T, client *Client, base string) {
 		if status != want {
 			t.Errorf("comment %d after the refused ones: %d %s, want %d", i+1, status, body, want)
 		}
+	}
+}
+
+func noPlaces(pageID string) map[string]map[string]store.Place {
+	return map[string]map[string]store.Place{pageID: {}}
+}
+
+func idOf(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+var (
+	webp      = []byte("RIFF\x04\x00\x00\x00WEBPVP8 ")
+	otherWebp = []byte("RIFF\x04\x00\x00\x00WEBPVP8L")
+	afterWebp = []byte("RIFF\x04\x00\x00\x00WEBPVP8X")
+)
+
+func photoOf(image []byte) map[string]any {
+	return map[string]any{"image": image, "width": 10, "height": 10, "says": "abc"}
+}
+
+type shownView struct {
+	Version struct {
+		Source    string `json:"source"`
+		FileCheck string `json:"fileCheck"`
+	} `json:"version"`
+	Places  map[string]store.Place `json:"places"`
+	Threads []struct {
+		ID    string       `json:"id"`
+		Photo *store.Photo `json:"photo"`
+	} `json:"threads"`
+}
+
+func (v *visitor) shown() shownView {
+	v.t.Helper()
+	var shown shownView
+	err := json.Unmarshal([]byte(v.view()), &shown)
+	if err != nil {
+		v.t.Fatal(err)
+	}
+	return shown
+}
+
+func (v *visitor) status(method, path string, payload any) int {
+	v.t.Helper()
+	status, _, _ := v.do(method, path, payload, nil)
+	return status
+}
+
+// listsAndFiles publishes a page whose lists name readings and photos, and takes what a guest sends of them.
+func listsAndFiles(t *testing.T, client *Client, base string) {
+	t.Helper()
+	ctx := context.Background()
+	reading, secret := []byte(`[["Total",false,true]]`), []byte(`[["Secret",false,true]]`)
+	ownersPlace := store.Place{Source: "s1", Reading: idOf(reading), Memory: json.RawMessage(`{"from":0}`)}
+	owner := store.Thread{
+		ID: "c_00000001", PageID: "p_3", Author: store.AuthorUser, Body: "public", CreatedAt: store.Now(),
+		Photo: &store.Photo{ID: idOf(webp), Width: 10, Height: 10},
+		Replies: []store.Comment{{
+			ID: "c_00000003", PageID: "p_3", ParentID: "c_00000001", Author: store.AuthorAgent, Body: "done",
+			CreatedAt: store.Now(),
+		}},
+		// A change the published version doesn't have, so a link is not told of it.
+		Changes: []store.Change{{
+			Photo: store.Photo{ID: idOf(afterWebp), Width: 10, Height: 10}, Answer: "c_00000003", AheadOf: 1,
+			CreatedAt: store.Now(),
+		}},
+	}
+	private := store.Thread{ID: "c_00000002", PageID: "p_3", Author: store.AuthorUser, Body: "private", Private: true, CreatedAt: store.Now()}
+	places := map[string]store.Place{
+		owner.ID: ownersPlace, private.ID: {Source: "s1", Reading: idOf(secret), Memory: json.RawMessage(`{}`)},
+	}
+	token := strings.Repeat("f", 43)
+	page := &Page{
+		ID: "p_3", Token: token, Title: "Plan", Version: 1, Source: "s1", Shell: []byte("<html><body>shell</body></html>"),
+		Content: []byte("<body></body>"), ShellPolicy: "default-src 'self'", ContentPolicy: "sandbox",
+		Threads: []store.Thread{owner, private}, Places: places,
+	}
+
+	err := client.Put(ctx, page)
+	if err == nil {
+		t.Fatal("a page was taken without the files it names")
+	}
+	ownerFiles(t, client, reading)
+	for _, data := range [][]byte{reading, secret} {
+		err = client.PutBlob(ctx, "p_3", BlobReadings, idOf(data), data)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	err = client.Put(ctx, page)
+	if err == nil {
+		t.Fatal("a page was taken without the photo it names")
+	}
+	for _, image := range [][]byte{webp, afterWebp} {
+		err = client.PutBlob(ctx, "p_3", BlobPhotos, idOf(image), image)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	err = client.Put(ctx, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ana, ben := &visitor{t: t, link: base + "/s/" + token + "/"}, &visitor{t: t, link: base + "/s/" + token + "/"}
+	ana.do("GET", "", nil, nil)
+	ben.do("GET", "", nil, nil)
+	shown := ana.shown()
+	if len(shown.Places) != 1 || shown.Places[owner.ID].Reading != idOf(reading) || len(shown.Threads) != 1 {
+		t.Errorf("a guest is shown %+v", shown)
+	}
+	guestFiles(t, ana, reading, secret)
+	guestSends(t, client, ana, ben, page)
+	err = client.Delete(ctx, "p_3")
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func ownerFiles(t *testing.T, client *Client, reading []byte) {
+	t.Helper()
+	ctx := context.Background()
+	err := client.PutBlob(ctx, "p_3", BlobReadings, idOf([]byte("other")), reading)
+	if err == nil {
+		t.Error("bytes were kept under an id that isn't theirs")
+	}
+	tooBig := bytes.Repeat([]byte("a"), 1<<20+1)
+	err = client.PutBlob(ctx, "p_3", BlobReadings, idOf(tooBig), tooBig)
+	if err == nil {
+		t.Error("a reading over the limit was kept")
+	}
+	err = client.PutBlob(ctx, "p_3", "files", idOf(reading), reading)
+	if err == nil {
+		t.Error("an unknown kind was kept")
+	}
+	err = client.PutBlob(ctx, "p_3", BlobReadings, idOf(reading), reading)
+	if err != nil {
+		t.Fatal(err)
+	}
+	there, err := client.Blobs(ctx, "p_3")
+	if err != nil || !slices.Equal(there.Readings, []string{idOf(reading)}) || len(there.Photos) != 0 {
+		t.Fatalf("what the Worker has: %+v %v", there, err)
+	}
+	data, err := client.Blob(ctx, "p_3", BlobReadings, idOf(reading))
+	if err != nil || !bytes.Equal(data, reading) {
+		t.Errorf("got back %q %v", data, err)
+	}
+	_, err = client.Blob(ctx, "p_3", BlobPhotos, idOf(reading))
+	if !errors.Is(err, ErrNoBlob) {
+		t.Errorf("a file the Worker lacks: %v", err)
+	}
+}
+
+func guestFiles(t *testing.T, ana *visitor, reading, secret []byte) {
+	t.Helper()
+	status, header, body := ana.do("GET", "api/readings/"+idOf(reading), nil, nil)
+	if status != http.StatusOK || body != string(reading) || header.Get("Content-Type") != "application/json" ||
+		header.Get("Cache-Control") != "private, max-age=31536000, immutable" {
+		t.Errorf("a reading: %d %v %q", status, header, body)
+	}
+	status, header, body = ana.do("GET", "api/photos/"+idOf(webp), nil, nil)
+	if status != http.StatusOK || body != string(webp) || header.Get("Content-Type") != "image/webp" {
+		t.Errorf("a photo: %d %v %q", status, header, body)
+	}
+	for _, path := range []string{"api/readings/" + idOf(secret), "api/readings/" + idOf(webp), "api/photos/" + idOf(reading), "api/photos/" + idOf(afterWebp)} {
+		status = ana.status("GET", path, nil)
+		if status != http.StatusNotFound {
+			t.Errorf("%s: %d, want 404", path, status)
+		}
+	}
+}
+
+// guestSends posts comments with places and a photo, and checks what fusen gets of them.
+func guestSends(t *testing.T, client *Client, ana, ben *visitor, page *Page) {
+	t.Helper()
+	ctx := context.Background()
+	mine := json.RawMessage(`[["Mine",false,true]]`)
+	post := func(source string) string {
+		status, _, body := ana.do("POST", "api/comments", map[string]any{
+			"body": "here", "place": map[string]any{"source": source, "memory": map[string]any{"from": 0}}, "reading": mine,
+		}, nil)
+		var posted struct {
+			Comment struct {
+				ID    string `json:"id"`
+				Place any    `json:"place"`
+			} `json:"comment"`
+		}
+		err := json.Unmarshal([]byte(body), &posted)
+		if status != http.StatusOK || err != nil || posted.Comment.Place != nil {
+			t.Fatalf("a comment with a place: %d %s %v", status, body, err)
+		}
+		return posted.Comment.ID
+	}
+	placed, stale := post("s1"), post("an older copy")
+	shown := ben.shown()
+	_, hasStale := shown.Places[stale]
+	if shown.Places[placed].Reading != idOf(mine) || hasStale || ben.status("GET", "api/readings/"+idOf(mine), nil) != http.StatusOK {
+		t.Errorf("another guest is shown %+v", shown.Places)
+	}
+
+	photo := "api/comments/" + placed + "/photo"
+	for who, want := range map[*visitor]int{ben: http.StatusNotFound, ana: http.StatusOK} {
+		status := who.status("PUT", photo, photoOf(otherWebp))
+		if status != want {
+			t.Errorf("a photo: %d, want %d", status, want)
+		}
+	}
+	status, _, body := ana.do("PUT", photo, photoOf(webp), nil)
+	if status != http.StatusConflict || !strings.Contains(body, `"code":"taken"`) {
+		t.Errorf("a second photo: %d %s", status, body)
+	}
+	if ana.status("PUT", "api/comments/"+stale+"/photo", photoOf([]byte("\x89PNG"))) != http.StatusBadRequest {
+		t.Error("a PNG was kept")
+	}
+
+	answer, err := client.Sync(ctx, &SyncRequest{})
+	if err != nil || len(answer.Entries) != 3 {
+		t.Fatalf("sync: %+v %v", answer, err)
+	}
+	first, second, followed := answer.Entries[0], answer.Entries[1], answer.Entries[2]
+	if first.ID != placed || first.Place == nil || first.Place.Reading != idOf(mine) || first.Place.Source != "s1" || second.Place != nil {
+		t.Fatalf("comments: %+v %+v", first, second)
+	}
+	if followed.Kind != "photo" || followed.Target != placed || followed.Photo == nil || followed.Photo.ID != idOf(otherWebp) || followed.Photo.Width != 10 {
+		t.Fatalf("the photo: %+v", followed)
+	}
+	data, err := client.Blob(ctx, "p_3", BlobPhotos, followed.Photo.ID)
+	if err != nil || !bytes.Equal(data, otherWebp) {
+		t.Errorf("the guest's photo: %q %v", data, err)
+	}
+	takenThenDeleted(t, client, ana, page, answer)
+}
+
+// takenThenDeleted checks the Worker with lists: it refuses one that names a missing file, drops what nothing names,
+// tells nobody a place of another copy than it shows, and tells fusen of a photo and a delete after a comment it took.
+func takenThenDeleted(t *testing.T, client *Client, ana *visitor, page *Page, answer SyncResponse) {
+	t.Helper()
+	ctx := context.Background()
+	id := say(t, ana, "taken before its photo", "")
+	answer, err := client.Sync(ctx, &SyncRequest{Instance: answer.Instance, Ack: answer.Rev})
+	if err != nil || len(answer.Entries) != 1 {
+		t.Fatalf("the new comment: %+v %v", answer, err)
+	}
+	taken := store.Thread{
+		ID: id, PageID: "p_3", Author: store.AuthorGuest, Body: "taken before its photo",
+		GuestID: answer.Entries[0].GuestID, CreatedAt: store.Now(),
+	}
+	lists := func(places map[string]store.Place) *SyncRequest {
+		return &SyncRequest{
+			Instance: answer.Instance, Ack: answer.Rev, Threads: map[string][]store.Thread{"p_3": {taken}},
+			Places: map[string]map[string]store.Place{"p_3": places},
+		}
+	}
+	refused, err := client.Sync(ctx, lists(map[string]store.Place{id: {Source: "s1", Reading: idOf([]byte("never sent"))}}))
+	if err != nil || !slices.Equal(refused.Missing, []string{"p_3"}) || len(ana.shown().Places) == 0 {
+		t.Fatalf("a list naming a missing file: %+v %v", refused, err)
+	}
+	took, err := client.Sync(ctx, lists(map[string]store.Place{id: page.Places["c_00000001"]}))
+	if err != nil || len(took.Missing) != 0 || len(took.Entries) != 0 {
+		t.Fatalf("a whole list: %+v %v", took, err)
+	}
+	there, err := client.Blobs(ctx, "p_3")
+	if err != nil || !slices.Equal(there.Readings, []string{page.Places["c_00000001"].Reading}) || len(there.Photos) != 0 {
+		t.Errorf("files nothing names stayed: %+v %v", there, err)
+	}
+	newer := page.Places["c_00000001"]
+	_, isTold := ana.shown().Places[id]
+	newer.Source = "a newer copy"
+	lagging, err := client.Sync(ctx, lists(map[string]store.Place{id: newer}))
+	_, isStillTold := ana.shown().Places[id]
+	if err != nil || len(lagging.Missing) != 0 || !isTold || isStillTold {
+		t.Errorf("a place of a copy the link doesn't show: told before %v, after %v, %+v %v", isTold, isStillTold, lagging, err)
+	}
+	if ana.status("PUT", "api/comments/"+id+"/photo", photoOf(webp)) != http.StatusOK || ana.status("DELETE", "api/comments/"+id, nil) != http.StatusOK {
+		t.Fatal("photo, then delete")
+	}
+	next, err := client.Sync(ctx, &SyncRequest{Instance: lagging.Instance, Ack: lagging.Rev})
+	if err != nil || len(next.Entries) != 2 || next.Entries[0].Target != id || next.Entries[0].Photo == nil || !next.Entries[1].Deleted {
+		t.Errorf("fusen should hear of the photo, then of the delete: %+v %v", next.Entries, err)
+	}
+}
+
+// placesThatNameTheirFile publishes a page whose comment's place names its file, and takes a guest's that does.
+func placesThatNameTheirFile(t *testing.T, client *Client, base string) {
+	t.Helper()
+	ctx := context.Background()
+	source, token := strings.Repeat("5", 64), strings.Repeat("s", 43)
+	owner := store.Thread{ID: "c_00000001", PageID: "p_4", Author: store.AuthorUser, Body: "public", CreatedAt: store.Now()}
+	page := &Page{
+		ID: "p_4", Token: token, Title: "Plan", Version: 1, Source: source, FileCheck: "1x2y", Shell: []byte("<html><body>shell</body></html>"),
+		Content: []byte("<body><p>Total</p></body>"), ShellPolicy: "default-src 'self'", ContentPolicy: "sandbox",
+		Threads: []store.Thread{owner}, Places: map[string]store.Place{owner.ID: {Source: source, File: "1x2y", Memory: json.RawMessage(`{"from":0}`)}},
+	}
+	err := client.Put(ctx, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ana := &visitor{t: t, link: base + "/s/" + token + "/"}
+	ana.do("GET", "", nil, nil)
+	shown := ana.shown().Places[owner.ID]
+	if shown.File != "1x2y" || shown.Reading != "" {
+		t.Errorf("a guest is shown %+v", shown)
+	}
+	told := ana.shown().Version
+	if told.Source != source || told.FileCheck != "1x2y" {
+		t.Errorf("a guest is told of the copy %+v", told)
+	}
+	status := ana.status("GET", "api/sources/"+source, nil)
+	if status != http.StatusNotFound {
+		t.Errorf("a link asked for a source: %d", status)
+	}
+	status, _, body := ana.do("POST", "api/comments", map[string]any{
+		"body": "here", "place": map[string]any{"source": source, "memory": map[string]any{"from": 0}, "file": "3z4w"},
+	}, nil)
+	if status != http.StatusOK {
+		t.Fatalf("a comment that names the file: %d %s", status, body)
+	}
+	answer, err := client.Sync(ctx, &SyncRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var taken *store.Place
+	for i := range answer.Entries {
+		if answer.Entries[i].PageID == "p_4" {
+			taken = answer.Entries[i].Place
+		}
+	}
+	there, err := client.Blobs(ctx, "p_4")
+	if taken == nil || taken.File != "3z4w" || taken.Reading != "" || taken.Source != source || err != nil || len(there.Readings) != 0 {
+		t.Fatalf("fusen hears %+v, the Worker keeps %+v %v", taken, there, err)
+	}
+	err = client.Delete(ctx, "p_4")
+	if err != nil {
+		t.Fatal(err)
 	}
 }

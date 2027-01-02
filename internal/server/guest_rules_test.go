@@ -1,9 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -57,10 +60,15 @@ func expand(value any) any {
 		}
 		return items
 	case map[string]any:
+		times, _ := v["times"].(float64)
 		repeated, isRepeat := v["$repeat"].(string)
 		if isRepeat {
-			times, _ := v["times"].(float64)
 			return strings.Repeat(repeated, int(times))
+		}
+		list, isList := v["$repeat"].([]any)
+		if isList {
+			items, _ := expand(list).([]any)
+			return slices.Repeat(items, int(times))
 		}
 		parts, isJoin := v["$join"].([]any)
 		if isJoin {
@@ -169,6 +177,73 @@ func TestGuestAnchorsMatchTheSharedCases(t *testing.T) {
 	}
 }
 
+func TestAGuestsPlaceMatchesTheSharedCases(t *testing.T) {
+	t.Parallel()
+	type placeCase struct {
+		Name    string    `json:"name"`
+		Place   shorthand `json:"place"`
+		Reading shorthand `json:"reading"`
+		Expect  struct {
+			Status int  `json:"status"`
+			Kept   bool `json:"kept"`
+		} `json:"expect"`
+	}
+	for _, c := range loadCases[placeCase](t, "guest-place.json") {
+		body := map[string]any{}
+		if c.Place.present {
+			body["place"] = c.Place.value
+		}
+		if c.Reading.present {
+			body["reading"] = c.Reading.value
+		}
+		data, err := json.Marshal(body)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		var sent guestCommentRequest
+		var got *store.NewPlace
+		err = decode(httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", bytes.NewReader(data)), &sent)
+		if err == nil {
+			got, err = placeSent(&sent.commentRequest)
+		}
+		switch {
+		case c.Expect.Kept && (err != nil || got == nil):
+			t.Errorf("%s: got %+v %v, want it kept", c.Name, got, err)
+		case !c.Expect.Kept && (err == nil || statusOf(err) != c.Expect.Status):
+			t.Errorf("%s: got %v, want status %d", c.Name, err, c.Expect.Status)
+		}
+	}
+}
+
+func TestAGuestsPhotoMatchesTheSharedCases(t *testing.T) {
+	t.Parallel()
+	type photoCase struct {
+		Name   string    `json:"name"`
+		Photo  shorthand `json:"photo"`
+		Expect struct {
+			Status int  `json:"status"`
+			Kept   bool `json:"kept"`
+		} `json:"expect"`
+	}
+	for _, c := range loadCases[photoCase](t, "guest-photo.json") {
+		data, err := json.Marshal(c.Photo.value)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		var sent store.NewPhoto
+		err = decode(httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/", bytes.NewReader(data)), &sent)
+		if err == nil {
+			err = checkPhoto(&sent)
+		}
+		switch {
+		case c.Expect.Kept && err != nil:
+			t.Errorf("%s: refused: %v", c.Name, err)
+		case !c.Expect.Kept && (err == nil || statusOf(err) != c.Expect.Status):
+			t.Errorf("%s: got %v, want status %d", c.Name, err, c.Expect.Status)
+		}
+	}
+}
+
 type seenComment struct {
 	ID     string `json:"id"`
 	Mine   bool   `json:"mine"`
@@ -182,7 +257,7 @@ type seenThread struct {
 }
 
 func seen(comment store.Comment, viewer string) seenComment {
-	view := asGuest(comment, viewer)
+	view := asGuest(comment, viewer, 0)
 	return seenComment{ID: view.ID, Mine: view.Mine, Status: string(view.Status)}
 }
 
@@ -194,7 +269,7 @@ func loadFields(t *testing.T) []string {
 // guestKeys is the names of the fields a guest gets for comment, as sent.
 func guestKeys(t *testing.T, comment *store.Comment, viewer string) []string {
 	t.Helper()
-	data, err := json.Marshal(asGuest(*comment, viewer))
+	data, err := json.Marshal(asGuest(*comment, viewer, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,9 +285,10 @@ func TestAGuestGetsExactlyTheSharedFields(t *testing.T) {
 	t.Parallel()
 	at := store.Now()
 	everything := store.Comment{
-		ID: "c_1", PageID: "p_1", ParentID: "c_0", Author: store.AuthorGuest, Body: "x", Anchor: json.RawMessage(`{}`),
+		ID: "c_1", PageID: "p_1", Author: store.AuthorGuest, Body: "x", Anchor: json.RawMessage(`{}`),
 		Status: store.CommentResolved, Private: true, AskID: "c_0", GuestName: "Ana", GuestID: "g1", Withdrawn: true,
 		HandoffID: "h_1", HandedAt: &at, CreatedAt: at, SentAt: &at, DeliveredAt: &at, UnansweredAt: &at, ResolvedAt: &at,
+		Photo: &store.Photo{}, Changes: []store.Change{{}}, IsHeld: true,
 	}
 	got := guestKeys(t, &everything, "g1")
 	want := loadFields(t)
@@ -501,5 +577,93 @@ func TestIdleBucketsAreForgotten(t *testing.T) {
 	limiter.allow(start.Add(limiterWindow), writeBuckets("p_2", "dee", limits)...)
 	if len(limiter.windows) != 2 {
 		t.Errorf("%d buckets a minute later, want only the latest writer's and their page's", len(limiter.windows))
+	}
+}
+
+func TestAThreadsChangesMatchTheSharedCases(t *testing.T) {
+	t.Parallel()
+	type aheadCase struct {
+		Name   string       `json:"name"`
+		Copy   int          `json:"copy"`
+		Thread store.Thread `json:"thread"`
+		Expect []string     `json:"expect"`
+	}
+	for _, c := range loadCases[aheadCase](t, "guest-ahead.json") {
+		told := asGuest(c.Thread.Comment, "g1", c.Copy)
+		got := []string{told.Photo.ID}
+		for _, change := range told.Changes {
+			got = append(got, change.Photo.ID)
+		}
+		if !slices.Equal(got, c.Expect) {
+			t.Errorf("%s: photos %v, want %v", c.Name, got, c.Expect)
+		}
+	}
+}
+
+func TestWhatALinkIsToldOfTheCopyMatchesTheSharedCases(t *testing.T) {
+	t.Parallel()
+	type versionCase struct {
+		Name      string            `json:"name"`
+		Source    string            `json:"source"`
+		FileCheck string            `json:"fileCheck"`
+		Told      map[string]string `json:"told"`
+	}
+	for _, c := range loadCases[versionCase](t, "guest-version.json") {
+		data, err := json.Marshal(seenOf(&store.Version{Number: 2, Source: c.Source, FileCheck: c.FileCheck}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var told map[string]any
+		err = json.Unmarshal(data, &told)
+		if err != nil {
+			t.Fatal(err)
+		}
+		delete(told, "number")
+		delete(told, "createdAt")
+		got := map[string]string{}
+		for key, value := range told {
+			got[key] = fmt.Sprint(value)
+		}
+		if !maps.Equal(got, c.Told) {
+			t.Errorf("%s: told %v, want %v", c.Name, got, c.Told)
+		}
+	}
+}
+
+func TestAGuestsPhotoIsOfTheCopyAsTheSharedCasesSay(t *testing.T) {
+	t.Parallel()
+	type sourceCase struct {
+		Name   string `json:"name"`
+		Sent   string `json:"sent"`
+		Copy   string `json:"copy"`
+		Expect string `json:"expect"`
+	}
+	for _, c := range loadCases[sourceCase](t, "guest-photo-source.json") {
+		photo := store.NewPhoto{Source: c.Sent}
+		ofCopy(&photo, c.Copy)
+		if photo.Source != c.Expect {
+			t.Errorf("%s: %q, want %q", c.Name, photo.Source, c.Expect)
+		}
+	}
+}
+
+// A link must not learn from a change that there is an answer it isn't told of.
+func TestTheAnswersAChangeNamesMatchTheSharedCases(t *testing.T) {
+	t.Parallel()
+	type answerCase struct {
+		Name    string       `json:"name"`
+		IsOwner bool         `json:"isOwner"`
+		Thread  store.Thread `json:"thread"`
+		Expect  []string     `json:"expect"`
+	}
+	for _, c := range loadCases[answerCase](t, "guest-answers.json") {
+		shared, _ := sharedThread(&c.Thread, c.IsOwner)
+		got := []string{}
+		for _, change := range asGuest(shared.Comment, "g1", 1).Changes {
+			got = append(got, change.Answer)
+		}
+		if !slices.Equal(got, c.Expect) {
+			t.Errorf("%s: answers %q, want %q", c.Name, got, c.Expect)
+		}
 	}
 }

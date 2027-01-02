@@ -10,6 +10,8 @@ export const initialUi = {
   flashId: null,
   isFolded: false,
   isSheetFolded: false,
+  // The change the big view of the open thread's photos shows, or null while it is closed.
+  bigChange: null,
   hasPages: false,
 };
 
@@ -18,6 +20,7 @@ const withoutPopovers = (state) => ({
   openId: null,
   composer: null,
   isSheetFolded: false,
+  bigChange: null,
 });
 
 // What opens takes the place of everything else that is open, and of the Comment bubble on selected text.
@@ -33,7 +36,19 @@ const docked = { isSheetFolded: false };
 
 export const draftIdOf = ({ composer, drafts }) => (composer ? `draft_${drafts}` : null);
 
-const withDraft = (state, composer) => ({ ...state, ...docked, composer, drafts: state.drafts + 1, panel: null });
+// A comment that is being written keeps the number it began with, however often its box moves, and whether it was made
+// with the Comment tool or on selected text.
+function withDraft(state, composer) {
+  const drafts = state.drafts + 1;
+  const began = state.composer?.began ?? drafts;
+  return {
+    ...state,
+    ...docked,
+    composer: { ...composer, began, isByTool: state.mode === 'comment' },
+    drafts,
+    panel: null,
+  };
+}
 
 const togglePanel = (state, panel) => ({ ...cleared(state), panel: state.panel === panel ? null : panel });
 
@@ -49,6 +64,9 @@ function onKey(state, key) {
       return state.hasPages ? togglePanel(state, 'pages') : state;
     }
     case 'escape': {
+      if (state.bigChange !== null) {
+        return { ...state, bigChange: null };
+      }
       if (state.panel !== null) {
         return { ...state, panel: null };
       }
@@ -78,7 +96,13 @@ const transitions = {
   goto: (state, action) => ({ ...cleared(state), mode: 'browse', openId: action.id, flashId: action.id }),
   flashed: (state) => ({ ...state, flashId: null }),
   closePopovers: withoutPopovers,
-  posted: (state) => ({ ...state, composer: null, mode: 'browse' }),
+  viewBig: (state, action) => ({ ...state, bigChange: action.change }),
+  closeBig: (state) => ({ ...state, bigChange: null }),
+  // The next comment may have been started while this one was on its way.
+  posted: (state, { composer }) =>
+    state.composer && state.composer.began !== composer.began
+      ? state
+      : { ...state, composer: null, mode: composer.isByTool ? 'browse' : state.mode },
   togglePanel: (state, action) => togglePanel(state, action.panel),
   openPanel: (state, action) => ({ ...cleared(state), panel: action.panel }),
   closePanel: (state) => ({ ...state, panel: null }),
@@ -158,20 +182,44 @@ export function threadState(thread, { agentState, viewer }) {
   }
 }
 
-export const SPOT_GONE = 'Can’t find this part on the page anymore';
-const SPOT_HIDDEN = 'Its spot isn’t on the page now';
+// Where the page placed each thread, what it marks a pin with, and the threads whose spot is on another screen of the
+// page or gone from it. This is a page that placed every thread, or wasn't asked yet.
+export const NO_SPOTS = { points: {}, marks: new Map(), away: new Set(), gone: new Set(), isMoving: false };
+
+// What the comment layer says about a spot that isn't as it was when the comment was made. It warns when the spot broke
+// or changed, not when it only says where the comment is.
+const SPOT_NOTES = {
+  gone: { words: 'Can’t find this part on the page anymore', isWarning: true },
+  away: { words: 'On another screen of this page', isWarning: false },
+  removed: { words: 'This part was removed or moved', isWarning: true },
+  changed: { words: 'This part changed since the comment', isWarning: true },
+  unsure: {
+    words: 'Another copy of this part was added or removed, so it may be about the one beside it',
+    isWarning: true,
+  },
+};
+const SPOT_HIDDEN = { words: 'Its spot isn’t on the page now', isWarning: false };
 
 // A comment on the page as a whole has no spot to lose.
 const hasSpot = (thread) => Boolean(thread.anchor?.quote || thread.anchor?.selector);
 
-export const isSpotGone = (thread, { gone }) => hasSpot(thread) && gone.has(thread.id);
-
-// What an open thread says about its spot when the page looked for it and couldn't place it.
-export function spotNote(thread, spots) {
-  if (isSpotGone(thread, spots)) {
-    return SPOT_GONE;
+function spotState(thread, { gone, away, marks }) {
+  if (!hasSpot(thread)) {
+    return '';
   }
-  return hasSpot(thread) && spots.points[thread.id] === null ? SPOT_HIDDEN : '';
+  if (away.has(thread.id)) {
+    return 'away';
+  }
+  return gone.has(thread.id) ? 'gone' : (marks.get(thread.id) ?? '');
+}
+
+// What the list says about a comment whose spot isn't as it was when the comment was made.
+export const spotChange = (thread, spots) => SPOT_NOTES[spotState(thread, spots)]?.words ?? '';
+
+// The note an open thread has about its spot, if any: how it changed, or that the page can't place it now.
+export function spotNote(thread, spots) {
+  const isHidden = hasSpot(thread) && spots.points[thread.id] === null;
+  return SPOT_NOTES[spotState(thread, spots)] ?? (isHidden ? SPOT_HIDDEN : null);
 }
 
 // Whether the agent's turn ended without answering the thread's last ask, so the owner may ask again.
@@ -293,7 +341,10 @@ export function newsOf(numbered, known, viewer) {
   return news;
 }
 
-const isShared = (thread) => !thread.private && (!thread.withdrawn || thread.replies.some((reply) => !reply.private));
+// A thread that is not published yet is told to nobody else, so it is numbered with the private ones, and the numbers
+// of the threads others see are theirs on this side too.
+const isShared = (thread) =>
+  !thread.isHeld && !thread.private && (!thread.withdrawn || thread.replies.some((reply) => !reply.private));
 
 export function numberThreads(threads) {
   const ordered = [...threads.filter((thread) => isShared(thread)), ...threads.filter((thread) => !isShared(thread))];

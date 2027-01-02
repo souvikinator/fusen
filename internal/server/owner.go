@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -40,6 +41,12 @@ func (s *Server) ownerHandler() http.Handler {
 	mux.HandleFunc("GET /api/pages/{page}/socket", s.pageSocket)
 	mux.HandleFunc("GET /api/pages/{page}/download", s.download)
 	handle("POST /api/pages/{page}/comments", s.addComment)
+	handle("PUT /api/pages/{page}/places", s.putPlaces)
+	mux.HandleFunc("GET /api/pages/{page}/readings/{reading}", s.serveReading)
+	mux.HandleFunc("GET /api/pages/{page}/sources/{source}", s.serveSource)
+	handle("PUT /api/pages/{page}/comments/{comment}/photo", s.putPhoto)
+	handle("POST /api/pages/{page}/comments/{comment}/changes", s.postChange)
+	mux.HandleFunc("GET /api/pages/{page}/photos/{photo}", s.servePhoto)
 	handle("DELETE /api/pages/{page}", s.removePage)
 	handle("DELETE /api/pages/{page}/comments/{comment}", s.deleteComment)
 	handle("POST /api/pages/{page}/comments/{comment}/resolve", s.commentAction("resolve"))
@@ -111,8 +118,9 @@ func (s *Server) agentOf(page *store.Page) agentView {
 type pageView struct {
 	handoff.PageThreads
 
-	People []people.Person `json:"people"`
-	Agent  agentView       `json:"agent"`
+	People []people.Person        `json:"people"`
+	Agent  agentView              `json:"agent"`
+	Places map[string]store.Place `json:"places"`
 }
 
 func (s *Server) getPage(r *http.Request) (any, error) {
@@ -122,7 +130,7 @@ func (s *Server) getPage(r *http.Request) (any, error) {
 	}
 	return pageView{
 		Page: page, URL: s.pageURL(page.ID), Threads: s.store.Threads(page.ID),
-		People: s.peopleSeen(page.ID, people.OwnerKey), Agent: s.agentOf(&page),
+		People: s.peopleSeen(page.ID, people.OwnerKey), Agent: s.agentOf(&page), Places: s.store.Places(page.ID),
 	}, nil
 }
 
@@ -285,6 +293,10 @@ type commentRequest struct {
 	ParentID string          `json:"parentId"`
 	Ask      bool            `json:"ask"`
 	Private  bool            `json:"private"`
+	Place    *placeRequest   `json:"place"`
+	Reading  json.RawMessage `json:"reading"`
+	// Source is the state of the page's source the author's tab showed as it posted.
+	Source string `json:"source"`
 }
 
 var errPrivatePost = errorf(http.StatusBadRequest, "only questions for the agent can be private")
@@ -306,10 +318,17 @@ func (s *Server) addComment(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	place, err := s.placeOn(page.ID, &req)
+	if err != nil {
+		return nil, err
+	}
 	comment, err := s.store.AddComment(page.ID, store.NewComment{
 		Body: text, Anchor: nullIfEmpty(req.Anchor), ParentID: req.ParentID, Author: store.AuthorUser,
-		Ask: req.Ask, Private: req.Private,
+		Ask: req.Ask, Private: req.Private, Place: place, Shown: req.Source,
 	})
+	if errors.Is(err, store.ErrNoSource) {
+		return nil, errOtherSource
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -317,7 +336,7 @@ func (s *Server) addComment(r *http.Request) (any, error) {
 }
 
 func nullIfEmpty(raw json.RawMessage) store.Anchor {
-	if emptyAnchor(raw) {
+	if isAbsent(raw) {
 		return nil
 	}
 	return raw
@@ -354,11 +373,24 @@ func (s *Server) reply(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	comment, err := s.store.AddComment(parent.PageID, store.NewComment{Body: text, ParentID: parent.ID, Author: store.AuthorAgent})
+	comment, err := s.store.AddComment(parent.PageID, store.NewComment{
+		Body: text, ParentID: parent.ID, Author: store.AuthorAgent, Source: s.sourceNow(&page),
+	})
 	if err != nil {
 		return nil, err
 	}
 	return map[string]any{commentKey: comment}, nil
+}
+
+// sourceNow is the state of the page's source as an answer finds it. An answer on a page that can't be read is kept
+// all the same: it only gets no photo.
+func (s *Server) sourceNow(page *store.Page) string {
+	_, source, err := readSource(page.File)
+	if err != nil {
+		s.log.Warn("read the page an answer is about", "page", page.ID, "err", err)
+		return ""
+	}
+	return source
 }
 
 var commentActions = map[string]func(s *store.Store, pageID, id string) (store.Comment, error){

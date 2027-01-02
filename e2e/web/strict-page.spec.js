@@ -25,6 +25,11 @@ for (const [rule, policy] of Object.entries(POLICIES)) {
 
     await review.leave('Say by quarter', { on: 'h1' });
     await expect(review.pins).toHaveCount(1);
+    const hasPhoto = async () => {
+      const thread = await review.thread('Say by quarter');
+      return Boolean(thread.photo);
+    };
+    await expect.poll(hasPhoto, 'it has a photo').toBe(true);
     await review.open();
     await expect(review.pins).toHaveCount(1);
 

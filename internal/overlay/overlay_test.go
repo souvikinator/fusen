@@ -2,9 +2,7 @@ package overlay
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"maps"
@@ -41,7 +39,7 @@ func TestProbeModulesAreWhatTheProbeImports(t *testing.T) {
 			}
 		}
 	}
-	served := slices.Clone(probeModules)
+	served := slices.Clone(probeFiles["overlay"])
 	slices.Sort(needed)
 	slices.Sort(served)
 	if !slices.Equal(needed, served) {
@@ -81,22 +79,17 @@ func TestColorsAreServedToTheProbe(t *testing.T) {
 	}
 }
 
-func TestLimitsAreServedToTheShellOnly(t *testing.T) {
+func TestLimitsAreServedToTheShellAndTheProbe(t *testing.T) {
 	t.Parallel()
-	status := func(opts ModuleOptions) (int, string) {
+	for _, opts := range []ModuleOptions{{}, {ProbeOnly: true}} {
 		mux := http.NewServeMux()
 		mux.Handle("GET /_fusen/{file}", Modules("overlay", opts))
 		response := httptest.NewRecorder()
 		mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/_fusen/limits.js", http.NoBody))
-		return response.Code, response.Header().Get("Content-Type")
-	}
-	code, kind := status(ModuleOptions{})
-	if code != http.StatusOK || !strings.HasPrefix(kind, "text/javascript") {
-		t.Errorf("limits.js for the shell: %d %q", code, kind)
-	}
-	code, _ = status(ModuleOptions{ProbeOnly: true})
-	if code != http.StatusNotFound {
-		t.Errorf("the probe's port answers %d for limits.js, want %d", code, http.StatusNotFound)
+		kind := response.Header().Get("Content-Type")
+		if response.Code != http.StatusOK || !strings.HasPrefix(kind, "text/javascript") {
+			t.Errorf("limits.js with %+v: %d %q", opts, response.Code, kind)
+		}
 	}
 }
 
@@ -210,7 +203,7 @@ func TestTheProbeTagKeepsHostileWordsAsText(t *testing.T) {
 	t.Parallel()
 	for _, word := range hostileWords {
 		page, err := InjectProbe([]byte("<body><p>x</p></body>"),
-			Probe{PageID: word, ShellOrigins: []string{word, "http://ok"}, Written: word})
+			Probe{PageID: word, ShellOrigins: []string{word, "http://ok"}, Written: word, Source: word})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -222,7 +215,7 @@ func TestTheProbeTagKeepsHostileWordsAsText(t *testing.T) {
 		script := tagNamed(t, tags, "script")
 		wantScript := map[string]string{
 			"type": "module", "src": "/_fusen/probe.js", "data-fusen-probe": word, "data-fusen-shell": word + " http://ok",
-			"data-fusen-file": fmt.Sprintf("%x", sha256.Sum256([]byte("<body><p>x</p></body>"))), "data-fusen-written": word,
+			"data-fusen-file": word, "data-fusen-written": word,
 		}
 		if !maps.Equal(script.attrs, wantScript) {
 			t.Errorf("%q made the probe's script %v", word, script.attrs)

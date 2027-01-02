@@ -20,6 +20,12 @@ type NewComment struct {
 	Ask       bool
 	Private   bool
 	Withdrawn bool
+	// Place is how the commenter's tab remembered the thing, if it did. A reply has none.
+	Place *NewPlace
+	// Source is the state of the page's source an answer of the agent's was written on.
+	Source string
+	// Shown is the state of the page's source the author's tab showed when they started a thread. It is not kept.
+	Shown string
 }
 
 // Comment returns the comment with this id.
@@ -80,6 +86,48 @@ func compareCreated(a, b Comment) int {
 
 func sortByCreated(comments []Comment) { slices.SortFunc(comments, compareCreated) }
 
+func (input *NewComment) check() error {
+	switch {
+	case input.Ask && input.Author != AuthorUser:
+		return ErrNotAsker
+	case input.Place != nil && input.ParentID != "":
+		return ErrPlaceOnReply
+	default:
+		return nil
+	}
+}
+
+// writtenOn is the state of the page's source that decides whether a new comment is ahead of the copy: what the tab of
+// an author showed, as it started a thread on the laptop. Nothing from a link or the phone is ahead.
+func (input *NewComment) writtenOn() string {
+	if input.Author == AuthorUser && input.ParentID == "" && input.GuestID == "" {
+		return input.Shown
+	}
+	return ""
+}
+
+// ReleaseHeld publishes the page's threads that wait for it, as a publish that makes no new copy does.
+func (s *Store) ReleaseHeld(pageID string) error {
+	return s.write(func(d *state) ([]string, error) {
+		if !d.releaseHeld(pageID) {
+			return nil, nil
+		}
+		return []string{pageID}, nil
+	})
+}
+
+// releaseHeld publishes the held threads of a page that are open. A resolved or withdrawn one stays held.
+func (d *state) releaseHeld(pageID string) bool {
+	released := false
+	for _, comment := range d.Comments {
+		if comment.PageID == pageID && comment.IsHeld && comment.Status != CommentResolved && !comment.Withdrawn {
+			comment.IsHeld = false
+			released = true
+		}
+	}
+	return released
+}
+
 // AddComment adds a comment, or a reply to a thread's root.
 func (s *Store) AddComment(pageID string, input NewComment) (Comment, error) {
 	var added Comment
@@ -87,8 +135,9 @@ func (s *Store) AddComment(pageID string, input NewComment) (Comment, error) {
 		if d.Pages[pageID] == nil {
 			return nil, ErrNoPage
 		}
-		if input.Ask && input.Author != AuthorUser {
-			return nil, ErrNotAsker
+		err := input.check()
+		if err != nil {
+			return nil, err
 		}
 		id, err := d.commentID(input.ID)
 		if err != nil {
@@ -105,6 +154,8 @@ func (s *Store) AddComment(pageID string, input NewComment) (Comment, error) {
 			GuestName: input.GuestName,
 			GuestID:   input.GuestID,
 			Withdrawn: input.Withdrawn,
+			Source:    input.Source,
+			IsHeld:    d.copyWithout(pageID, input.writtenOn()) != 0,
 			CreatedAt: d.writtenAt(input.CreatedAt),
 		}
 		if input.Ask {
@@ -112,12 +163,18 @@ func (s *Store) AddComment(pageID string, input NewComment) (Comment, error) {
 			comment.Status, comment.SentAt = CommentSent, &sentAt
 		}
 		if input.ParentID != "" {
-			err := d.attachReply(comment, input.ParentID)
+			err = d.attachReply(comment, input.ParentID)
 			if err != nil {
 				return nil, err
 			}
 		}
+		err = s.keepNewPlace(d, comment, input.Place)
+		if err != nil {
+			return nil, err
+		}
 		d.Comments[comment.ID] = comment
+		// An answer of the agent's may be the one a change was waiting for.
+		d.nameChange(d.rootOf(comment.ID))
 		added = *comment
 		return []string{pageID}, nil
 	})
@@ -232,10 +289,11 @@ func (s *Store) delete(pageID, id string, planFor func(*Thread) (deletion, error
 		}
 		if plan.withdraw != "" {
 			placeholder := d.Comments[plan.withdraw]
-			placeholder.Body, placeholder.Withdrawn = "", true
+			placeholder.Body, placeholder.Withdrawn, placeholder.Photo, placeholder.Changes = "", true, nil, nil
 		}
 		for _, goneID := range plan.remove {
 			delete(d.Comments, goneID)
+			d.dropPlace(pageID, goneID)
 		}
 		return []string{comment.PageID}, nil
 	})

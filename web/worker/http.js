@@ -51,7 +51,7 @@ const escaped = (text) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
 
 export function refusal(error, path, notice) {
   if (isApi(path)) {
-    return json(error.status, { error: error.message });
+    return json(error.status, { error: error.message, code: error.code });
   }
   const { heading, line } = error.status === 410 ? EXPIRED : BROKEN;
   const page = notice.replaceAll('{{heading}}', () => escaped(heading)).replaceAll('{{line}}', () => escaped(line));
@@ -123,6 +123,10 @@ function isPageMeta(meta) {
     TOKEN.test(meta.token) &&
     Number.isSafeInteger(meta.version) &&
     Array.isArray(meta.threads) &&
+    typeof meta.places === 'object' &&
+    meta.places !== null &&
+    typeof meta.source === 'string' &&
+    typeof meta.fileCheck === 'string' &&
     [meta.title, meta.publishedAt, meta.shellPolicy, meta.contentPolicy].every((value) => typeof value === 'string')
   );
 }

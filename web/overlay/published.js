@@ -1,7 +1,7 @@
 // Where the page is published, as the toolbar and the Share panel tell it. All of it is read from one answer of the
 // server, /sharing, so no two places on the page can say different things about it.
 
-import { placeTitle } from './util.js';
+import { placeTitle, plural } from './util.js';
 
 export const isOn = (target) => target.state !== 'off';
 export const isLive = (target) => target.state === 'live';
@@ -39,11 +39,22 @@ function unpublishedCount(drift, isChanged) {
   return isChanged ? Math.max(drift ?? 0, 1) : 0;
 }
 
+// The threads that wait for a publish: those not published yet that are open. A resolved or withdrawn one never goes
+// out, unless it is opened again.
+const isWaiting = (thread) => Boolean(thread.isHeld) && thread.status !== 'resolved' && !thread.withdrawn;
+
+// What waits to be published, as the bar, the Share button and the panel say it. unpublished counts the changes, and is
+// null while nobody knows; held counts the comments.
+export function waitingText({ unpublished, held }) {
+  const waiting = [unpublished > 0 && plural(unpublished, 'change'), held > 0 && plural(held, 'comment')];
+  return `${waiting.filter(Boolean).join(' and ')} not published`;
+}
+
 const NOT_LOADED = { version: null, changed: null, targets: [] };
 
 // publishedNow is what the toolbar says about sharing. version is the one people see: null while nobody sees any, and
 // for a place that is on without fusen having kept what went there.
-export function publishedNow(sharing, drift) {
+export function publishedNow(sharing, drift, threads) {
   const { version, changed, targets } = sharing ?? NOT_LOADED;
   const isShared = targets.some((target) => isLive(target));
   return {
@@ -52,5 +63,6 @@ export function publishedNow(sharing, drift) {
     unpublished: unpublishedCount(drift, changed),
     behind: placesBehind({ version, targets }),
     stuck: stuckPlace(targets),
+    held: isShared ? threads.filter((thread) => isWaiting(thread)).length : 0,
   };
 }

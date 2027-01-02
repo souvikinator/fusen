@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"path"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -48,15 +47,11 @@ func serveSibling(w http.ResponseWriter, dir, name string) (served bool) {
 		return false
 	}
 	defer func() { _ = root.Close() }()
-	file, err := root.Open(filepath.FromSlash(name))
-	if err != nil {
+	file, info, ok := snapshot.OpenLocal(root, name)
+	if !ok {
 		return false
 	}
 	defer func() { _ = file.Close() }()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return false
-	}
 	w.Header().Set("Content-Type", contentType(name))
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))

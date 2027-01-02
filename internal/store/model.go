@@ -104,6 +104,61 @@ type Page struct {
 // Anchor is where on the page a comment points, in the overlay's shape.
 type Anchor = json.RawMessage
 
+// Place is how a comment's thing is remembered on one state of the page's source. Memory says where in the page's text
+// there the thing is, in the overlay's shape. Reading names that text, saved; where it is just what the file of Source
+// says, it is not saved, and File is its fingerprint. A place has one of the two.
+//
+// Stood is where the thing stood on the state it names, while it is not found there: a copy of that state has this
+// place in place of the thing's, which it could do nothing with.
+type Place struct {
+	Source  string          `json:"source"`
+	Reading string          `json:"reading,omitempty"`
+	File    string          `json:"file,omitempty"`
+	Memory  json.RawMessage `json:"memory"`
+	Stood   *Place          `json:"stood,omitempty"`
+}
+
+// Box is a box in a photo, in shares of the photo.
+type Box struct {
+	X      float64 `json:"x"`
+	Y      float64 `json:"y"`
+	Width  float64 `json:"width"`
+	Height float64 `json:"height"`
+}
+
+// PhotoFacts is what the tab that took a photo tells about it, in the overlay's shape. Width and Height are the size
+// of the photographed area in page pixels, Mark is the thing in it and Lines its lines of selected words. IsGap says
+// the thing was gone, so the photo is of the place it stood. Says names what the thing itself said, which is the same on
+// every screen.
+type PhotoFacts struct {
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	Mark   Box    `json:"mark"`
+	Lines  []Box  `json:"lines,omitempty"`
+	IsGap  bool   `json:"isGap,omitempty"`
+	Says   string `json:"says"`
+	// Source is the state of the page's source photographed. While the page is still in it, nothing has changed.
+	Source string `json:"source,omitempty"`
+}
+
+// Photo is a picture of the page around a comment's thing as it was at one message. ID names the image.
+type Photo struct {
+	PhotoFacts
+
+	ID string `json:"id"`
+}
+
+// Change is a photo of the area of a thread's thing after it changed, and the agent's message that made the change,
+// if one of the thread's did.
+type Change struct {
+	Photo  Photo  `json:"photo"`
+	Answer string `json:"answer,omitempty"`
+	// AheadOf is the number of the published copy that did not have the state photographed: the change waits for a
+	// later one.
+	AheadOf   int  `json:"aheadOf,omitempty"`
+	CreatedAt Time `json:"createdAt"`
+}
+
 // Comment is a thread's opening comment or one of its replies.
 type Comment struct {
 	ID          string        `json:"id"`
@@ -126,6 +181,24 @@ type Comment struct {
 	// UnansweredAt is when the agent's turn that got this ask ended, or its process went away, with no answer.
 	UnansweredAt *Time `json:"unansweredAt,omitempty"`
 	ResolvedAt   *Time `json:"resolvedAt,omitempty"`
+	// Photo and Changes are kept on a thread's first message alone: the photo taken with it, and those taken after each
+	// change since, in order. None is ever replaced.
+	Photo   *Photo   `json:"photo,omitempty"`
+	Changes []Change `json:"changes,omitempty"`
+	// Source is the state of the page's source an answer of the agent's was written on: a change photographed on that
+	// state may be the answer's.
+	Source string `json:"source,omitempty"`
+	// IsHeld marks a thread's first comment that was written on a state of the page that the published copy did not
+	// have: the thread is not published yet and stays on the laptop. A publish clears it.
+	IsHeld bool `json:"isHeld,omitempty"`
+}
+
+// latestPhoto is the photo a thread's next change is taken after.
+func (c *Comment) latestPhoto() *Photo {
+	if len(c.Changes) == 0 {
+		return c.Photo
+	}
+	return &c.Changes[len(c.Changes)-1].Photo
 }
 
 // IsReply reports whether the comment answers another one.

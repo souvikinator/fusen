@@ -5,7 +5,7 @@ export const styleOf = (element) => element.ownerDocument.defaultView.getCompute
 export const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
 export const hasArea = (rect) => rect.width > 0 && rect.height > 0;
 
-const scrollerOf = (doc) => doc.scrollingElement ?? doc.documentElement;
+export const scrollerOf = (doc) => doc.scrollingElement ?? doc.documentElement;
 const isPage = (box) => box === box.ownerDocument.documentElement || box === scrollerOf(box.ownerDocument);
 const frameOf = (doc) => (doc === document ? null : doc.defaultView.frameElement);
 
@@ -107,6 +107,34 @@ function isClippedBy({ box, style }, point) {
   const isCutAcross = style.overflowX !== 'visible' && !isBetween(point.x, inside.left, inside.right);
   const isCutDown = style.overflowY !== 'visible' && !isBetween(point.y, inside.top, inside.bottom);
   return isCutAcross || isCutDown;
+}
+
+const isMarkingItsCut = ({ style }) => style.textOverflow !== 'clip' || style.webkitLineClamp !== 'none';
+
+function cutBy({ box, style }, { left, top, right, bottom }) {
+  const inside = insideOf(box);
+  const across = (x) => (style.overflowX === 'visible' ? x : clamp(x, inside.left, inside.right));
+  const down = (y) => (style.overflowY === 'visible' ? y : clamp(y, inside.top, inside.bottom));
+  return new DOMRect(across(left), down(top), across(right) - across(left), down(bottom) - down(top));
+}
+
+// A box that marks its cut with "…" shows its words there, so what lies past the cut is at the mark.
+export function asShown(lying, rect) {
+  let shown = rect;
+  for (const holder of holdersOf(lying).boxes) {
+    shown = isMarkingItsCut(holder) ? cutBy(holder, shown) : shown;
+  }
+  return shown;
+}
+
+// The part of an element that no box around it cuts away.
+export function asShownWithin(element) {
+  const { boxes } = holdersOf(asOwnBox(element));
+  let shown = element.getBoundingClientRect();
+  for (const holder of boxes) {
+    shown = cutBy(holder, shown);
+  }
+  return shown;
 }
 
 function inParentOf(frame, point) {

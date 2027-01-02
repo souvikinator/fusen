@@ -55,3 +55,9 @@ test('a link is only letters, digits, - and _', () => {
     assert.ok(!TOKEN.test(token), token);
   }
 });
+
+test('a refusal the page handles itself says which it is, as on the laptop', async () => {
+  const taken = new HttpError(409, 'this message has a photo already', { code: 'taken' });
+  const response = refusal(taken, '/api/comments/c_1/photo', '');
+  assert.deepEqual(await response.json(), { error: 'this message has a photo already', code: 'taken' });
+});

@@ -21,6 +21,7 @@ import (
 
 	"github.com/souvikinator/fusen/internal/cloudflare"
 	"github.com/souvikinator/fusen/internal/config"
+	"github.com/souvikinator/fusen/internal/people"
 	"github.com/souvikinator/fusen/internal/sessions"
 	"github.com/souvikinator/fusen/internal/store"
 )
@@ -32,22 +33,32 @@ type fakeWorker struct {
 	url      string
 	instance int64
 
-	mu        sync.Mutex
-	pages     map[string]fakePage
-	expiry    map[string]any
-	phones    map[string]string
-	deleted   []string
-	inbox     []cloudflare.Entry
-	acks      []int64
-	pushed    map[string][]store.Thread
-	agents    map[string]cloudflare.Agent
-	limits    config.Limits
+	mu      sync.Mutex
+	pages   map[string]fakePage
+	expiry  map[string]any
+	phones  map[string]string
+	deleted []string
+	inbox   []cloudflare.Entry
+	acks    []int64
+	pushed  map[string][]store.Thread
+	agents  map[string]cloudflare.Agent
+	limits  config.Limits
+	// asked is the last sync's request.
+	asked     cloudflare.SyncRequest
 	sockets   []*websocket.Conn
 	failSyncs int
+	// isOld is a Worker from before pages had files.
+	isOld bool
 	// midSync, when set, runs once, while the next sync is on its way.
 	midSync func()
 	forgot  bool
 	knocks  int
+	// blobs are the Worker's files, by page, kind and id. Like the real one, it takes no list that names another.
+	blobs  map[string][]byte
+	places map[string]map[string]store.Place
+	// lacking is a page the Worker answers as missing a file of, once; failBlobs fails every request for a file.
+	lacking   string
+	failBlobs bool
 }
 
 func (f *fakeWorker) redeploy() {
@@ -69,6 +80,7 @@ func newFakeWorker(t *testing.T) *fakeWorker {
 		t: t, instance: fakeWorkers.Add(1),
 		pages: map[string]fakePage{}, expiry: map[string]any{}, pushed: map[string][]store.Thread{},
 		phones: map[string]string{}, agents: map[string]cloudflare.Agent{},
+		blobs: map[string][]byte{}, places: map[string]map[string]store.Place{},
 	}
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
@@ -149,6 +161,11 @@ func (f *fakeWorker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	pageID := strings.TrimPrefix(r.URL.Path, "/_owner/pages/")
 	pageOfPhone, isPhone := strings.CutSuffix(pageID, "/phone")
 	switch {
+	case strings.Contains(pageID, "/blobs") && f.isOld:
+		w.WriteHeader(http.StatusNotFound)
+	case strings.Contains(pageID, "/blobs"):
+		f.serveBlobs(w, r, pageID)
+		return
 	case isPhone && r.Method == http.MethodPut:
 		var body map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -156,7 +173,12 @@ func (f *fakeWorker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case isPhone:
 		delete(f.phones, pageOfPhone)
 	case r.Method == http.MethodPut:
-		f.pages[pageID] = f.readPage(r)
+		page := f.readPage(r)
+		if !f.hasBlobs(pageID, page.meta["threads"], page.meta["places"]) {
+			w.WriteHeader(http.StatusConflict)
+			return
+		}
+		f.pages[pageID] = page
 	case r.Method == http.MethodPatch:
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -199,10 +221,16 @@ func (f *fakeWorker) sync(w http.ResponseWriter, r *http.Request) {
 	if req.Instance != f.instance {
 		req.Ack = 0
 	}
-	f.acks, f.limits = append(f.acks, req.Ack), req.Limits
-	maps.Copy(f.pushed, req.Threads)
-	maps.Copy(f.agents, req.Agents)
+	f.acks, f.limits, f.asked = append(f.acks, req.Ack), req.Limits, req
 	answer := cloudflare.SyncResponse{Instance: f.instance, Entries: []cloudflare.Entry{}, Rev: req.Ack, Pages: []string{}}
+	for pageID, threads := range req.Threads {
+		if pageID == f.lacking || !f.hasBlobs(pageID, threads, req.Places[pageID]) {
+			f.lacking, answer.Missing = "", append(answer.Missing, pageID)
+			continue
+		}
+		f.pushed[pageID], f.places[pageID] = threads, req.Places[pageID]
+	}
+	maps.Copy(f.agents, req.Agents)
 	for pageID := range f.pages {
 		answer.Pages = append(answer.Pages, pageID)
 	}
@@ -216,6 +244,87 @@ func (f *fakeWorker) sync(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		f.t.Error(err)
 	}
+}
+
+func (f *fakeWorker) serveBlobs(w http.ResponseWriter, r *http.Request, path string) {
+	if f.failBlobs {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	pageID, name, isOne := strings.Cut(path, "/blobs/")
+	switch {
+	case !isOne:
+		there := map[string][]string{}
+		for key := range f.blobs {
+			rest, ofPage := strings.CutPrefix(key, strings.TrimSuffix(path, "/blobs")+"/")
+			if ofPage {
+				kind, id, _ := strings.Cut(rest, "/")
+				there[kind] = append(there[kind], id)
+			}
+		}
+		err := json.NewEncoder(w).Encode(there)
+		if err != nil {
+			f.t.Error(err)
+		}
+	case r.Method == http.MethodPut:
+		data, _ := io.ReadAll(r.Body)
+		_, id, _ := strings.Cut(name, "/")
+		if blobID(data) != id {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		f.blobs[pageID+"/"+name] = data
+	default:
+		data, has := f.blobs[pageID+"/"+name]
+		if !has {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write(data)
+	}
+}
+
+// hasBlobs reports whether every file these lists name is there. They are read as they came, whatever their Go type.
+func (f *fakeWorker) hasBlobs(pageID string, threads, places any) bool {
+	data, err := json.Marshal(map[string]any{"threads": threads, "places": places})
+	if err != nil {
+		f.t.Error(err)
+	}
+	var lists struct {
+		Threads []store.Thread         `json:"threads"`
+		Places  map[string]store.Place `json:"places"`
+	}
+	err = json.Unmarshal(data, &lists)
+	if err != nil {
+		f.t.Error(err)
+	}
+	for _, place := range lists.Places {
+		if place.File == "" && f.blobs[pageID+"/readings/"+place.Reading] == nil {
+			return false
+		}
+	}
+	for _, thread := range lists.Threads {
+		for _, message := range thread.Messages() {
+			if message.Photo != nil && f.blobs[pageID+"/photos/"+message.Photo.ID] == nil {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// keeps gives the Worker a file of a page, as a guest's browser would, and returns its id.
+func (f *fakeWorker) keeps(pageID, kind string, data []byte) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	id := blobID(data)
+	f.blobs[pageID+"/"+kind+"/"+id] = data
+	return id
+}
+
+func blobID(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 func (f *fakeWorker) page(pageID string) fakePage {
@@ -663,6 +772,49 @@ func TestADisconnectedPlaceDoesntHoldThePublish(t *testing.T) {
 	status, out = h.publish(id)
 	if status != http.StatusOK || out.Version.Number != 2 || len(out.Missed) != 0 {
 		t.Errorf("publishing after turning the link off: %d %+v", status, out)
+	}
+}
+
+func TestAnExpiredPageIsAskedForItsWaitingCommentsForThirtyDays(t *testing.T) {
+	t.Parallel()
+	h := newSharingHarness(t)
+	worker := newFakeWorker(t)
+	worker.connect(h.server)
+	id := h.open("plan.html", "<p>x</p>")
+	h.publish(id, targetCloudflare)
+	record, _ := h.server.store.CloudflareOf(id)
+	syncAfter := func(sinceExpiry time.Duration, commentID string) bool {
+		t.Helper()
+		record.ExpiresAt = &store.Time{Time: time.Now().Add(-sinceExpiry)}
+		err := h.server.store.SetCloudflare(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		worker.write(entryFor(id, commentID))
+		// As if it had told that someone was here and nothing of the agent, so there is news of both.
+		h.server.cloudSync.mu.Lock()
+		delete(h.server.cloudSync.toldAgents, id)
+		h.server.cloudSync.toldPeople[id] = []people.Person{people.Owner(people.AtLaptop)}
+		h.server.cloudSync.mu.Unlock()
+		err = h.server.cloudSync.sync(context.Background(), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, isTaken := h.server.store.Comment(commentID)
+		return isTaken
+	}
+
+	if !syncAfter(30*24*time.Hour-time.Minute, "c_0000000a") {
+		t.Error("a comment left before the link ended was not taken within 30 days")
+	}
+	worker.seen(func() {
+		asked := worker.asked
+		if len(asked.Threads) != 0 || len(asked.People) != 0 || len(asked.Agents) != 0 {
+			t.Errorf("sent for an ended page: lists %v, people %v, agents %v", asked.Threads, asked.People, asked.Agents)
+		}
+	})
+	if syncAfter(30*24*time.Hour, "c_0000000b") {
+		t.Error("the Worker was still asked for the page after 30 days")
 	}
 }
 

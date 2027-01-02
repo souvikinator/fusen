@@ -10,12 +10,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/souvikinator/fusen/internal/store"
 	"github.com/souvikinator/fusen/internal/token"
+	"github.com/souvikinator/fusen/web"
 )
 
 func TestConnectionIsSavedForTheOwnerOnly(t *testing.T) {
@@ -215,5 +217,106 @@ func TestConnectionKeepsItsAccountAndLoadsOldFiles(t *testing.T) {
 	_, err = Load(file)
 	if !errors.Is(err, ErrNotConnected) {
 		t.Errorf("a connection without its secret: %v", err)
+	}
+}
+
+func TestBlobsGoUpAndComeDownAsTheyAre(t *testing.T) {
+	t.Parallel()
+	var sent []byte
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.Method+" "+r.URL.Path)
+		switch {
+		case r.Method == http.MethodPut:
+			sent, _ = io.ReadAll(r.Body)
+		case strings.HasSuffix(r.URL.Path, "/blobs"):
+			_, _ = io.WriteString(w, `{"readings":["aa"],"photos":[]}`)
+		case strings.HasSuffix(r.URL.Path, "/gone"):
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			_, _ = io.WriteString(w, "\xffimage")
+		}
+	}))
+	t.Cleanup(srv.Close)
+	client := NewClient(&Connection{URL: srv.URL, Secret: "s3cret"})
+	ctx := context.Background()
+
+	there, err := client.Blobs(ctx, "p_1")
+	if err != nil || !slices.Equal(there.Readings, []string{"aa"}) || len(there.Photos) != 0 {
+		t.Fatalf("what the Worker has: %+v %v", there, err)
+	}
+	err = client.PutBlob(ctx, "p_1", BlobPhotos, "bb", []byte("\xffimage"))
+	if err != nil || string(sent) != "\xffimage" {
+		t.Errorf("sent %q %v", sent, err)
+	}
+	data, err := client.Blob(ctx, "p_1", BlobPhotos, "bb")
+	if err != nil || string(data) != "\xffimage" {
+		t.Errorf("got %q %v", data, err)
+	}
+	_, err = client.Blob(ctx, "p_1", BlobReadings, "gone")
+	if !errors.Is(err, ErrNoBlob) {
+		t.Errorf("a blob the Worker lacks: %v", err)
+	}
+	want := []string{
+		"GET /_owner/pages/p_1/blobs", "PUT /_owner/pages/p_1/blobs/photos/bb",
+		"GET /_owner/pages/p_1/blobs/photos/bb", "GET /_owner/pages/p_1/blobs/readings/gone",
+	}
+	if !slices.Equal(asked, want) {
+		t.Errorf("asked %v", asked)
+	}
+}
+
+func TestNoMoreOfABlobIsReadThanItsKindMayHold(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(make([]byte, 3<<20))
+	}))
+	t.Cleanup(srv.Close)
+	client := NewClient(&Connection{URL: srv.URL, Secret: "s3cret"})
+	for kind, kilobytes := range map[string]int{
+		BlobReadings: web.Limits().ReadingKilobytes, BlobPhotos: web.Limits().PhotoKilobytes,
+	} {
+		data, err := client.Blob(context.Background(), "p_1", kind, "aa")
+		if err != nil || len(data) != kilobytes*1024+1 {
+			t.Errorf("%s: %d bytes %v, want %d", kind, len(data), err, kilobytes*1024+1)
+		}
+	}
+}
+
+func TestPlacesGoWithTheListsAndComeBackWithAnEntry(t *testing.T) {
+	t.Parallel()
+	place := store.Place{Source: "s1", Reading: "aa", Memory: json.RawMessage(`{"from":0}`)}
+	fake, client := newWorker(t, answerJSON(`{"missing":["p_2"],"entries":[{"id":"c_1",`+
+		`"place":{"source":"s1","reading":"aa","memory":{"from":0}},"photo":{"id":"bb","width":3,"says":"x"}}]}`))
+	err := client.Put(context.Background(), &Page{ID: "p_1", Source: "s1", Places: map[string]store.Place{"c_1": place}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	placed, _ := fake.meta["places"].(map[string]any)
+	if fake.meta["source"] != "s1" || placed["c_1"] == nil {
+		t.Errorf("meta: %+v", fake.meta)
+	}
+	answer, err := client.Sync(context.Background(), &SyncRequest{Places: map[string]map[string]store.Place{"p_1": {"c_1": place}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fake.payload["places"] == nil || !slices.Equal(answer.Missing, []string{"p_2"}) {
+		t.Errorf("sent %+v, missing %v", fake.payload, answer.Missing)
+	}
+	taken := answer.Entries[0]
+	if taken.Place == nil || taken.Place.Reading != "aa" || taken.Photo == nil || taken.Photo.ID != "bb" || taken.Photo.Width != 3 {
+		t.Errorf("entry: %+v", taken)
+	}
+}
+
+func TestAWorkerWithNoPlaceForFilesIsAnOlderOne(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+
+	_, err := NewClient(&Connection{URL: srv.URL, Secret: "s3cret"}).Blobs(context.Background(), "p_1")
+
+	if !errors.Is(err, ErrOldWorker) || !errors.Is(err, ErrWorker) {
+		t.Errorf("%v", err)
 	}
 }

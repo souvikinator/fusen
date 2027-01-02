@@ -6,7 +6,14 @@ const firstFormat = 3
 type step func(d *state)
 
 // steps upgrade saved pages from one format to the next. To change the saved shape, append a step.
-var steps []step
+var steps = []step{sourceOfVersions}
+
+// sourceOfVersions gives each version the state its copy was served as until then: its checksum.
+func sourceOfVersions(d *state) {
+	for _, version := range d.Versions {
+		version.Source = version.Checksum
+	}
+}
 
 // formatAfter is the format of pages that have been through the steps.
 func formatAfter(steps []step) int { return firstFormat + len(steps) }

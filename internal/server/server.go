@@ -82,6 +82,7 @@ func New(opts Options) (*Server, error) {
 	st, err := store.Open(opts.Config.Home, func(pageID string) {
 		s.hub.publish(pageID, eventThreads)
 		s.hub.publish(guestTopic(pageID), eventThreads)
+		s.dropUnusedBlobs(pageID)
 	})
 	if err != nil {
 		return nil, err
@@ -102,6 +103,13 @@ func New(opts Options) (*Server, error) {
 		logger.Info("pruned old links", "count", pruned)
 	}
 	return s, nil
+}
+
+func (s *Server) dropUnusedBlobs(pageID string) {
+	err := s.store.DropUnusedBlobs(pageID)
+	if err != nil {
+		s.log.Warn("remove unused readings, sources and photos", "page", pageID, "err", err)
+	}
 }
 
 func (s *Server) sessionChanged(session string) {

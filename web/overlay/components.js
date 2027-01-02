@@ -1,5 +1,6 @@
 import { html, useEffect, useMemo, useRef, useState } from '/_fusen/vendor/htm-preact.js';
 import { quoteLabel } from './anchors.js';
+import { bubbleTop } from './geometry.js';
 import { Icon } from './icons.js';
 import { parseMarkdown } from './markdown.js';
 import { placeAt } from './util.js';
@@ -116,9 +117,9 @@ export const Toggle = ({ isOn, label, isDisabled, onToggle }) => html`
     disabled=${isDisabled} onClick=${onToggle}><i /></button>
 `;
 
-export function SelectionBubble({ bubble, onComment }) {
+export function SelectionBubble({ bubble, room, onComment }) {
   return html`
-    <button class="bubble" style=${placeAt(bubble.x, bubble.y)} onMouseDown=${(event) => event.preventDefault()}
+    <button class="bubble" style=${placeAt(bubble.x, bubbleTop(bubble, room))} onMouseDown=${(event) => event.preventDefault()}
       onClick=${(event) => {
         event.stopPropagation();
         onComment();

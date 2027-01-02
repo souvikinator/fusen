@@ -150,6 +150,49 @@ test('a click in the empty space of a box stays in that space at every width', a
   await expectInTheSameSpaces();
 });
 
+// What a browser extension or a tool puts into a page: there, and drawn nowhere.
+const HELPER = 'position:absolute;left:-9999px;top:0;width:0;height:0;visibility:hidden';
+
+function addHelper(body, look) {
+  const helper = body.ownerDocument.createElement('div');
+  helper.id = 'helper';
+  helper.style.cssText = look;
+  body.append(helper);
+}
+
+const dropHelper = (body) => body.querySelector('#helper').remove();
+
+const WITH_A_SCRIPT = `${REPORT}<script>document.title = 'Orders this week';</script>`;
+
+for (const [kind, html] of [
+  ['without scripts', REPORT],
+  ['with a script', WITH_A_SCRIPT],
+]) {
+  test(`a pin in the margin of a page ${kind} stays there when something not the page’s comes and goes`, async ({
+    site,
+    page,
+  }) => {
+    const { review, pins } = await openPage(site, page, html);
+    const body = review.frame.locator('body');
+    const intro = await pins.boxOf('#intro');
+    const [before, during] = [
+      { x: 10, y: intro.y + 10 },
+      { x: 14, y: intro.y + 40 },
+    ];
+
+    await pins.commentAt(before, 'Before the helper came');
+    await body.evaluate(addHelper, HELPER);
+    await pins.commentAt(during, 'While the helper was there');
+    await pins.expectPinAt(1, () => before);
+    await pins.expectPinAt(2, () => during);
+
+    await body.evaluate(dropHelper);
+    await review.open();
+    await pins.expectPinAt(1, () => before);
+    await pins.expectPinAt(2, () => during);
+  });
+}
+
 test('a click on a picture or a shape keeps its place on it', async ({ site, page }) => {
   const { review, pins } = await openPage(site, page, PICTURES);
   const shareOf = async (number, selector) => {

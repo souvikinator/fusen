@@ -11,7 +11,7 @@ func TestLimitsAreTheSharedOnes(t *testing.T) {
 	if limits.GuestNameRunes != 40 || limits.CommentRunes != 5_000 {
 		t.Errorf("name and comment limits: %+v", limits)
 	}
-	if limits.Anchor != (AnchorLimits{Quote: 2_000, Prefix: 200, Suffix: 200, Selector: 1_000, Text: 200, Frame: 1_000, Tag: 100}) {
+	if limits.Anchor != (AnchorLimits{Quote: 2_000, Prefix: 200, Suffix: 200, Selector: 1_000, Text: 200, Frame: 1_000, Tag: 100, Said: 16}) {
 		t.Errorf("anchor limits: %+v", limits.Anchor)
 	}
 	if !slices.Equal(limits.AnchorMeasuredFrom, []string{"piece", "block", "box"}) {

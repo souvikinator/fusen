@@ -111,18 +111,24 @@ func newView(name string, ready error) targetView {
 	return view
 }
 
-// A publishJob is a copy of a page on its way out. out is the version it already is, or nil for a new one. inlined
+// A publishJob is a copy of a page on its way out. out is the version it already is, or nil for a new one. source is
+// the state of the page's source it is served as. inlined
 // and skipped say what packing put in and left out; a version shared again was packed before, so they are empty.
 type publishJob struct {
 	page     store.Page
 	html     []byte
 	checksum string
-	secrets  []string
-	inlined  []string
-	skipped  []string
-	number   int
-	expiry   time.Duration
-	out      *store.Version
+	source   string
+	// fileCheck is the check of the file of source, as the copy carries it, or empty.
+	fileCheck string
+	secrets   []string
+	inlined   []string
+	skipped   []string
+	number    int
+	expiry    time.Duration
+	out       *store.Version
+	// isUpdate says the author publishes the page as it is now, rather than turning a place on with the copy there is.
+	isUpdate bool
 }
 
 // copyFor is the copy a publish sends. Turning a place on shares the latest version, so every place shows the same
@@ -141,9 +147,13 @@ func (s *Server) copyFor(page *store.Page, asked []string) (*publishJob, error) 
 
 func (s *Server) newJob(page *store.Page, frozen *snapshot.Result) *publishJob {
 	out := s.publishedAs(page.ID, frozen.Checksum)
+	source, fileCheck := frozen.Source, ""
+	if out != nil {
+		source, fileCheck = out.Source, out.FileCheck
+	}
 	return &publishJob{
-		page: *page, html: frozen.HTML, checksum: frozen.Checksum, secrets: frozen.Secrets, inlined: frozen.Inlined,
-		skipped: frozen.Skipped, number: s.numberFor(page.ID, out), out: out,
+		page: *page, html: frozen.HTML, checksum: frozen.Checksum, source: source, fileCheck: fileCheck, secrets: frozen.Secrets,
+		inlined: frozen.Inlined, skipped: frozen.Skipped, number: s.numberFor(page.ID, out), out: out,
 	}
 }
 
@@ -157,8 +167,9 @@ func (s *Server) jobOf(page *store.Page, version *store.Version) (*publishJob, e
 		secrets = []string{}
 	}
 	return &publishJob{
-		page: *page, html: content, checksum: version.Checksum, secrets: secrets, inlined: []string{}, skipped: []string{},
-		number: version.Number, out: version,
+		page: *page, html: content, checksum: version.Checksum, source: version.Source, fileCheck: version.FileCheck,
+		secrets: secrets,
+		inlined: []string{}, skipped: []string{}, number: version.Number, out: version,
 	}, nil
 }
 
@@ -177,19 +188,17 @@ func (s *Server) numberFor(pageID string, out *store.Version) int {
 	return s.store.NextVersion(pageID)
 }
 
-type publishing struct {
-	targets []target
-
+// pageLocks has one lock for each page.
+type pageLocks struct {
 	mu    sync.Mutex
 	pages map[string]*sync.Mutex
 }
 
-func newPublishing(targets ...target) *publishing {
-	return &publishing{targets: targets, pages: map[string]*sync.Mutex{}}
-}
-
-func (p *publishing) lock(pageID string) (unlock func()) {
+func (p *pageLocks) lock(pageID string) (unlock func()) {
 	p.mu.Lock()
+	if p.pages == nil {
+		p.pages = map[string]*sync.Mutex{}
+	}
 	page, ok := p.pages[pageID]
 	if !ok {
 		page = &sync.Mutex{}
@@ -199,6 +208,27 @@ func (p *publishing) lock(pageID string) (unlock func()) {
 	page.Lock()
 	return page.Unlock
 }
+
+// lockAll locks several pages. Only one caller at a time may hold more than one, or two could wait for each other.
+func (p *pageLocks) lockAll(pageIDs []string) (unlock func()) {
+	unlocks := make([]func(), 0, len(pageIDs))
+	for _, pageID := range pageIDs {
+		unlocks = append(unlocks, p.lock(pageID))
+	}
+	return func() {
+		for _, each := range unlocks {
+			each()
+		}
+	}
+}
+
+type publishing struct {
+	pageLocks
+
+	targets []target
+}
+
+func newPublishing(targets ...target) *publishing { return &publishing{targets: targets} }
 
 func (p *publishing) live(pageID string) []string {
 	live := []string{}
@@ -329,6 +359,22 @@ type publishRequest struct {
 	Checksum string   `json:"checksum"`
 	To       []string `json:"to"`
 	Expires  string   `json:"expires"`
+	// FileCheck is the check of the state the tab shows. It is missing where the tab could not make one.
+	FileCheck *fileCheck `json:"fileCheck"`
+}
+
+// A fileCheck is the fingerprint of the reading the file of a state of the page's source gives.
+type fileCheck struct {
+	Source string `json:"source"`
+	File   string `json:"file"`
+}
+
+// take keeps the check with a copy that is new and packed from the state it was made of. A version that is out already
+// keeps what it has.
+func (j *publishJob) take(check *fileCheck) {
+	if j.out == nil && check != nil && check.Source == j.source {
+		j.fileCheck = check.File
+	}
 }
 
 func (s *Server) publish(r *http.Request) (any, error) {
@@ -355,6 +401,8 @@ func (s *Server) publish(r *http.Request) (any, error) {
 		return nil, errStale
 	}
 	job.expiry = expiry
+	job.isUpdate = len(req.To) == 0
+	job.take(req.FileCheck)
 	targets, err := s.publishTargets(r.Context(), job, req.To)
 	if err != nil {
 		return nil, err
@@ -481,11 +529,19 @@ func keepLink(saving error, isKnown bool, takeBack func() error) error {
 	return errors.Join(saving, takeBack())
 }
 
+// versionOf is the version a job that arrived is from now on. An update also publishes the threads that waited for it:
+// a new version does that as it is saved, and an unchanged page keeps its version.
 func (s *Server) versionOf(job *publishJob) (store.Version, error) {
+	if job.out != nil && job.isUpdate {
+		return *job.out, s.store.ReleaseHeld(job.page.ID)
+	}
 	if job.out != nil {
 		return *job.out, nil
 	}
-	return s.saveVersion(store.NewVersion{PageID: job.page.ID, HTML: job.html, Checksum: job.checksum, Secrets: job.secrets})
+	return s.saveVersion(store.NewVersion{
+		PageID: job.page.ID, HTML: job.html, Checksum: job.checksum, Source: job.source, FileCheck: job.fileCheck,
+		Secrets: job.secrets,
+	})
 }
 
 func (s *Server) saveVersion(next store.NewVersion) (store.Version, error) {

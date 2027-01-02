@@ -125,7 +125,7 @@ func (t cloudflareTarget) upload(ctx context.Context, job *publishJob) (func() e
 	record.RenderedBy = t.s.version
 	base := "/s/" + record.Token
 	shell := t.s.guestShell(&job.page, base)
-	content, err := t.s.withGuestProbe(job.html, job.page.ID, conn.URL)
+	content, err := t.s.withGuestProbe(job.html, job.source, job.page.ID, conn.URL)
 	if err != nil {
 		return nil, err
 	}
@@ -139,10 +139,11 @@ func (t cloudflareTarget) upload(ctx context.Context, job *publishJob) (func() e
 		Content:       content,
 		ShellPolicy:   overlay.ShellPolicy("'self'", cloudflare.SocketURL(conn.URL)),
 		ContentPolicy: guestContentPolicy(conn.URL),
-		Threads:       t.s.workerThreads(job.page.ID),
+		Source:        job.source,
+		FileCheck:     job.fileCheck,
 	}
 	ctx, wasLive := context.WithoutCancel(ctx), t.isLive(job.page.ID)
-	err = client.Put(ctx, page)
+	err = t.s.sendVersion(ctx, client, page)
 	if err != nil {
 		return nil, badGateway(err)
 	}
@@ -214,11 +215,6 @@ func timeOf(at *store.Time) *time.Time {
 		return nil
 	}
 	return &at.Time
-}
-
-func (s *Server) workerThreads(pageID string) []store.Thread {
-	record, ok := s.store.CloudflareOf(pageID)
-	return s.sharedThreads(pageID, ok && record.Phone != "")
 }
 
 func (s *Server) workerAgent(pageID string) cloudflare.Agent {

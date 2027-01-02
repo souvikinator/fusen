@@ -3,6 +3,10 @@ import { DARK, declarations, LIGHT } from './tokens.js';
 export const DARKEN = 'invert(1) hue-rotate(180deg) contrast(.86)';
 const RESTORE = 'contrast(1.1628) hue-rotate(180deg) invert(1)';
 
+// A pin is drawn to the right of its point and above it.
+export const PIN_SIZE = 28;
+export const BUBBLE_HEIGHT = 30;
+
 const QUOTED = `text-decoration: underline 2px ${LIGHT.red}; text-underline-offset: 4px; text-decoration-skip-ink: none`;
 const GREEN = (percent) => `color-mix(in srgb, ${LIGHT.green} ${percent}%, transparent)`;
 
@@ -12,8 +16,8 @@ export const FRAME = `
   html[data-fusen-mode="comment"], html[data-fusen-mode="comment"] * { cursor: crosshair !important; }
 `;
 
-export const PAGE = `
-  ${FRAME}
+// What fusen draws on the page's own parts. A photo of the page has none of it.
+export const MARKS = `
   html[data-fusen-invert] :is(img, picture, video, canvas, iframe, embed, object) { filter: ${RESTORE}; }
   [data-fusen-changed] { outline: 2px solid ${GREEN(55)} !important; outline-offset: 3px; border-radius: 3px; }
   [data-fusen-flash] { animation: fusen-flash 1.2s ease-out; }
@@ -21,6 +25,10 @@ export const PAGE = `
   @keyframes fusen-flash { from { box-shadow: 0 0 0 8px ${GREEN(40)}; } to { box-shadow: 0 0 0 0 transparent; } }
   @keyframes fusen-updated { 0%, 30% { box-shadow: inset 0 0 0 100vmax ${GREEN(18)}; } 100% { box-shadow: inset 0 0 0 100vmax transparent; } }
   @media (prefers-reduced-motion: reduce) { [data-fusen-flash], [data-fusen-updated] { animation: none; } }
+`;
+
+export const PAGE = `
+  ${FRAME}
   html::after { content: ""; display: block; height: var(--fusen-room, 0px); }
 `;
 
@@ -185,10 +193,12 @@ const BASE = `
 
   .away { position: fixed; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 16px; border-radius: 18px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); font-weight: 500; white-space: nowrap; pointer-events: auto; }
   .away u { text-underline-offset: 3px; text-decoration-color: var(--faint); }
-  .bubble { position: absolute; transform: translate(-50%, -100%); margin-top: -8px; display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 8px; background: var(--ink); color: var(--card); font-weight: 500; box-shadow: var(--shadow); }
+  .bubble { position: absolute; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; height: ${BUBBLE_HEIGHT}px; padding: 0 12px; border-radius: 8px; background: var(--ink); color: var(--card); font-weight: 500; box-shadow: var(--shadow); }
   .peek { position: absolute; max-width: 260px; margin: -30px 0 0 34px; padding: 6px 9px; border-radius: 8px; background: var(--ink); color: var(--card); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  .pin { position: absolute; width: 28px; height: 28px; margin-top: -28px; border-radius: 14px 14px 14px 3px; display: grid; place-items: center; font: 600 12px/1 var(--mono); background: var(--ink); color: var(--card); box-shadow: 0 0 0 2px var(--card), 0 3px 10px rgba(0,0,0,.28); transition: transform .12s; }
+  .pin { position: absolute; width: ${PIN_SIZE}px; height: ${PIN_SIZE}px; margin-top: -${PIN_SIZE}px; border-radius: 14px 14px 14px 3px; display: grid; place-items: center; font: 600 12px/1 var(--mono); background: var(--ink); color: var(--card); box-shadow: 0 0 0 2px var(--card), 0 3px 10px rgba(0,0,0,.28); transition: transform .12s; }
+  .pin.removed { background: var(--card); color: var(--ink); box-shadow: none; border: 2px dashed var(--ink); }
+  .pin.changed::before, .pin.unsure::before { content: ""; position: absolute; bottom: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: var(--amber); border: 2px solid var(--card); }
   .pin:hover, .pin.open { transform: scale(1.12); }
   .pin.draft, .pin.queued, .pin.working { background: var(--red-strong); color: #fff; }
   .pin.noanswer { background: var(--muted); color: var(--card); }
@@ -294,8 +304,57 @@ const BASE = `
     .msg.can:hover { background: var(--wash); }
     .msg.can:hover .mdel { opacity: 1; }
   }
-  .msg.selected { background: var(--wash); }
+  .msg.shown, .msg.selected { background: var(--wash); }
   .msg.doomed, .msg.doomed:hover { background: var(--red-tint); }
+
+  .msg .tag { margin-left: auto; height: 18px; padding: 0 6px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); font-size: 11px; font-weight: 600; line-height: 18px; white-space: nowrap; }
+  .msg .tag:hover { color: var(--ink); background: var(--wash); }
+  .msg .tag.on { background: var(--ink); color: var(--card); box-shadow: none; }
+  @media (hover: hover) { .msg.can .tag { margin-right: 24px; } }
+
+  .shot { flex: none; margin: 0 0 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card); overflow: hidden; }
+  .views { position: relative; display: grid; }
+  .shot[data-changes] .views { cursor: pointer; }
+  .lens { grid-area: 1 / 1; position: relative; display: block; overflow: hidden; background: #fff; }
+  .lens.off { visibility: hidden; }
+  .lens img { position: absolute; max-width: none; user-select: none; -webkit-user-select: none; }
+  .lens i { position: absolute; pointer-events: none; }
+  .lens .mark { border-radius: 7px; box-shadow: 0 0 0 2px var(--red), 0 0 0 5px var(--red-tint); }
+  .lens .line { background: var(--red-tint); border-bottom: 2px solid var(--red); }
+  .lens .gapmark { border-top: 2px dashed var(--red); }
+  .lens .gapmark::after { content: "It was here"; position: absolute; left: 0; top: -10px; padding: 1px 6px; border-radius: 5px; background: var(--red-strong); color: #fff; font: 600 10.5px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif; font-style: normal; white-space: nowrap; }
+  .grow { position: absolute; right: 6px; top: 6px; z-index: 1; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 7px; background: var(--card); color: var(--muted); box-shadow: 0 0 0 1px var(--line), 0 1px 3px rgb(17 19 24 / 12%); }
+  .grow:hover { color: var(--ink); }
+  .grow .ic { width: 13px; height: 13px; }
+  .shotbar { display: flex; align-items: center; gap: 4px; min-height: 34px; padding: 3px 3px 3px 4px; border-top: 1px solid var(--line); }
+  .shotbar .seg { flex: none; }
+  .shotbar .seg button { padding: 0 10px; }
+  .shotbar > [data-fold] { margin-left: auto; }
+  .shotbar > .stepper + [data-fold] { margin-left: 0; }
+  .shotbar .when { flex: 1; min-width: 0; padding-left: 5px; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .shotbar .mini-lens { width: 40px; flex: none; border-radius: 4px; box-shadow: 0 0 0 1px var(--line); }
+  .shot.folded .shotbar { border-top: 0; }
+  .shot.folded [data-fold] .ic { rotate: 180deg; }
+  .stepper { display: flex; align-items: center; margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .stepper .hb { width: 20px; height: 26px; }
+  .stepper .hb:disabled { opacity: .35; }
+  .stepper .hb .ic { width: 13px; height: 13px; }
+
+  .viewer { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; pointer-events: auto; }
+  .vcard { position: relative; width: min(900px, calc(100% - 40px)); max-height: calc(100% - 24px); overflow: auto; padding: 12px; }
+  .vhead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+  .vhead .stepper { margin-left: 4px; color: var(--ink); font-size: 13px; font-weight: 600; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pair figure { margin: 0; min-width: 0; }
+  .pair .lens { border-radius: 9px; box-shadow: 0 0 0 1px var(--line); }
+  .pair figcaption { margin-top: 7px; color: var(--muted); font-size: 12px; }
+  .pair figcaption b { color: var(--ink); font-weight: 600; }
+  .vsaid { display: grid; gap: 2px; margin: 10px 0 0; color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
+  .vsaid b { color: var(--ink); font-weight: 600; }
+  @media (max-width: 560px) {
+    .pair { grid-template-columns: 1fr; }
+    .vcard { width: calc(100% - 16px); }
+  }
 
   .rbox { position: relative; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
   .rbox.flat { margin-top: 0; padding-top: 0; border-top: 0; }

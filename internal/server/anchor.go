@@ -20,6 +20,7 @@ type anchorTexts struct {
 	Text     string `json:"text,omitempty"`
 	Frame    string `json:"frame,omitempty"`
 	Tag      string `json:"tag,omitempty"`
+	Said     string `json:"said,omitempty"`
 }
 
 type anchorMeasure struct {
@@ -43,13 +44,13 @@ type anchorShape struct {
 	Near  *anchorNear `json:"near,omitempty"`
 }
 
-func emptyAnchor(raw json.RawMessage) bool {
+func isAbsent(raw json.RawMessage) bool {
 	trimmed := bytes.TrimSpace(raw)
 	return len(trimmed) == 0 || string(trimmed) == "null"
 }
 
 func guestAnchor(raw json.RawMessage) (store.Anchor, error) {
-	if emptyAnchor(raw) {
+	if isAbsent(raw) {
 		return nil, nil
 	}
 	anchor, err := decodeAnchor(raw)
@@ -89,6 +90,7 @@ func (texts *anchorTexts) targets() map[string]any {
 	return map[string]any{
 		"quote": &texts.Quote, "prefix": &texts.Prefix, "suffix": &texts.Suffix,
 		"selector": &texts.Selector, "text": &texts.Text, "frame": &texts.Frame, "tag": &texts.Tag,
+		"said": &texts.Said,
 	}
 }
 
@@ -105,6 +107,7 @@ func (texts *anchorTexts) fit() bool {
 		{texts.Text, limits.Text},
 		{texts.Frame, limits.Frame},
 		{texts.Tag, limits.Tag},
+		{texts.Said, limits.Said},
 	} {
 		if utf8.RuneCountInString(field.text) > field.limit {
 			return false
@@ -131,7 +134,7 @@ func decodeAnchor(raw json.RawMessage) (anchorShape, error) {
 	if !isFraction(anchor.X) || !isFraction(anchor.Y) {
 		return anchorShape{}, errorf(http.StatusBadRequest, "anchor x and y must be between 0 and 1")
 	}
-	if emptyAnchor(near) {
+	if isAbsent(near) {
 		return anchor, nil
 	}
 	anchor.Near, err = decodeNear(near)

@@ -1,23 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
-import { migrate } from '../web/worker/schema.js';
-
-const sqlite3 = await sqlite3InitModule();
-
-function newSql() {
-  const db = new sqlite3.oo1.DB(':memory:');
-  return {
-    exec(query, ...bindings) {
-      if (bindings.length === 0 && !/^\s*SELECT/i.test(query)) {
-        db.exec(query);
-        return { toArray: () => [] };
-      }
-      const rows = db.selectObjects(query, bindings);
-      return { toArray: () => rows };
-    },
-  };
-}
+import { migrate, STEPS } from '../web/worker/schema.js';
+import { newSql } from './sqlite.js';
 
 const rows = (sql, query, ...bindings) => sql.exec(query, ...bindings).toArray();
 const tables = (sql) =>
@@ -49,15 +33,17 @@ test('an empty database gets every table and the newest version', () => {
   migrate(sql);
   assert.deepEqual(tables(sql), [
     'agents',
+    'blobs',
     'files',
     'inbox',
     'numbers',
     'pages',
     'people',
     'phones',
+    'places',
     'replaced_phones',
   ]);
-  assert.equal(number(sql, 'schema'), 2);
+  assert.equal(number(sql, 'schema'), 5);
   assert.ok(number(sql, 'instance') >= 0);
 });
 
@@ -65,7 +51,7 @@ test('a Worker from before versioning keeps its rows and gets a version', () => 
   const sql = newSql();
   sql.exec(BEFORE_VERSIONING);
   migrate(sql);
-  assert.equal(number(sql, 'schema'), 2);
+  assert.equal(number(sql, 'schema'), 5);
   assert.equal(number(sql, 'instance'), 77);
   assert.equal(number(sql, 'rev'), 5);
   assert.equal(sql.exec('SELECT title FROM pages WHERE id = ?', 'p1').toArray()[0].title, 'Title');
@@ -78,9 +64,45 @@ test('a Worker from the release before gets the replaced phones table and keeps 
     `INSERT INTO phones VALUES ('p1', 'hash', 'device'); INSERT INTO numbers (name, value) VALUES ('schema', 1);`,
   );
   migrate(sql);
-  assert.equal(number(sql, 'schema'), 2);
+  assert.equal(number(sql, 'schema'), 5);
   assert.ok(tables(sql).includes('replaced_phones'));
   assert.equal(rows(sql, 'SELECT device FROM phones WHERE page_id = ?', 'p1')[0].device, 'device');
+});
+
+test('a Worker from the release before keeps its pages, which have no copy to place anything on', () => {
+  const sql = newSql();
+  sql.exec(BEFORE_VERSIONING);
+  sql.exec(`INSERT INTO numbers (name, value) VALUES ('schema', 2);
+    CREATE TABLE replaced_phones (page_id TEXT NOT NULL, device TEXT NOT NULL, PRIMARY KEY (page_id, device));`);
+  migrate(sql);
+  assert.equal(number(sql, 'schema'), 5);
+  assert.deepEqual({ ...rows(sql, 'SELECT title, source FROM pages')[0] }, { title: 'Title', source: '' });
+  assert.ok(tables(sql).includes('blobs') && tables(sql).includes('places'));
+});
+
+test('a Worker from the release before drops who was on pages it no longer has', () => {
+  const sql = newSql();
+  migrate(sql, STEPS.slice(0, 3));
+  sql.exec(`INSERT INTO pages VALUES ('p1', 'tok', 'Title', 1, 'now', NULL, '{}', '{}', '[]', 3, '');
+    INSERT INTO people VALUES ('p1', '[]'), ('gone', '[]');
+    INSERT INTO agents VALUES ('p1', '{}'), ('gone', '{}');`);
+  migrate(sql);
+  for (const table of ['people', 'agents']) {
+    assert.deepEqual(
+      rows(sql, `SELECT page_id FROM ${table}`).map((row) => row.page_id),
+      ['p1'],
+      table,
+    );
+  }
+});
+
+test('a Worker from the release before keeps its pages, whose copies have no check', () => {
+  const sql = newSql();
+  migrate(sql);
+  assert.equal(rows(sql, `SELECT name FROM pragma_table_info('pages') WHERE name = 'file_check'`).length, 1);
+  sql.exec(`INSERT INTO pages (id, token, title, version, published_at, shell_policy, content_policy, threads)
+    VALUES ('p1', 'tok', 'Title', 1, 'now', '{}', '{}', '[]')`);
+  assert.equal(rows(sql, 'SELECT file_check FROM pages')[0].file_check, '');
 });
 
 test('a current database runs nothing', () => {
@@ -89,7 +111,7 @@ test('a current database runs nothing', () => {
   const ran = [];
   migrate(sql, [noting(ran, 'one')]);
   assert.deepEqual(ran, []);
-  assert.equal(number(sql, 'schema'), 2);
+  assert.equal(number(sql, 'schema'), 5);
 });
 
 test('steps run once and in order, and the version follows them', () => {

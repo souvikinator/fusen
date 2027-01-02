@@ -65,7 +65,7 @@ func TestInlinesLocalFilesAndLeavesTheRestAlone(t *testing.T) {
 		`<link rel="canonical" href="page.html">`,
 		`<script type="module" src="data:text/javascript;base64,`,
 		`<!-- <img src="img/a.png"> in a comment stays -->`,
-		`<img src="data:image/png;base64,UE5H" alt="A &amp; B" data-x="y">`,
+		`<img src="data:image/png;base64,UE5H" alt="A &amp; B" data-x="y" data-fusen-src="img/a.png">`,
 		`<img src="https://example.com/x.png">`,
 		`<img src="data:image/gif;base64,R0lG">`,
 		`<img src="/rooted.png">`,
@@ -332,7 +332,7 @@ func TestTakesAPictureItCannotPackOffTheSrcset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `<img srcset="data:image/png;base64,QQ== 1x"><img src="data:image/png;base64,QQ==" srcset="">`
+	want := `<img srcset="data:image/png;base64,QQ== 1x"><img src="data:image/png;base64,QQ==" srcset="" data-fusen-src="a.png">`
 	if string(result.HTML) != want {
 		t.Errorf("got  %s\nwant %s", result.HTML, want)
 	}
@@ -391,5 +391,100 @@ func TestSaysThatAPathFromTheSitesRootStaysOut(t *testing.T) {
 	}
 	if !slices.Equal(result.Skipped, want) {
 		t.Errorf("skipped =\n%s", strings.Join(result.Skipped, "\n"))
+	}
+}
+
+func fingerprintOf(t *testing.T, dir, page string) string {
+	t.Helper()
+	sum, err := Fingerprint([]byte(page), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sum
+}
+
+func TestAFingerprintChangesWithThePageAndTheSourcesItNames(t *testing.T) {
+	t.Parallel()
+	const page = `<link rel="stylesheet" href="style.css"><link rel="icon" href="icon.css"><link rel="alternate stylesheet" href="other.css">` +
+		`<script src="./app.js?v=2"></script><script src="late.js"></script><img src="a.png"><p>x</p>`
+	dir := t.TempDir()
+	write(t, dir, "style.css", "p{color:red}")
+	write(t, dir, "icon.css", "an icon")
+	write(t, dir, "app.js", "draw(1)")
+	write(t, dir, "a.png", "PNG")
+	first := fingerprintOf(t, dir, page)
+	if fingerprintOf(t, dir, page) != first {
+		t.Error("the same page and files gave another fingerprint")
+	}
+	changes := []struct {
+		what, name, content string
+		isSource            bool
+	}{
+		{"a picture", "a.png", "another PNG", false},
+		{"a file the page doesn't name", "other.js", "draw(9)", false},
+		{"a link that is no stylesheet", "icon.css", "another icon", false},
+		{"a script", "app.js", "draw(2)", true},
+		{"a stylesheet", "style.css", "p{color:blue}", true},
+		{"a stylesheet among other kinds of link", "other.css", "p{color:green}", true},
+		{"a script that arrives", "late.js", "late()", true},
+	}
+	last := first
+	for _, change := range changes {
+		write(t, dir, change.name, change.content)
+		now := fingerprintOf(t, dir, page)
+		if (now != last) != change.isSource {
+			t.Errorf("after a change to %s the fingerprint changed: %v, want %v", change.what, now != last, change.isSource)
+		}
+		last = now
+	}
+	if fingerprintOf(t, dir, page+" ") == last {
+		t.Error("a change to the page itself left the fingerprint as it was")
+	}
+}
+
+func TestAFingerprintChangesWithWhatAFramedPageNames(t *testing.T) {
+	t.Parallel()
+	const page = `<iframe src="parts/inner.html"></iframe><iframe src="doc.pdf"></iframe>`
+	dir := t.TempDir()
+	write(t, dir, "parts/inner.html", `<script src="inner.js"></script><iframe src="../loop.html"></iframe>`)
+	write(t, dir, "parts/inner.js", "inner(1)")
+	write(t, dir, "loop.html", `<iframe src="parts/inner.html"></iframe><iframe src="loop.html"></iframe>`)
+	write(t, dir, "doc.pdf", "PDF")
+	changes := []struct {
+		what, name, content string
+		isSource            bool
+	}{
+		{"a framed file that is no page", "doc.pdf", "another PDF", false},
+		{"a script of a framed page", "parts/inner.js", "inner(2)", true},
+		{"a page framed by a framed page", "loop.html", `<iframe src="parts/inner.html"></iframe><p>x</p>`, true},
+		{"a framed page", "parts/inner.html", `<script src="inner.js"></script>`, true},
+	}
+	last := fingerprintOf(t, dir, page)
+	for _, change := range changes {
+		write(t, dir, change.name, change.content)
+		now := fingerprintOf(t, dir, page)
+		if (now != last) != change.isSource {
+			t.Errorf("after a change to %s the fingerprint changed: %v, want %v", change.what, now != last, change.isSource)
+		}
+		last = now
+	}
+}
+
+func TestAFingerprintLeavesOutWhatThePageCannotGet(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	outside := t.TempDir()
+	write(t, outside, "shared.js", "shared()")
+	write(t, dir, ".hidden/app.js", "hidden()")
+	write(t, dir, "folder.js/inner.js", "inner()")
+	err := os.Symlink(filepath.Join(outside, "shared.js"), filepath.Join(dir, "linked.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := `<script src="../` + filepath.Base(outside) + `/shared.js"></script><script src="/rooted.js"></script>` +
+		`<script src=".hidden/app.js"></script><script src="folder.js"></script><script src="linked.js"></script>` +
+		`<script src="https://example.com/app.js"></script><script src="gone.js"></script><script>inline()</script>`
+	if fingerprintOf(t, dir, page) != Checksum([]byte(page)) {
+		t.Error("a file the page can't get is in its fingerprint")
 	}
 }

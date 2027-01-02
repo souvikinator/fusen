@@ -1,0 +1,13 @@
+[
+  {
+    "name": "the copy's state, whatever the tab says",
+    "sent": "forged",
+    "copy": "s1",
+    "expect": "s1"
+  },
+  {
+    "name": "the copy's state, when the tab says none",
+    "copy": "s1",
+    "expect": "s1"
+  }
+]

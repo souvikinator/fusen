@@ -288,3 +288,146 @@ test('a very big page shows what changed too, one part or every one', async ({ s
   site.write('export.html', bigTable('Export of May', 'monospace'));
   await expect(pill).toContainText(`${CELLS} changes`);
 });
+
+const planWith = (...added) => `<!doctype html><title>Plan</title>
+<style>body{font:16px/1.6 system-ui;margin:40px}.gap{height:900px}.added{height:300px}</style>
+<h1>Plan</h1><a href="#end">To the end</a><div class="gap"></div>${added.map((text) => `<p class="added">${text}</p>`).join('')}
+<p id="step">Move the readers over.</p><div class="gap"></div><p id="end">The end.</p><div class="gap"></div>`;
+const ADDED = ['First, copy the rows.', 'Then count them.', 'Only then go on.'];
+
+// Keeps what fusen tells the framed page. What it holds as the page reloads is what it was told by then, so a test edits
+// the file only after that.
+const listenInPage = (review) =>
+  review.frame.locator('html').evaluate((html) => {
+    const win = html.ownerDocument.defaultView;
+    win.heard = [];
+    win.addEventListener('message', ({ data }) => {
+      win.heard.push(data);
+    });
+  });
+const untilPageHeard = (review, isIt) =>
+  expect
+    .poll(async () => {
+      const heard = await review.frame.locator('html').evaluate((html) => html.ownerDocument.defaultView.heard);
+      return heard.some((message) => isIt(message));
+    })
+    .toBe(true);
+const isOpening = ({ fusen, id }) => fusen === 'open' && Boolean(id);
+const isDraft = ({ fusen, threads }) => fusen === 'threads' && threads.some(({ status }) => status === 'draft');
+
+// The middle of a pin, which an open one growing doesn't move.
+const heightOfPin = async (pin) => {
+  const box = await pin.boundingBox();
+  return box && box.y + box.height / 2;
+};
+const expectStillAt = (pin, before) =>
+  expect
+    .poll(async () => {
+      const now = await heightOfPin(pin);
+      return now === null ? null : Math.abs(now - before);
+    }, 'the pin is where it was in the window')
+    .toBeLessThanOrEqual(1);
+
+async function planPage(site) {
+  site.write('plan.html', planWith());
+  const review = await site.open('plan.html');
+  await review.post({ body: 'When?', anchor: { selector: '#step' } });
+  await expect(review.pins).toHaveCount(1);
+  await review.frame.locator('html').evaluate((html) => html.scrollTo(0, 650));
+  await expect.poll(review.scrolledTo).toBe(650);
+  return review;
+}
+
+async function editAbove(site, review) {
+  site.write('plan.html', planWith(...ADDED));
+  await expect(review.frame.getByText('Only then go on.')).toBeAttached();
+}
+
+test('an open comment stays where it was in the window when the page is edited above it', async ({ site }) => {
+  const review = await planPage(site);
+  await listenInPage(review);
+  await review.pin(1).click();
+  await expect(review.card).toBeVisible();
+  await untilPageHeard(review, isOpening);
+  const before = await heightOfPin(review.pin(1));
+
+  await editAbove(site, review);
+
+  await expectStillAt(review.pin(1), before);
+  await expect(review.card).toBeInViewport({ ratio: 1 });
+  expect(await review.scrolledTo(), 'the page scrolled by what came above').toBeGreaterThan(650 + 3 * 300);
+});
+
+test('a comment being written stays where it was in the window too', async ({ site, page }) => {
+  const review = await planPage(site);
+  await review.tool('Comment (C)').click();
+  await expect(review.frame.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
+  await listenInPage(review);
+  await review.frame.locator('#step').click();
+  await untilPageHeard(review, isDraft);
+  const draft = page.locator('.pin.draft');
+  const before = await heightOfPin(draft);
+
+  await editAbove(site, review);
+
+  await expectStillAt(draft, before);
+});
+
+test('Back still puts the scroll back after a reload that held a comment in place', async ({ site }) => {
+  const review = await planPage(site);
+  await listenInPage(review);
+  await review.pin(1).click();
+  await untilPageHeard(review, isOpening);
+  const before = await heightOfPin(review.pin(1));
+  await editAbove(site, review);
+  await expectStillAt(review.pin(1), before);
+
+  await review.frame.locator('html').evaluate((html) => html.scrollTo(0, 30));
+  await expect.poll(review.scrolledTo).toBe(30);
+  await review.frame.getByRole('link', { name: 'To the end' }).click();
+  await expect.poll(review.scrolledTo).toBeGreaterThan(1000);
+  // The same step the browser's Back takes. `page.goBack` waits for the whole tab to navigate, and only the frame does.
+  await review.frame.locator('html').evaluate((html) => html.ownerDocument.defaultView.history.back());
+
+  const off = async () => Math.abs((await review.scrolledTo()) - 30);
+  await expect.poll(off, 'the scroll is where it was before the click').toBeLessThanOrEqual(1);
+});
+
+test('with no comment open, an edit keeps the scroll number', async ({ site }) => {
+  const review = await planPage(site);
+  await editAbove(site, review);
+  await expect(review.pins).toHaveCount(1);
+  await expect.poll(review.scrolledTo).toBe(650);
+});
+
+test('a scroll saved by the version before an update is still honoured', async ({ site }) => {
+  const review = await planPage(site);
+  const root = review.frame.locator('html');
+  // What an older probe leaves behind as it loads the page again. Chrome's own restoring is switched off, which would
+  // otherwise have the last word here, so that only fusen's is seen.
+  await root.evaluate((html, key) => {
+    html.ownerDocument.defaultView.history.scrollRestoration = 'manual';
+    html.ownerDocument.defaultView.sessionStorage.setItem(key, '[0,650]');
+    html.scrollTo(0, 0);
+    html.ownerDocument.defaultView.location.reload();
+  }, `fusen:scroll:${review.pageId}`);
+  await expect.poll(review.scrolledTo).toBe(650);
+});
+
+test('a page that reloads itself, its file unchanged, keeps its pin', async ({ site, page }) => {
+  const review = await planPage(site);
+  const root = review.frame.locator('html');
+  await root.evaluate((html) => {
+    html.dataset.before = '';
+    html.ownerDocument.defaultView.history.scrollRestoration = 'manual';
+    html.ownerDocument.defaultView.location.reload();
+  });
+  await expect(root).not.toHaveAttribute('data-before');
+  await expect.poll(() => root.evaluate((html) => html.ownerDocument.readyState)).toBe('complete');
+
+  await root.evaluate((html) => html.scrollTo(0, 500));
+
+  // The shell follows a scroll of the new document only after it has heard which pins that document has.
+  await expect(page.locator('.scroller')).toHaveAttribute('style', /-500px/);
+  await expect(review.pins).toHaveCount(1);
+});

@@ -18,6 +18,10 @@ export const commentUrl = (id) => `${PAGE_API}/comments/${id}`;
 
 // STALE is the code of the one refusal the Share panel handles itself: the page changed after it showed what goes out.
 export const STALE = 'stale';
+// TAKEN is the code of the refusal of a second photo: another one was saved first.
+export const TAKEN = 'taken';
+// OTHER_SOURCE is the code of the refusal of a place that names a file fusen can no longer keep.
+export const OTHER_SOURCE = 'source';
 
 class ApiError extends Error {
   constructor(message, { status, code }) {

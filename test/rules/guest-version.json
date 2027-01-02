@@ -1,0 +1,10 @@
+[
+  {
+    "name": "a copy with a check says its source and check",
+    "source": "5f",
+    "fileCheck": "1x2y",
+    "told": { "source": "5f", "fileCheck": "1x2y" }
+  },
+  { "name": "a copy without a check says no check", "source": "5f", "fileCheck": "", "told": { "source": "5f" } },
+  { "name": "a page from before sources says neither", "source": "", "fileCheck": "", "told": {} }
+]

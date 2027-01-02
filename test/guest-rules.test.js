@@ -11,22 +11,37 @@ import {
   HttpError,
   mayAdd,
   mayJoin,
+  namedBlobs,
+  ofCopy,
   parentOf,
+  photoSent,
+  placeSent,
   RateLimiter,
+  versionSeen,
   writeBuckets,
 } from '../web/worker/rules.js';
+import aheadCases from './rules/guest-ahead.json' with { type: 'json' };
+import answerCases from './rules/guest-answers.json' with { type: 'json' };
 import anchorCases from './rules/guest-anchor.json' with { type: 'json' };
 import askCases from './rules/guest-asks.json' with { type: 'json' };
 import countCases from './rules/guest-count.json' with { type: 'json' };
 import guestFields from './rules/guest-fields.json' with { type: 'json' };
 import limitCases from './rules/guest-limit.json' with { type: 'json' };
 import nameCases from './rules/guest-name.json' with { type: 'json' };
+import photoSourceCases from './rules/guest-photo-source.json' with { type: 'json' };
+import photoCases from './rules/guest-photo.json' with { type: 'json' };
+import placeCases from './rules/guest-place.json' with { type: 'json' };
 import replyCases from './rules/guest-replies.json' with { type: 'json' };
 import roomCases from './rules/guest-room.json' with { type: 'json' };
 import tabCases from './rules/guest-tabs.json' with { type: 'json' };
 import textCases from './rules/guest-text.json' with { type: 'json' };
+import versionCases from './rules/guest-version.json' with { type: 'json' };
 import visibilityCases from './rules/guest-visibility.json' with { type: 'json' };
 import writeLimitCases from './rules/guest-write-limit.json' with { type: 'json' };
+
+// A list repeats as a whole, as a text does.
+const repeated = ({ $repeat: once, times }) =>
+  Array.isArray(once) ? Array.from({ length: times }, () => expand(once)).flat() : once.repeat(times);
 
 // Cases shared with internal/server/guest_rules_test.go.
 function expand(value) {
@@ -37,7 +52,7 @@ function expand(value) {
     return value;
   }
   if ('$repeat' in value) {
-    return value.$repeat.repeat(value.times);
+    return repeated(value);
   }
   if ('$join' in value) {
     return value.$join.map((part) => expand(part)).join('');
@@ -109,11 +124,26 @@ test('a guest sees what they see on the wifi link', () => {
   }
 });
 
+test('a guest is told a thread’s changes like on the wifi link', () => {
+  for (const { name, copy, thread, expect } of aheadCases) {
+    for (const isOwner of [false, true]) {
+      const [seen] = forViewer([thread], 'g1', isOwner, copy);
+      const photos = [seen.photo, ...(seen.changes ?? []).map((change) => change.photo)];
+      assert.deepEqual(
+        photos.map(({ id }) => id),
+        expect,
+        name,
+      );
+      const fields = new Set((seen.changes ?? []).flatMap((change) => Object.keys(change)));
+      assert.equal(fields.has('aheadOf') || fields.has('source'), false, name);
+    }
+  }
+});
+
 test('a guest gets exactly the shared fields', () => {
-  assert.deepEqual(
-    [...GUEST_FIELDS].toSorted(byName),
-    [...guestFields].filter((field) => field !== 'mine').toSorted(byName),
-  );
+  const worked = new Set(['mine']);
+  const copied = guestFields.filter((field) => !worked.has(field));
+  assert.deepEqual([...GUEST_FIELDS].toSorted(byName), copied.toSorted(byName));
   const at = '2026-12-03T10:00:00.000Z';
   const everything = {
     id: 'c_1',
@@ -134,10 +164,38 @@ test('a guest gets exactly the shared fields', () => {
     deliveredAt: at,
     unansweredAt: at,
     resolvedAt: at,
+    photo: { id: 'f' },
+    changes: [{ photo: { id: 'g' }, source: 's' }],
+    isHeld: true,
     replies: [{ id: 'c_2', author: 'user', createdAt: at }],
   };
-  const [seen] = forViewer([everything], 'g1', false);
+  const [seen] = forViewer([everything], 'g1', false, 2);
   assert.deepEqual(Object.keys(seen).toSorted(byName), [...guestFields, 'replies'].toSorted(byName));
+});
+
+test('a guest’s place is checked like on the wifi link', () => {
+  for (const { name, expect, ...sent } of placeCases) {
+    let kept = null;
+    const status = refusal(() => {
+      kept = placeSent(expand(sent));
+    });
+    assert.deepEqual({ status, kept: kept !== null }, { status: expect.status ?? 0, kept: Boolean(expect.kept) }, name);
+  }
+});
+
+test('a guest’s photo is checked like on the wifi link', () => {
+  for (const { name, photo, expect } of photoCases) {
+    assert.equal(
+      refusal(() => photoSent(expand(photo))),
+      expect.status ?? 0,
+      name,
+    );
+  }
+});
+
+test('a guest’s photo keeps what its thing said', () => {
+  const [{ photo }] = photoCases;
+  assert.equal(photoSent({ ...expand(photo), says: 'abc' }).facts.says, 'abc');
 });
 
 test('a guest may reply only to what they see, like on the wifi link', () => {
@@ -201,5 +259,31 @@ test('a guest writes as many comments per minute as on the wifi link', () => {
     const limits = { commentsPerMinute: perMinute, commentsPerGuestPerMinute: perGuestPerMinute };
     const got = passes(run, (guest) => writeBuckets('p_1', guest, limits));
     assert.deepEqual(got, expect, name);
+  }
+});
+
+test('what a link is told of the copy it shows', () => {
+  for (const { name, source, fileCheck, told } of versionCases) {
+    const page = { version: 2, published_at: 'then', source, file_check: fileCheck };
+    assert.deepEqual(versionSeen(page), { number: 2, createdAt: 'then', ...told }, name);
+  }
+});
+
+test('a place that names its file names no reading', () => {
+  const places = [{ file: '1x2y' }, { reading: 'abc' }];
+  assert.deepEqual(namedBlobs([], places).readings, ['abc']);
+});
+
+test('a guest’s photo is of the copy the link shows, like on the wifi link', () => {
+  for (const { name, sent, copy, expect } of photoSourceCases) {
+    assert.equal(ofCopy({ source: sent }, copy).source, expect, name);
+  }
+});
+
+test('a change names no answer a link isn’t told of, like on the wifi link', () => {
+  for (const { name, isOwner, thread, expect } of answerCases) {
+    const [seen] = forViewer([thread], 'g1', isOwner, 1);
+    const answers = seen.changes.map((change) => change.answer ?? '');
+    assert.deepEqual(answers, expect, name);
   }
 });

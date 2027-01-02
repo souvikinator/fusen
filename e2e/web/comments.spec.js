@@ -213,6 +213,42 @@ test('ask about selected text, choosing who sees it with the keyboard', async ({
   await expect(review.card.getByRole('button', { name: 'Delete message' })).toHaveCount(1);
 });
 
+test('text on the top line of the window can be commented on', async ({ site, page }) => {
+  site.write('report.html', PAGE);
+  const review = await site.open('report.html');
+  const text = review.frame.locator('#first');
+  await text.evaluate((element) => globalThis.scrollTo(0, element.offsetTop));
+  await text.click({ clickCount: 3 });
+  await page.getByRole('button', { name: 'Comment', exact: true }).click();
+  await review.send('Since when?', 'Comment');
+  await expect.poll(async () => Boolean(await review.thread('Since when?'))).toBe(true);
+});
+
+test('a comment that is still being sent does not end the next one', async ({ site, page }) => {
+  site.write('report.html', PAGE);
+  const review = await site.open('report.html');
+  const answer = Promise.withResolvers();
+  await page.route('**/comments', async (route) => {
+    if (route.request().method() === 'POST') {
+      await answer.promise;
+    }
+    await route.fallback();
+  });
+  await review.tool('Comment (C)').click();
+  await expect(review.frame.locator('html')).toHaveAttribute('data-fusen-mode', 'comment');
+  await review.frame.locator('#first').click();
+  await review.send('The first', 'Comment');
+
+  await page.keyboard.press('Escape');
+  await expect(review.card).toHaveCount(0);
+  await review.frame.locator('#title').click();
+  await review.card.locator('textarea').fill('The second');
+  answer.resolve();
+
+  await expect(review.pins).toHaveCount(1);
+  await expect(review.card.locator('textarea')).toHaveValue('The second');
+});
+
 test('opening a thread or a panel lets go of the text selected in the page', async ({ site, page }) => {
   site.write('report.html', PAGE);
   const review = await site.open('report.html');

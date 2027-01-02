@@ -10,13 +10,16 @@ import (
 
 	"github.com/souvikinator/fusen/internal/address"
 	"github.com/souvikinator/fusen/internal/overlay"
+	"github.com/souvikinator/fusen/internal/snapshot"
 	"github.com/souvikinator/fusen/internal/store"
 )
 
 func (s *Server) contentHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /favicon.svg", overlay.Favicon)
-	mux.Handle("GET /_fusen/{file}", overlay.Modules("overlay", overlay.ModuleOptions{ProbeOnly: true}))
+	modules := overlay.ModuleOptions{ProbeOnly: true}
+	mux.Handle("GET /_fusen/vendor/{file}", overlay.Modules("vendor", modules))
+	mux.Handle("GET /_fusen/{file}", overlay.Modules("overlay", modules))
 	mux.HandleFunc("GET /c/{key}/{rest...}", s.serveContent)
 	return contentOnly(s.ownerOrigins(), mux)
 }
@@ -59,12 +62,12 @@ func (s *Server) serveContent(w http.ResponseWriter, r *http.Request) {
 		s.serveFileOf(w, r, page, rest)
 		return
 	}
-	html, err := readPageFile(page.File)
+	html, source, err := readSource(page.File)
 	if err != nil {
 		fail(s.log, w, r, err)
 		return
 	}
-	shown, err := s.withProbe(html, page.ID, "http://"+r.Host, s.ownerOrigins()...)
+	shown, err := s.withProbe(html, source, page.ID, "http://"+r.Host, s.ownerOrigins()...)
 	if err != nil {
 		fail(s.log, w, r, err)
 		return
@@ -72,21 +75,34 @@ func (s *Server) serveContent(w http.ResponseWriter, r *http.Request) {
 	writeHTML(w, http.StatusOK, shown)
 }
 
-// withProbe is a page as a viewer gets it at origin. A page too deeply nested to read is served all the same: then
-// what it changes by itself can look like an edit.
-func (s *Server) withProbe(page []byte, pageID, origin string, shellOrigins ...string) ([]byte, error) {
+// readSource reads a page's file and tells which state of its source that is.
+func readSource(file string) (html []byte, source string, err error) {
+	html, err = readPageFile(file)
+	if err != nil {
+		return nil, "", err
+	}
+	source, err = snapshot.Fingerprint(html, filepath.Dir(file))
+	if err != nil {
+		return nil, "", err
+	}
+	return html, source, nil
+}
+
+// withProbe is a page as a viewer gets it at origin; source is the state of what it is made of. A page too deeply nested
+// to read is served all the same: then what it changes by itself can look like an edit.
+func (s *Server) withProbe(page []byte, source, pageID, origin string, shellOrigins ...string) ([]byte, error) {
 	written, err := overlay.Written(page)
 	if err != nil {
 		s.log.Warn("can't tell the page's own changes from edits", "page", pageID, "err", err)
 	}
 	return overlay.InjectProbe(page, overlay.Probe{
-		PageID: pageID, Origin: origin, ShellOrigins: shellOrigins, Written: written,
+		PageID: pageID, Origin: origin, ShellOrigins: shellOrigins, Written: written, Source: source,
 	})
 }
 
 // withGuestProbe is a page as a guest gets it: a guest's shell is at the page's own address.
-func (s *Server) withGuestProbe(page []byte, pageID, origin string) ([]byte, error) {
-	return s.withProbe(page, pageID, origin, origin)
+func (s *Server) withGuestProbe(page []byte, source, pageID, origin string) ([]byte, error) {
+	return s.withProbe(page, source, pageID, origin, origin)
 }
 
 // serveFileOf serves a file from the page's folder and watches it, found or not: a change to a file the page uses, or

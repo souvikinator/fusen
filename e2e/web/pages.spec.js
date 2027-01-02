@@ -46,6 +46,10 @@ test('search Pages and remove a page from fusen', async ({ site, sandbox, page }
   await page.keyboard.press('p');
   await expect(search).toBeFocused();
   await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: 'You’re here' }), 'the list starts on this page').toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
   await expect(pages.locator('.foot > :last-child')).toHaveClass('brand');
   await expect(pages.locator('.foot .brand .v')).not.toBeEmpty();
   // A long version is cut short, and the key hints beside it stay on one line.
