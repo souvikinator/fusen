@@ -1157,16 +1157,10 @@ func takenThenDeleted(t *testing.T, client *Client, ana *visitor, page *Page, an
 	if err != nil || len(carried.Missing) != 0 || ana.shown().Places[id].Reading != kept.Reading {
 		t.Errorf("a place of another copy with its reading: %+v, %+v %v", ana.shown().Places, carried, err)
 	}
-	named := store.Place{Source: "another copy", File: "1x2y", Memory: kept.Memory}
-	lagging, err := client.Sync(ctx, lists(map[string]store.Place{id: named}))
-	_, isTold := ana.shown().Places[id]
-	if err != nil || len(lagging.Missing) != 0 || isTold {
-		t.Errorf("a place that names the file of another copy: told %v, %+v %v", isTold, lagging, err)
-	}
 	if ana.status("PUT", "api/comments/"+id+"/photo", photoOf(webp)) != http.StatusOK || ana.status("DELETE", "api/comments/"+id, nil) != http.StatusOK {
 		t.Fatal("photo, then delete")
 	}
-	next, err := client.Sync(ctx, &SyncRequest{Instance: lagging.Instance, Ack: lagging.Rev})
+	next, err := client.Sync(ctx, &SyncRequest{Instance: carried.Instance, Ack: carried.Rev})
 	if err != nil || len(next.Entries) != 2 || next.Entries[0].Target != id || next.Entries[0].Photo == nil || !next.Entries[1].Deleted {
 		t.Errorf("fusen should hear of the photo, then of the delete: %+v %v", next.Entries, err)
 	}

@@ -279,34 +279,6 @@ async function guestComments(join, link) {
   return { tab, sent, asked };
 }
 
-test('a comment on a copy that an older fusen published, which does not name its state, is kept with no pin', async ({
-  site,
-  sandbox,
-  page,
-  join,
-}) => {
-  const { review, link } = await shared(site, sandbox, page, page$());
-  const tab = await join();
-  await tab.route('**/_fusen/probe.js', async (route) => {
-    const response = await route.fetch();
-    const script = await response.text();
-    const unnamed = "delete document.querySelector('script[data-fusen-probe]').dataset.fusenFile;";
-    await route.fulfill({ response, body: `${unnamed}\n${script}` });
-  });
-  await visit(tab, link);
-  const guest = collaborator(tab);
-
-  await guest.compose('#thing');
-  await guest.card.getByRole('textbox', { name: 'Your name' }).fill('Ana');
-  await guest.card.getByRole('textbox', { name: 'Comment' }).fill('From an old copy');
-  await guest.card.getByRole('button', { name: 'Comment', exact: true }).click();
-
-  await expect.poll(() => review.thread('From an old copy')).toBeTruthy();
-  expect(await placesOf(sandbox, review.pageId)).toEqual({});
-  await expect(page.getByRole('button', { name: /^Comments, 1 open/ })).toBeVisible();
-  await expect(review.pins).toHaveCount(0);
-});
-
 async function expectGuestCarried(sandbox, review, { sent, asked }) {
   await expect.poll(() => filesIn(sandbox, review.pageId, 'readings')).toHaveLength(1);
   expect(Array.isArray(sent.at(-1).reading), 'the pieces go up').toBe(true);

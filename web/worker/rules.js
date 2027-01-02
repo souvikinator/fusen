@@ -518,15 +518,11 @@ export const forViewer = (threads, viewer, isOwner, version) =>
         .filter(Boolean)
         .map((thread) => forGuest(changesOn(thread, version), viewer));
 
-// What is kept here can be of another state than the copy the link shows: the copy changes under a comment that waits,
-// and a thing the owner's tab did not see on it keeps its place of the copy before. A tab finds such a thing by the
-// reading its place comes with. A place that only names its file is of use on that file alone.
-const isOfUse = (place, source) => place.source === source || Boolean(place.reading);
-
 // A comment through a link is made on the copy the link shows. A place of another state came from a tab that still showed
-// an older copy, so the comment is refused, as on the wifi link.
+// an older copy, so the comment is refused, as on the wifi link. A copy an older fusen published names no state to tell
+// by.
 export function mayPlace(place, source) {
-  if (place && place.source !== source) {
+  if (place && source && place.source !== source) {
     throw new HttpError(409, 'the page was updated; click the part again to comment on it');
   }
 }
@@ -541,12 +537,12 @@ export const versionSeen = ({ version, published_at: createdAt, source, file_che
 });
 
 // What someone on the link sees of the copy: threads, and the places of those threads. A comment fusen has not taken
-// yet has its place in the inbox.
-export function viewOf({ threads, places, inbox }, { viewer, isOwner, version, source }) {
+// yet has its place in the inbox. A place may be of a copy before this one, whose thing the tab then looks for.
+export function viewOf({ threads, places, inbox }, { viewer, isOwner, version }) {
   const seen = forViewer(threads, viewer, isOwner, version);
   const waiting = inbox.filter((entry) => entry.place).map((entry) => [entry.id, entry.place]);
   const all = { ...Object.fromEntries(waiting), ...places };
-  const told = seen.filter(({ id }) => all[id] && isOfUse(all[id], source));
+  const told = seen.filter(({ id }) => all[id]);
   return { threads: seen, places: Object.fromEntries(told.map(({ id }) => [id, all[id]])) };
 }
 
