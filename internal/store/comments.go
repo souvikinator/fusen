@@ -21,8 +21,7 @@ type NewComment struct {
 	Private   bool
 	Withdrawn bool
 	// Place is how the commenter's tab remembered the thing, if it did. A reply has none.
-	Place *NewPlace
-	// Source is the state of the page's source an answer of the agent's was written on.
+	Place  *NewPlace
 	Source string
 	// Shown is the state of the page's source the author's tab showed when they started a thread. It is not kept.
 	Shown string
@@ -97,8 +96,8 @@ func (input *NewComment) check() error {
 	}
 }
 
-// writtenOn is the state of the page's source that decides whether a new comment is ahead of the copy: what the tab of
-// an author showed, as it started a thread on the laptop. Nothing from a link or the phone is ahead.
+// writtenOn is the state that decides whether a new comment is ahead of the copy. Only a thread that the author starts
+// on the laptop can be.
 func (input *NewComment) writtenOn() string {
 	if input.Author == AuthorUser && input.ParentID == "" && input.GuestID == "" {
 		return input.Shown
@@ -116,7 +115,7 @@ func (s *Store) ReleaseHeld(pageID string) error {
 	})
 }
 
-// releaseHeld publishes the held threads of a page that are open. A resolved or withdrawn one stays held.
+// releaseHeld leaves resolved and withdrawn threads held.
 func (d *state) releaseHeld(pageID string) bool {
 	released := false
 	for _, comment := range d.Comments {

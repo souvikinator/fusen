@@ -8,7 +8,6 @@ import (
 	"github.com/souvikinator/fusen/internal/store"
 )
 
-// guestPlaces are the copy's places of the threads a guest sees: all a guest is told about where the pins are.
 func (s *Server) guestPlaces(pageID string) map[string]store.Place {
 	return placesOf(s.sharedThreads(pageID, false), s.store.CopyPlaces(pageID))
 }
@@ -25,8 +24,7 @@ func placesOf(threads []store.Thread, all map[string]store.Place) map[string]sto
 	return seen
 }
 
-// guestReading serves a reading a guest was told of. Any other holds the text of threads or of states of the page that
-// are not for them.
+// guestReading serves a reading a guest was told of. Any other may hold text that is not for them.
 func (s *Server) guestReading(w http.ResponseWriter, r *http.Request) {
 	share, err := s.share(r)
 	if err != nil {
@@ -41,7 +39,6 @@ func (s *Server) guestReading(w http.ResponseWriter, r *http.Request) {
 	s.sendReading(w, r, share.PageID)
 }
 
-// guestPhoto serves a photo that a message the guest sees has.
 func (s *Server) guestPhoto(w http.ResponseWriter, r *http.Request) {
 	share, err := s.share(r)
 	if err != nil {
@@ -49,24 +46,17 @@ func (s *Server) guestPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	photo := r.PathValue("photo")
-	isNamed := func(message guestComment) bool {
-		if message.Photo != nil && message.Photo.ID == photo {
-			return true
-		}
-		return slices.ContainsFunc(message.Changes, func(change store.Change) bool { return change.Photo.ID == photo })
+	isNamed := func(thread store.Thread) bool {
+		return slices.ContainsFunc(thread.Photos(), func(seen store.Photo) bool { return seen.ID == photo })
 	}
-	threads := s.guestThreads(share.PageID, s.guestID(r))
-	if !slices.ContainsFunc(threads, func(thread guestThread) bool {
-		return isNamed(thread.guestComment) || slices.ContainsFunc(thread.Replies, isNamed)
-	}) {
+	if !slices.ContainsFunc(s.sharedThreads(share.PageID, false), isNamed) {
 		fail(s.log, w, r, store.ErrNoPhoto)
 		return
 	}
 	s.sendPhoto(w, r, share.PageID)
 }
 
-// guestPutPhoto keeps the photo of a thread a guest opened, taken by the guest's tab. It is not charged to the rate
-// limits: a photo only follows a comment that was.
+// guestPutPhoto is not charged to the rate limits: a photo only follows a comment that was.
 func (s *Server) guestPutPhoto(r *http.Request) (any, error) {
 	share, viewer, err := s.guestWriter(r)
 	if err != nil {

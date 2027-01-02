@@ -1,7 +1,8 @@
 // Finds a comment's thing again on a page that changed, by comparing what the page says now with what it said then. Each
 // step only narrows down what the step before left: the same words, the same text around them, the same element, the
 // same order among equals. Nothing is scored.
-import { elementOf, placeOf, queryOrNull } from './anchors.js';
+import { elementOf, placeOf, queryOrNull, squash } from './anchors.js';
+import { clamp } from './boxes.js';
 import limits from './limits.js';
 import {
   commonElement,
@@ -23,31 +24,26 @@ const REACH = 5;
 const WORDS = new Intl.Segmenter(undefined, { granularity: 'word' });
 
 const isAtLeastHalf = (some, all) => some * 2 >= all;
-const squash = (text) => text.replaceAll(/\s+/g, '');
 const isShown = (element) => element.checkVisibility() && element.getClientRects().length > 0;
 
-// Where selected words are: anywhere in the text.
 const placesOfQuote = (quote, reading) =>
   startsOf(quote, reading.text).map((start) => {
     const end = start + quote.length;
     return { from: pieceAt(reading, start), to: pieceAt(reading, end - 1) + 1, start, end };
   });
 
-// Where whole pieces say the words of a thing, however many they are.
 const placesOfWords = (words, reading) =>
   placesOfQuote(words, reading).filter(
     ({ from, to, start, end }) =>
       reading.starts[from] === start && reading.starts[to - 1] + reading.pieces[to - 1].key.length === end,
   );
 
-// Where things without words stand one after the other as these do.
 const placesOfBlanks = (keys, { pieces }) =>
   startsOf(
     keys,
     pieces.map(({ key }) => key),
   ).map((from) => ({ from, to: from + keys.length }));
 
-// What a thing says: the words of its pieces, joined. A thing without words says nothing.
 const ownWordsOf = ({ pieces }, { from, to }) =>
   pieces
     .slice(from, to)
@@ -70,16 +66,14 @@ function stayed(old, now, at) {
   return then.length === 1 && there.length === 1 ? there[0] : null;
 }
 
-// The pieces that stayed where they stood: of those that are there once in both, the longest run that is in the same
-// order now as it was. What was moved is not in it, a part that was moved past a longer one no more than a single line.
+// The longest run of pieces that are there once in both and still in the same order. What was moved is not in it.
 function stayedInOrder(old, now) {
   const both = old.pieces
     .keys()
     .map((was) => ({ was, is: stayed(old, now, was) }))
     .filter(({ is }) => is !== null)
     .toArray();
-  // Of the runs of each length, the last piece of the one that ends earliest on the page now: they stand in the order
-  // of their lengths. And for each piece, the one before it in its run.
+  // The last piece of the run of each length that ends earliest now, and for each piece the one before it in its run.
   const ends = [];
   const previous = [];
   for (const [at, { is }] of both.entries()) {
@@ -94,7 +88,6 @@ function stayedInOrder(old, now) {
   return kept;
 }
 
-// whereNow tells where a piece of the old reading is now, or null for one that doesn't count as still there.
 function nearestStill(old, now, { first, step }, whereNow) {
   for (let at = first; at >= 0 && at < old.pieces.length; at += step) {
     const is = whereNow(at);
@@ -121,8 +114,7 @@ function stretchAround(memory, old, now, whereNow) {
 // then and now. There is none now when the two changed sides.
 export const surroundingsOf = (memory, old, now) => stretchAround(memory, old, now, (at) => stayed(old, now, at));
 
-// The spot a thing is on: the stretch between the nearest pieces on either side that stayed where they stood. There
-// always is one, as those two are in the order they were in.
+// The spot a thing is on: the stretch between the nearest pieces on either side that stayed where they stood.
 function spotOf(memory, old, now) {
   const kept = stayedInOrder(old, now);
   return stretchAround(memory, old, now, (at) => kept.get(at) ?? null);
@@ -132,8 +124,7 @@ function spotOf(memory, old, now) {
 const groupHolding = (groups, at) =>
   groups.filter(([from, to]) => to - from > 1).findIndex(([from, to]) => isIn({ from, to }, at));
 
-// The one of the two that is in the smaller group with the thing, such as the label in the same card or the name in the
-// same row.
+// Such as the label in the same card, or the name in the same row.
 function companionOf(memory, { before, after }) {
   const [first, second] = [before, after].map(({ was }) => groupHolding(memory.groups, was));
   if (first === second) {
@@ -152,35 +143,27 @@ const within = (places, span) => places.filter(({ from }) => isIn(span, from));
 const isSamePlace = (place, memory, isWordless) =>
   isWordless ? place.from === memory.from : place.start === memory.start;
 
-// The run of text that selected words start in, and how far into it.
 function sentenceAt(reading, start) {
   const at = pieceAt(reading, start);
   return { key: reading.pieces[at].key, offset: start - reading.starts[at] };
 }
 
-// The places among these that are as far into the same sentence.
 const placesInSentence = (reading, places, { key, offset }) =>
   places.filter(({ start }) => {
     const sentence = sentenceAt(reading, start);
     return sentence.offset === offset && sentence.key === key;
   });
 
-// Selected words that other sentences say too are the ones in their own sentence, wherever that went. Sentences that say
-// the same don't tell.
 function inItsSentence(memory, old, now, { was, is }) {
   const its = sentenceAt(old, memory.start);
   const [then, there] = [placesInSentence(old, was, its), placesInSentence(now, is, its)];
   return then.length === 1 && there.length === 1 ? there[0] : null;
 }
 
-// The places that say what a thing says, before (was) and now (is).
 const saidPlaces = (memory, old, now) => ({ was: placesOf(memory, old, old), is: placesOf(memory, old, now) });
 
-// Those of them that lie in a stretch.
 const inStretch = (places, around) => ({ was: within(places.was, around.was), is: within(places.is, around.is) });
 
-// The thing among the places that say what it says, by what is told apart from its words: the sentence selected words are
-// in, its rank among those near it, the one it stood beside. places are those before (was) and now (is).
 function amongSame(memory, { old, now }, around, places) {
   if (places.is.length === 0) {
     return null;
@@ -214,9 +197,7 @@ export function sameWords(memory, old, now, around) {
 // What a script drew is remembered within the nearest box that the file wrote. What the file wrote has none.
 const hasBox = ({ box }) => box !== null;
 
-// A thing is looked for in one of two ways, which differ only in where: each gives the stretch it lay in and, if they are
-// there, its words. What a script moves or draws stands where the script puts it at every load, so it is looked for
-// wherever it went.
+// What a script moves or draws stands where the script puts it at every load, so it is looked for wherever it went.
 function lookWherever(memory, old, now) {
   const around = surroundingsOf(memory, old, now);
   return { around, same: sameWords(memory, old, now, around) };
@@ -231,7 +212,6 @@ function lookOnItsSpot(memory, old, now) {
 }
 
 // What people commented on is what an agent is asked to change, so it says nothing about the things around it.
-// Where a thing stood has none of its words in its reading.
 const saidBy = ({ place: { memory }, old }) => [
   ...memory.was,
   ...(memory.stood ? [] : old.pieces.slice(memory.from, memory.to).map((piece) => letters(piece))),
@@ -240,10 +220,8 @@ export const commentedBy = (things) => new Set(things.flatMap((thing) => saidBy(
 
 // Of what a script drew, numbers don't tell, they change by themselves.
 export const isTelling = (piece) => piece.isDrawn && letters(piece) !== '';
-// After an edit, what people commented on doesn't either.
 export const tellingAfterEdit = (commented) => (piece) => isTelling(piece) && !commented.has(letters(piece));
 
-// What tells within reach of a place, on either side of it.
 const sidesOf = (reading, { from, to }, isTold) => [
   reading.pieces
     .slice(0, from)
@@ -275,7 +253,6 @@ export function isSameScreen(old, now, isTold) {
   return before.size === 0 || (kept > 0 && isAtLeastHalf(kept, Math.min(before.size, after.size)));
 }
 
-// Numbers change by themselves, so a text says its letters. A thing without words says its name.
 const saidIn = (piece) => (piece.isBlank ? piece.key : letters(piece));
 
 export function saysTheSame(memory, old, now, span) {
@@ -319,7 +296,6 @@ const only = (at) => ({ from: at, to: at + 1 });
 const isNews = (memory, old, piece) =>
   !old.times.has(piece.key) || (letters(piece) !== '' && memory.was.includes(letters(piece)));
 
-// What stands now between the thing's neighbours, when both are still there: anything new, or what was part of the thing.
 function inItsPlace(memory, old, now, around) {
   const isAlone = around.before.was === memory.from - 1 && around.after.was === memory.to;
   const own = new Set(old.pieces.slice(memory.from, memory.to).map(({ key }) => key));
@@ -340,7 +316,7 @@ const placesIn = ({ pieces }, { from, to }) =>
     (at) => pieces[at].key,
   );
 
-// A thing of several parts, such as a card, of which one still says the same: it is the same one among its equals.
+// A thing of several parts, such as a card, is the same one among its equals while one part still says the same.
 function aroundWhatStayed(memory, old, now, around) {
   const [was, is] = [placesIn(old, around.was), placesIn(now, around.is)];
   for (let at = memory.from; at < memory.to; at++) {
@@ -353,8 +329,6 @@ function aroundWhatStayed(memory, old, now, around) {
   return null;
 }
 
-// A text stands to the companion as the thing did when it is as closely grouped with it: in the same row, not in the row
-// that was added under it. groups are those of the text.
 export function isInSameGroup(memory, around, groups) {
   const companion = companionOf(memory, around);
   return groupHolding(groups, companion.is) === groupHolding(memory.groups, companion.was);
@@ -401,23 +375,18 @@ function reworded(memory, old, now, around) {
   return at === null ? null : climb(now.pieces[at].element, memory.layer, now, only(at));
 }
 
-// How far down a thing stood between the pieces that stayed above and below it, measured in the text of the old reading.
-// Things without words have no length there, so where nothing between the two had words it is the middle.
 function shareDown(memory, { starts, text }, { before, after }) {
   const startOf = (at) => starts[at] ?? text.length;
   const [top, bottom] = [startOf(before.was + 1), startOf(after.was)];
   return bottom > top ? ((startOf(memory.from) + startOf(memory.to)) / 2 - top) / (bottom - top) : 0.5;
 }
 
-// Where a thing that is gone stood in a reading: the positions of the pieces it lay between, null at an edge, and how far
-// down between them.
 const standingOf = (memory, old, around) => ({
   before: around.before.isEdge ? null : around.before.is,
   after: around.after.isEdge ? null : around.after.is,
   y: shareDown(memory, old, around),
 });
 
-// The gap at a place where a thing stood, on the page as it is shown.
 function gapAt(stood, { x, isBesideBefore }, now) {
   const shownFrom = (first, step) => {
     for (let at = first; at >= 0 && at < now.pieces.length; at += step) {
@@ -433,8 +402,7 @@ function gapAt(stood, { x, isBesideBefore }, now) {
   return above || below ? { element: above ?? below, gap, stood } : null;
 }
 
-// Where a thing stood was worked out on one state, by the tab that still had what the thing was. Its neighbours there are
-// looked for as any other piece that stayed.
+// Where a thing stood was worked out on one state, by the tab that still had what the thing was.
 function gapWhereStood(memory, old, now) {
   const { before, after, y } = memory.stood;
   const [above, below] = [before, after].map((at) => (at === null ? null : stayed(old, now, at)));
@@ -461,7 +429,6 @@ function quoteIn(memory, old, now, span) {
   return places.find((place) => place.start === start) ?? (places.length === 1 ? places[0] : null);
 }
 
-// The element the thing was last surely seen in, while it still says what the thing said.
 function inItsElement(memory, old, now, element) {
   const span = element && spanOf(now, element);
   if (!span || !saysTheSame(memory, old, now, span)) {
@@ -488,7 +455,6 @@ function findInSameSource(memory, old, now, lastSeen) {
   return span && saysTheSame(memory, old, now, span) && isHere(span) ? hitOn(element) : null;
 }
 
-// Where pieces of the old reading that are gone would stand now, each stretch between neighbours that stayed once.
 function gapsOf(gone, old, now) {
   const gaps = [];
   let judged = 0;
@@ -503,9 +469,8 @@ function gapsOf(gone, old, now) {
   return gaps;
 }
 
-// Once a thing's words are gone, only the rest of what the script drew tells whether this is still its screen. On another
-// screen something of it is gone with something else in its place. What was only removed or only added tells nothing.
-// is is where the thing itself stands now, if it was reworded.
+// On another screen something is gone with something else in its place. What was only removed or only added tells
+// nothing. is is where the thing itself stands now, if it was reworded.
 export function isStillItsScreen({ was, is }, old, now, isTold) {
   const told = old.pieces
     .keys()
@@ -521,11 +486,9 @@ export function isStillItsScreen({ was, is }, old, now, isTold) {
   return news.size === 0 || gapsOf(gone, old, now).every((gap) => isUntouched(gap));
 }
 
-// Somebody edited the page. A comment on what the file wrote stays on the spot it was left on, whatever became of its
-// thing: the thing is there while the spot says its words, it was rewritten when the spot says something else, and it was
-// removed or moved when nothing stands there. What a script drew is looked for wherever the script put it this time. With
-// its words a thing is surely found only where nothing around it was replaced: a memory taken again on a screen that only
-// looks like its own would stay there. Without them it is found only on what is still its screen.
+// With its words, what a script drew is surely found only where nothing around it was replaced: a memory taken again
+// on a screen that only looks like its own would stay there. Without them it is found only on what is still its
+// screen.
 function findInEditedSource(memory, old, now, isTold) {
   const look = hasBox(memory) ? lookWherever : lookOnItsSpot;
   const { around, same } = look(memory, old, now);
@@ -543,8 +506,6 @@ function findInEditedSource(memory, old, now, isTold) {
 const rootOf = (memory, index) => (hasBox(memory) ? queryOrNull(index.doc, memory.box) : index.doc.body);
 const readingIn = (root, memory, index, isWritten) => readingOf(index, root, { isDrawn: hasBox(memory), isWritten });
 
-// A thing is known by how it is remembered and, while the page stays loaded, by the element it was last surely seen in.
-// The page is known by the state of its source, the elements its file has, and what people commented on.
 export function findAgain({ place, old, element }, index, { file, isWritten, commented }) {
   const { memory } = place;
   const root = rootOf(memory, index);
@@ -611,7 +572,6 @@ function quotePlaceIn(reading, letter, quote) {
   return start !== null && reading.text.startsWith(quote, start) ? start : null;
 }
 
-// A selection is remembered by where its first letter is.
 function subjectOf({ element, range }) {
   if (!range) {
     return { thing: element, letter: null, quote: null };
@@ -622,7 +582,6 @@ function subjectOf({ element, range }) {
 
 const saved = new WeakMap();
 
-// The pieces of a reading as they are saved. Everything remembered on one reading gets the same list.
 function piecesOf(reading) {
   if (!saved.has(reading)) {
     saved.set(
@@ -633,12 +592,9 @@ function piecesOf(reading) {
   return saved.get(reading);
 }
 
-// The pieces of what the page's file wrote, as they are saved: the reading remember takes for a thing the file has.
 export const writtenPieces = (index, isWritten) =>
   piecesOf(readingOf(index, index.doc.body, { isDrawn: false, isWritten }));
 
-// Where a pin at point is at its thing: how far across the area the thing shares with its neighbours, and whether it
-// stands beside the piece before it.
 function pinAt(point, thing, [before, after]) {
   const beside = [before, after].filter(Boolean).map(({ element }) => element);
   const area = commonElement([thing, ...beside]).getBoundingClientRect();
@@ -651,8 +607,6 @@ function pinAt(point, thing, [before, after]) {
   };
 }
 
-// A thing as it is on the page now: where it lies in a reading, the pieces of that reading, and the state of the page's
-// source they are of. pinOf says where its pin is at it.
 function take(hit, index, { file, isWritten }, pinOf) {
   const { thing, letter, quote } = subjectOf(hit);
   const box = isWritten(thing) ? null : boxOf(thing, isWritten);
@@ -681,7 +635,6 @@ function take(hit, index, { file, isWritten }, pinOf) {
   return isWithin(memory, limits.placeKilobytes) ? { source: file, memory, pieces: piecesOf(reading) } : null;
 }
 
-// A thing that is drawn, remembered with its pin at point.
 export const remember = (hit, point, index, page) =>
   take(hit, index, page, (thing, beside) => pinAt(point, thing, beside));
 
@@ -689,8 +642,6 @@ export const remember = (hit, point, index, page) =>
 export const rememberUndrawn = (hit, { x, isBesideBefore }, index, page) =>
   take(hit, index, page, () => ({ x, isBesideBefore }));
 
-// Where a thing is gone on the page as it is now, for those who get this state of it and no other. hit is the gap found
-// there, by the thing remembered as memory.
 export function rememberStood(hit, memory, index, { file, isWritten }) {
   const { box, x, isBesideBefore, was } = memory;
   const pieces = piecesOf(readingIn(rootOf(memory, index), memory, index, isWritten));
@@ -703,7 +654,6 @@ const isString = (value) => typeof value === 'string';
 const isListOf = (value, isOne) => Array.isArray(value) && value.every((item) => isOne(item));
 const isSpan = (from, to, length) => isCount(from) && isCount(to) && from < to && to <= length;
 
-// A thing starts where its first piece does, and selected words where they stand in it.
 function isStartOfThing({ from, to, quote, start }, { starts, text }) {
   if (quote === null) {
     return start === starts[from];
@@ -712,8 +662,6 @@ function isStartOfThing({ from, to, quote, start }, { starts, text }) {
   return isString(quote) && quote !== '' && isInThing && text.startsWith(quote, start);
 }
 
-// What a memory says of the pieces of its reading: its thing, how far above each of them the thing's element is, and the
-// stretches the boxes around the thing hold.
 function isFitting(memory, pieces) {
   const { from, to, ups, groups } = memory;
   const isGroup = (group) => isListOf(group, isCount) && group.length === 2 && isSpan(...group, pieces.length);
@@ -726,14 +674,12 @@ function isFitting(memory, pieces) {
   );
 }
 
-// What a thing's memory and one of where it stood both say.
 const isOfAThing = ({ box, was, x, isBesideBefore }) =>
   (box === null || isString(box)) &&
   isListOf(was, isString) &&
   Number.isFinite(x) &&
   typeof isBesideBefore === 'boolean';
 
-// It stood between two pieces of the reading, or between one and an edge.
 function isStanding(stood, pieces) {
   if (!stood) {
     return false;
@@ -743,8 +689,7 @@ function isStanding(stood, pieces) {
   return isEnd(before) && isEnd(after) && (before !== null || after !== null) && Number.isFinite(y);
 }
 
-// Whether this is a memory as remember or rememberStood makes one, of a reading of these pieces. A memory a guest sent
-// may be anything.
+// A memory a guest sent may be anything.
 export function isMemory(memory, pieces) {
   if (!memory) {
     return false;
@@ -759,25 +704,21 @@ export function isMemory(memory, pieces) {
   return isOfAThing(memory) && isString(words) && isCount(layer);
 }
 
-// A thing that is one of several alike, for those who get this state of the page and no other: next is where it was found.
 export const asUnsure = (next) => ({ ...next, memory: { ...next.memory, isUnsure: true } });
 
-// A thing as it is known from a saved place. A place without its reading, or with what is no reading or no memory,
-// counts as none: the thing then has no pin.
+// A place without its reading, or with what is no reading or no memory, counts as none: the thing then has no pin.
 export function thingFrom(place, pieces) {
   return place && isReading(pieces) && isMemory(place.memory, pieces)
     ? { place, old: readingFrom(pieces), element: null }
     : { place: null, old: null, element: null };
 }
 
-// A thing that is found again keeps what it said before: next is what it is remembered by from now on. A thing that said
-// too much to save that stays as it was remembered.
+// A thing that is found again keeps what it said before. One that said too much to save that stays as it was
+// remembered.
 export function rememberedAfter(thing, next) {
   const memory = { ...next.memory, was: [...new Set(saidBy(thing))] };
   return isWithin(memory, limits.placeKilobytes) ? { ...next, memory } : null;
 }
-
-const clampTo = (value, low, high) => Math.min(Math.max(value, low), high);
 
 export function pointInGap({ gap: { above, below, x, y, isBesideBefore } }) {
   const [before, after] = [above, below].map((element) =>
@@ -789,7 +730,7 @@ export function pointInGap({ gap: { above, below, x, y, isBesideBefore } }) {
     return { x: before.right + 6, y: before.top + before.height / 2, frame };
   }
   const area = frame.getBoundingClientRect();
-  const across = clampTo(area.left + x * area.width, area.left, area.right);
+  const across = clamp(area.left + x * area.width, area.left, area.right);
   if (before && after && after.top >= before.bottom) {
     return { x: across, y: before.bottom + y * (after.top - before.bottom), frame };
   }

@@ -162,7 +162,6 @@ func (p *Photo) told() *Photo {
 	return p.OnCopy
 }
 
-// showsTheSame reports whether the thing is as it was in the other photo: gone in both, or there and saying the same.
 func (p *Photo) showsTheSame(other *Photo) bool {
 	return p.IsGap == other.IsGap && (p.IsGap || p.Says == other.Says)
 }
@@ -209,12 +208,23 @@ type Comment struct {
 	IsHeld bool `json:"isHeld,omitempty"`
 }
 
-// latestPhoto is the photo a thread's next change is taken after.
 func (c *Comment) latestPhoto() *Photo {
 	if len(c.Changes) == 0 {
 		return c.Photo
 	}
 	return &c.Changes[len(c.Changes)-1].Photo
+}
+
+// Photos are all photos of the thread, in order.
+func (c *Comment) Photos() []Photo {
+	if c.Photo == nil {
+		return nil
+	}
+	photos := []Photo{*c.Photo}
+	for _, change := range c.Changes {
+		photos = append(photos, change.Photo)
+	}
+	return photos
 }
 
 // ToldPhotos are the photos of the thread that links get: those of published states. A thing that is as it was in the

@@ -18,7 +18,7 @@ import {
 import { clamp } from './geometry.js';
 import { SHORTCUT_KEYS } from './keys.js';
 import { photoBook } from './photos.js';
-import { travellingFor } from './sources.js';
+import { travellingFor } from './page-file.js';
 import { NO_SPOTS } from './state.js';
 import { DARKEN } from './styles.js';
 import { ERROR_TOAST_MS } from './util.js';
@@ -39,8 +39,7 @@ const tell = (type, data = {}) => frameElement.contentWindow?.postMessage({ fuse
 // Replaces what the frame shows. Setting its src would add a step to the browser's history, which Back then undoes.
 const loadAfresh = () => frameElement.contentWindow.location.replace(frameElement.src);
 
-// Only the owner's laptop tab saves the places the page takes again. fusen refuses those taken on a file that has changed
-// since: the page is then loaded again, and takes them anew. Places in a reading too long to save stay as they were.
+// fusen refuses places taken on a file that has changed since: the page is then loaded again, and takes them anew.
 async function keepPlaces(places, flash) {
   if (IS_ON_LINK || !places) {
     return;
@@ -65,14 +64,13 @@ const base64Of = async (blob) => {
   return btoa(Array.from(bytes, (byte) => String.fromCodePoint(byte)).join(''));
 };
 
-// A thread's first photo goes on its first message, and each later one into its list of changes.
 function savePhoto({ id, after }, photo) {
   return after
     ? request('POST', `${commentUrl(id)}/changes`, { ...photo, after })
     : request('PUT', `${commentUrl(id)}/photo`, photo);
 }
 
-// Saves the photo the page took, if this tab asked for it: the page's own scripts can post messages too.
+// Saves only a photo this tab asked for: the page's own scripts can post messages too.
 async function keepPhoto(message, { photos, flash }) {
   const asked = photos.answered(message.ask);
   if (!asked) {
@@ -284,7 +282,6 @@ export function useFrame(dispatch, flash) {
   const wasAnswered = useRef(false);
   const [spots, setSpots] = useState(NO_SPOTS);
   const [changes, setChanges] = useState(NO_CHANGES);
-  // The name of the load of the page that shows, or showed last.
   const [pageLoad, setPageLoad] = useState(null);
   // The state of the page's source that the page shows, as it says itself; null while it isn't ready.
   const [source, setSource] = useState(null);

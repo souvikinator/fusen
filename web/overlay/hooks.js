@@ -13,7 +13,7 @@ import {
 import { PICTURE_FORMAT } from './changes.js';
 import { mountPoint } from './host.js';
 import { listen } from './live.js';
-import { sendPlaced } from './sources.js';
+import { sendPlaced } from './page-file.js';
 import { MODES } from './state.js';
 import { readJson, readStored, writeJson, writeStored } from './storage.js';
 import { wantsDark } from './theme.js';

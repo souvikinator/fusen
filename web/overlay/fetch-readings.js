@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState } from '/_fusen/vendor/htm-preact.js';
 import { IS_ON_LINK, PAGE_API, request } from './api.js';
 import { piecesIfNamed } from './reading.js';
-import { piecesOfSource } from './sources.js';
+import { piecesOfSource } from './page-file.js';
 import { ERROR_TOAST_MS } from './util.js';
 
-// What a place lies in, by name: a saved reading's id, or the source whose file gives it with the reading's fingerprint.
 export const readingIdOf = (place) => place.reading ?? `${place.source}:${place.file}`;
 
 // A reading never changes, so each is got once for as long as the tab lives. One that cannot be had is null.
@@ -30,14 +29,12 @@ function askFor(id, place) {
   return asked.get(id);
 }
 
-// Only what has to be fetched: saved readings, and, on the laptop, the files of places that name another state than the
-// one the tab shows. The page reads the file of the state it shows for itself, and a link is given no file.
+// The page reads the file of the state it shows for itself, and a link is given no file.
 const isFetched = ({ reading, source }, shown) =>
   Boolean(reading) || (!IS_ON_LINK && shown !== null && source !== shown);
 
-// useReadings gives the pieces of the readings these places lie in by id, leaving out those that cannot be had, or null
-// while they are not all here yet. A reading that could not be fetched is asked for again when places is another list,
-// which it is each time the page's view is loaded.
+// Null while the readings are not all here yet. One that could not be fetched is asked for again when places is
+// another list, as it is each time the page's view is loaded.
 export function useReadings(places, shown, flash) {
   const [arrivals, setArrivals] = useState(0);
   const named = useMemo(

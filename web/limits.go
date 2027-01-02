@@ -15,7 +15,6 @@ type AnchorLimits struct {
 	Selector int `json:"selector"`
 	Text     int `json:"text"`
 	Frame    int `json:"frame"`
-	Tag      int `json:"tag"`
 	Said     int `json:"said"`
 }
 
@@ -46,10 +45,8 @@ type SharedLimits struct {
 	AnchorOpens        OpensLimits  `json:"anchorOpens"`
 	AnchorMeasuredFrom []string     `json:"anchorMeasuredFrom"`
 	Page               PageLimits   `json:"page"`
-	// ReadingKilobytes bounds the text of a page that comments' places lie in.
-	ReadingKilobytes int `json:"readingKilobytes"`
-	// PlaceKilobytes bounds how one comment's thing is remembered in a reading.
-	PlaceKilobytes int `json:"placeKilobytes"`
+	ReadingKilobytes   int          `json:"readingKilobytes"`
+	PlaceKilobytes     int          `json:"placeKilobytes"`
 	// PlaceLevels bounds how deep the lists and objects of what is remembered lie in each other.
 	PlaceLevels int `json:"placeLevels"`
 	// PageKilobytes is how much a link is told of a page's comments before it takes no more: 2,000 of 4 KB. The Worker

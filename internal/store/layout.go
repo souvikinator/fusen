@@ -33,12 +33,15 @@ const (
 
 // A blobKind is a folder of a page whose files are named by a sha256 and never change: that of what they hold, and for
 // a source that of the state of the page's source.
-type blobKind struct{ folder, suffix string }
+type blobKind struct {
+	folder, suffix string
+	missing        error
+}
 
 var (
-	readingBlobs = blobKind{folder: readingsName, suffix: ".json"}
-	photoBlobs   = blobKind{folder: photosName}
-	sourceBlobs  = blobKind{folder: sourcesName, suffix: ".html"}
+	readingBlobs = blobKind{folder: readingsName, suffix: ".json", missing: ErrNoReading}
+	photoBlobs   = blobKind{folder: photosName, missing: ErrNoPhoto}
+	sourceBlobs  = blobKind{folder: sourcesName, suffix: ".html", missing: ErrNoSource}
 )
 
 type layout struct{ home string }
@@ -62,7 +65,6 @@ func (l layout) blobDir(pageID string, kind blobKind) string {
 	return filepath.Join(l.pageDir(pageID), kind.folder)
 }
 
-// writeReading saves a page's reading as compacted JSON and returns its id.
 func (l layout) writeReading(pageID string, reading []byte) (string, error) {
 	var compacted bytes.Buffer
 	err := json.Compact(&compacted, reading)
@@ -72,14 +74,12 @@ func (l layout) writeReading(pageID string, reading []byte) (string, error) {
 	return l.writeBlob(pageID, readingBlobs, compacted.Bytes())
 }
 
-// writeBlob saves data under its sha256, unless it is there already, and returns that id.
 func (l layout) writeBlob(pageID string, kind blobKind, data []byte) (string, error) {
 	sum := sha256.Sum256(data)
 	id := hex.EncodeToString(sum[:])
 	return id, l.writeOnce(pageID, kind, id, data)
 }
 
-// writeOnce saves data as id, unless there is a file of that name already.
 func (l layout) writeOnce(pageID string, kind blobKind, id string, data []byte) error {
 	err := inside.MkdirAll(l.pagesDir(), filepath.Join(pageID, kind.folder), safefile.PrivateDir)
 	if err != nil {
@@ -100,15 +100,14 @@ func (l layout) writeOnce(pageID string, kind blobKind, id string, data []byte) 
 	return nil
 }
 
-// readBlob is what was saved under id; missing is the error when nothing was.
-func (l layout) readBlob(pageID string, kind blobKind, id string, missing error) ([]byte, error) {
+func (l layout) readBlob(pageID string, kind blobKind, id string) ([]byte, error) {
 	sum, err := hex.DecodeString(id)
 	if err != nil || len(sum) != sha256.Size {
-		return nil, missing
+		return nil, kind.missing
 	}
 	data, err := inside.ReadFile(l.blobDir(pageID, kind), id+kind.suffix)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, missing
+		return nil, kind.missing
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read from %s: %w", kind.folder, err)
@@ -116,7 +115,6 @@ func (l layout) readBlob(pageID string, kind blobKind, id string, missing error)
 	return data, nil
 }
 
-// dropBlobs removes the files of this kind that used doesn't name.
 func (l layout) dropBlobs(pageID string, kind blobKind, used map[string]bool) error {
 	dir := l.blobDir(pageID, kind)
 	entries, err := os.ReadDir(dir)

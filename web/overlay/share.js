@@ -3,7 +3,7 @@ import { fetchFile, PAGE_API, request, SITE, STALE } from './api.js';
 import { Text, Toggle, useCopy } from './components.js';
 import { Icon } from './icons.js';
 import { isBehind, isLive, isOn, placesBehind, titlesOf, waitingText } from './published.js';
-import { checkToPublish } from './sources.js';
+import { checkToPublish } from './page-file.js';
 import { ERROR_TOAST_MS, placeTitle, plural } from './util.js';
 
 // paused is what a place that is on but doesn't work says in its row. A paused wifi link has one cause and one fix, so

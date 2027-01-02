@@ -392,7 +392,6 @@ func (c *cloudSync) news(pages []string, limits config.Limits) (*cloudflare.Sync
 	return req, sums, nil
 }
 
-// addWhoIsHere adds the page's people and agent, where they are not as the Worker was told.
 func (c *cloudSync) addWhoIsHere(req *cloudflare.SyncRequest, pageID string) {
 	here := c.s.peopleHere(pageID)
 	if !slices.Equal(here, c.toldPeople[pageID]) {

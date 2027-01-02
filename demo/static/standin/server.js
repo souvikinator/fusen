@@ -108,7 +108,6 @@ export class StandIn extends EventTarget {
     this.#threads.unshift(...seeds);
   }
 
-  // A teammate's comment comes with what their tab took at the click, like yours.
   async #asClicked(thread) {
     const taken = await this.#clicked(thread.anchor);
     if (!taken) {
@@ -119,7 +118,7 @@ export class StandIn extends EventTarget {
     return { ...thread, anchor };
   }
 
-  // The places the page took again after an edit. Where a thing stood is kept beside the place it had.
+  // Where a thing stood is kept beside the place it had.
   #keepPlaces({ source, reading, memories, isStood }) {
     const id = this.#keepReading(reading);
     for (const [comment, memory] of Object.entries(memories)) {
@@ -218,8 +217,7 @@ export class StandIn extends EventTarget {
     return route ? Promise.resolve(route(id, body)) : Promise.reject(new Refusal());
   }
 
-  // A file of the page, as fusen keeps each state of it to read a comment's surroundings from. The stand-in keeps none,
-  // so every place comes with its reading.
+  // The stand-in keeps no state of the page's file, so every place comes with its reading.
   file(url) {
     return Promise.reject(url.startsWith(`${this.#api}/sources/`) ? new NoFile() : new Refusal());
   }

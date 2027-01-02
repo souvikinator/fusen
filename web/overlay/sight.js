@@ -42,7 +42,6 @@ function openersOf(anchor, doc, look) {
   return [declared, ...remembered];
 }
 
-// find looks for the comment's thing on the page as it is at that moment.
 export async function bringIntoSight(anchor, doc, find, settle) {
   const look = () => lookFor(anchor, doc, find);
   if (isSeenAfterScrolling(look)) {

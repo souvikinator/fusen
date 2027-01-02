@@ -16,8 +16,17 @@ type NewPlace struct {
 	HTML    []byte
 }
 
-// keepPlaces saves what the places of memories lie in and keeps them, all as taken. A place goes into the page's live
-// set, and into its copy's when the copy was packed from the same source.
+type pagePlaces map[string]map[string]Place
+
+func (p pagePlaces) put(pageID, commentID string, place Place) {
+	if p[pageID] == nil {
+		p[pageID] = map[string]Place{}
+	}
+	p[pageID][commentID] = place
+}
+
+// keepPlaces puts each place into the page's live set, and into its copy's when the copy was packed from the same
+// source.
 func (s *Store) keepPlaces(d *state, pageID string, taken *NewPlace, memories map[string]json.RawMessage) error {
 	place := Place{Source: taken.Source, File: taken.File}
 	var err error
@@ -29,18 +38,12 @@ func (s *Store) keepPlaces(d *state, pageID string, taken *NewPlace, memories ma
 	if err != nil {
 		return err
 	}
-	sets := []map[string]map[string]Place{d.Places}
-	latest := d.latestVersion(pageID)
-	if latest != nil && latest.Source == taken.Source {
-		sets = append(sets, d.CopyPlaces)
-	}
-	for _, set := range sets {
-		if set[pageID] == nil {
-			set[pageID] = map[string]Place{}
-		}
-		for commentID, memory := range memories {
-			place.Memory = memory
-			set[pageID][commentID] = place
+	isCopys := d.isPublished(pageID, taken.Source)
+	for commentID, memory := range memories {
+		place.Memory = memory
+		d.Places.put(pageID, commentID, place)
+		if isCopys {
+			d.CopyPlaces.put(pageID, commentID, place)
 		}
 	}
 	return nil
@@ -57,8 +60,7 @@ func (s *Store) keepStood(d *state, pageID string, taken *NewPlace, memories map
 			return err
 		}
 	}
-	latest := d.latestVersion(pageID)
-	isCopys := latest != nil && latest.Source == taken.Source
+	isCopys := d.isPublished(pageID, taken.Source)
 	for commentID, memory := range memories {
 		place, isPlaced := d.Places[pageID][commentID]
 		if !isPlaced || place.Source == taken.Source {
@@ -67,14 +69,10 @@ func (s *Store) keepStood(d *state, pageID string, taken *NewPlace, memories map
 		beside := stood
 		beside.Memory = memory
 		place.Stood = &beside
-		d.Places[pageID][commentID] = place
-		if !isCopys {
-			continue
+		d.Places.put(pageID, commentID, place)
+		if isCopys {
+			d.CopyPlaces.put(pageID, commentID, beside)
 		}
-		if d.CopyPlaces[pageID] == nil {
-			d.CopyPlaces[pageID] = map[string]Place{}
-		}
-		d.CopyPlaces[pageID][commentID] = beside
 	}
 	return nil
 }
@@ -82,17 +80,16 @@ func (s *Store) keepStood(d *state, pageID string, taken *NewPlace, memories map
 // keepSource keeps the page as it was in the state of a place's source, once: from the page's file if that is in the
 // state, else from the published copy of it.
 func (s *Store) keepSource(d *state, pageID string, taken *NewPlace) error {
-	_, err := s.layout.readBlob(pageID, sourceBlobs, taken.Source, ErrNoSource)
+	_, err := s.layout.readBlob(pageID, sourceBlobs, taken.Source)
 	if !errors.Is(err, ErrNoSource) {
 		return err
 	}
 	html := taken.HTML
 	if html == nil {
-		latest := d.latestVersion(pageID)
-		if latest == nil || latest.Source != taken.Source {
+		if !d.isPublished(pageID, taken.Source) {
 			return ErrNoSource
 		}
-		html, err = s.ReadVersion(*latest)
+		html, err = s.ReadVersion(*d.latestVersion(pageID))
 		if err != nil {
 			return err
 		}
@@ -100,9 +97,8 @@ func (s *Store) keepSource(d *state, pageID string, taken *NewPlace) error {
 	return s.layout.writeOnce(pageID, sourceBlobs, taken.Source, html)
 }
 
-// keepNewPlace keeps the place a new comment came with, if it came with one. A comment from a link is not sent again,
-// so one whose place names a file fusen doesn't have is kept without the place: its copy is not saved here yet, or was
-// replaced before the comment arrived.
+// keepNewPlace keeps a comment from a link without its place when that names a file fusen doesn't have: the comment
+// is not sent again.
 func (s *Store) keepNewPlace(d *state, comment *Comment, place *NewPlace) error {
 	if place == nil {
 		return nil
@@ -115,16 +111,14 @@ func (s *Store) keepNewPlace(d *state, comment *Comment, place *NewPlace) error 
 	return err
 }
 
-// isAheadOfCopy reports whether the page has a published copy that does not have this state of its source. A message that
-// names no state is not ahead.
+// isAheadOfCopy is false for a message that names no state.
 func (d *state) isAheadOfCopy(pageID, source string) bool {
-	latest := d.latestVersion(pageID)
-	return source != "" && latest != nil && latest.Source != source
+	return source != "" && d.latestVersion(pageID) != nil && !d.isPublished(pageID, source)
 }
 
 // A page without places has no set, as in its file.
 func (d *state) dropPlace(pageID, commentID string) {
-	for _, set := range []map[string]map[string]Place{d.Places, d.CopyPlaces} {
+	for _, set := range []pagePlaces{d.Places, d.CopyPlaces} {
 		delete(set[pageID], commentID)
 		if len(set[pageID]) == 0 {
 			delete(set, pageID)
@@ -155,7 +149,6 @@ func (d *state) placesOn(pageID, source string) map[string]Place {
 	return places
 }
 
-// publishPlaces makes the places on the page's copy those of the state the copy was packed from.
 func (d *state) publishPlaces(pageID, source string) {
 	places := d.placesOn(pageID, source)
 	if len(places) == 0 {
@@ -207,15 +200,15 @@ func (s *Store) setOnThreads(
 
 // Places returns the places of a page's comments on the page as its file is now, by comment id.
 func (s *Store) Places(pageID string) map[string]Place {
-	return s.placesIn(func(d *state) map[string]map[string]Place { return d.Places }, pageID)
+	return s.placesIn(func(d *state) pagePlaces { return d.Places }, pageID)
 }
 
 // CopyPlaces returns the places of a page's comments on its published copy, by comment id.
 func (s *Store) CopyPlaces(pageID string) map[string]Place {
-	return s.placesIn(func(d *state) map[string]map[string]Place { return d.CopyPlaces }, pageID)
+	return s.placesIn(func(d *state) pagePlaces { return d.CopyPlaces }, pageID)
 }
 
-func (s *Store) placesIn(set func(*state) map[string]map[string]Place, pageID string) map[string]Place {
+func (s *Store) placesIn(set func(*state) pagePlaces, pageID string) map[string]Place {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	places := map[string]Place{}
@@ -225,23 +218,14 @@ func (s *Store) placesIn(set func(*state) map[string]map[string]Place, pageID st
 
 // ReadReading is the reading of a page with this id.
 func (s *Store) ReadReading(pageID, id string) ([]byte, error) {
-	_, exists := s.Page(pageID)
-	if !exists {
-		return nil, ErrNoPage
-	}
-	return s.layout.readBlob(pageID, readingBlobs, id, ErrNoReading)
+	return s.readBlob(pageID, readingBlobs, id)
 }
 
 // ReadSource is the page as it was in the state of source, if a place had it kept.
 func (s *Store) ReadSource(pageID, source string) ([]byte, error) {
-	_, exists := s.Page(pageID)
-	if !exists {
-		return nil, ErrNoPage
-	}
-	return s.layout.readBlob(pageID, sourceBlobs, source, ErrNoSource)
+	return s.readBlob(pageID, sourceBlobs, source)
 }
 
-// usedSources are the file names of the sources the page's places name.
 func (d *state) usedSources(pageID string) map[string]bool {
 	used := map[string]bool{}
 	for _, places := range []map[string]Place{d.Places[pageID], d.CopyPlaces[pageID]} {
@@ -254,7 +238,6 @@ func (d *state) usedSources(pageID string) map[string]bool {
 	return used
 }
 
-// usedReadings are the file names of the readings the page's places lie in.
 func (d *state) usedReadings(pageID string) map[string]bool {
 	used := map[string]bool{}
 	for _, places := range []map[string]Place{d.Places[pageID], d.CopyPlaces[pageID]} {

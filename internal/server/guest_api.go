@@ -212,7 +212,6 @@ type guestThread struct {
 	Replies []guestComment `json:"replies"`
 }
 
-// asGuest is comment as viewer gets it on a link.
 func asGuest(comment store.Comment, viewer string) guestComment {
 	status := store.CommentPosted
 	if comment.Status == store.CommentResolved {
@@ -236,8 +235,7 @@ func asGuest(comment store.Comment, viewer string) guestComment {
 	}
 }
 
-// withoutUntold are the changes with no name of an answer that the replies don't have. The change itself is on the
-// page for all to see.
+// withoutUntold drops the name of an answer the replies don't have: the name alone would tell of a private one.
 func withoutUntold(changes []store.Change, replies []store.Comment) []store.Change {
 	told := slices.Clone(changes)
 	for i := range told {
@@ -249,8 +247,8 @@ func withoutUntold(changes []store.Change, replies []store.Comment) []store.Chan
 	return told
 }
 
-// sharedThread is what of a thread may leave the laptop, for a link on the wifi or for the Worker: nothing of one that
-// is not published yet, and no photo of a state that never was. withPrivate is for the owner's phone.
+// sharedThread is what of a thread may leave the laptop: nothing of one that is not published yet, and no photo of a
+// state that never was. withPrivate is for the owner's phone.
 func sharedThread(thread *store.Thread, withPrivate bool) (store.Thread, bool) {
 	if thread.IsHeld || (!withPrivate && thread.Private) {
 		return store.Thread{}, false
@@ -280,8 +278,6 @@ func (s *Server) sharedThreads(pageID string, withPrivate bool) []store.Thread {
 	return threads
 }
 
-// A seenVersion is what a link is told of the copy it shows. Source and FileCheck are what a tab needs to tell whether
-// its reading is the file's.
 type seenVersion struct {
 	Number    int        `json:"number"`
 	CreatedAt store.Time `json:"createdAt"`
@@ -385,8 +381,7 @@ var errGuestAsk = errorf(http.StatusForbidden, "only the owner asks the agent")
 
 var errOtherCopy = errorf(http.StatusConflict, "the page was updated; click the part again to comment on it")
 
-// mayPlaceOnCopy refuses a place that a link's tab took on another state of the page than its copy has: the tab was
-// still showing an older copy. A copy that names no state can't tell.
+// mayPlaceOnCopy refuses a place from a tab that still shows an older copy. A copy that names no state can't tell.
 func mayPlaceOnCopy(place *store.NewPlace, copySource string) error {
 	if place != nil && copySource != "" && place.Source != copySource {
 		return errOtherCopy
@@ -394,7 +389,6 @@ func mayPlaceOnCopy(place *store.NewPlace, copySource string) error {
 	return nil
 }
 
-// guestPlace is the place that came with a guest's new comment, ready to keep.
 func (s *Server) guestPlace(pageID string, req *commentRequest) (*store.NewPlace, error) {
 	sent, err := s.placeOn(pageID, req)
 	if err != nil {

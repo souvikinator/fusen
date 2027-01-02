@@ -12,7 +12,7 @@ import (
 	"github.com/souvikinator/fusen/web"
 )
 
-// codeTaken marks the refusal of a second photo, which the tab that sent it expects: another one was first.
+// codeTaken marks the refusal of a second photo, which the tab that sent it expects.
 const codeTaken = "taken"
 
 var (
@@ -23,7 +23,6 @@ var (
 	errNotAnImage = errors.New("a saved photo is no image")
 )
 
-// imageType tells what an image is by its first bytes, if it is a kind fusen keeps.
 func imageType(image []byte) (string, bool) {
 	switch {
 	case len(image) >= 12 && bytes.HasPrefix(image, []byte("RIFF")) && string(image[8:12]) == "WEBP":
@@ -61,7 +60,6 @@ func checkPhoto(photo *store.NewPhoto) error {
 	return nil
 }
 
-// putPhoto keeps the photo the owner's tab took for a message.
 func (s *Server) putPhoto(r *http.Request) (any, error) {
 	return keepPhoto(r, func(photo store.NewPhoto) error {
 		if photo.Source == "" {
@@ -71,7 +69,6 @@ func (s *Server) putPhoto(r *http.Request) (any, error) {
 	})
 }
 
-// postChange keeps a photo the owner's tab took after the thread's thing changed.
 func (s *Server) postChange(r *http.Request) (any, error) {
 	var change store.NewChange
 	err := decode(r, &change)
@@ -92,7 +89,6 @@ func (s *Server) postChange(r *http.Request) (any, error) {
 // ofCopy in web/worker/rules.js (test/rules/guest-photo-source.json).
 func ofCopy(photo *store.NewPhoto, source string) { photo.Source = source }
 
-// keepPhoto checks the photo a tab sent and keeps it with keep.
 func keepPhoto(r *http.Request, keep func(store.NewPhoto) error) (any, error) {
 	var photo store.NewPhoto
 	err := decode(r, &photo)
@@ -106,7 +102,6 @@ func keepPhoto(r *http.Request, keep func(store.NewPhoto) error) (any, error) {
 	return kept(keep(photo))
 }
 
-// kept answers for a photo given to the store.
 func kept(err error) (any, error) {
 	if errors.Is(err, store.ErrPhotoTaken) {
 		return nil, errTaken

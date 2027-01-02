@@ -10,13 +10,11 @@ import (
 	"github.com/souvikinator/fusen/internal/store"
 )
 
-// cloudLists are what a page's link on the Worker shows beside the page: its threads and the copy's places of them.
 type cloudLists struct {
 	Threads []store.Thread         `json:"threads"`
 	Places  map[string]store.Place `json:"places"`
 }
 
-// workerLists are the lists that go to the Worker, with the places picked from the given ones.
 func (s *Server) workerLists(pageID string, places map[string]store.Place) cloudLists {
 	record, ok := s.store.CloudflareOf(pageID)
 	threads := s.sharedThreads(pageID, ok && record.Phone != "")
@@ -33,19 +31,14 @@ func (l *cloudLists) named() map[blobRef]bool {
 		}
 	}
 	for i := range l.Threads {
-		for _, message := range l.Threads[i].Messages() {
-			if message.Photo != nil {
-				named[blobRef{cloudflare.BlobPhotos, message.Photo.ID}] = true
-			}
-			for _, change := range message.Changes {
-				named[blobRef{cloudflare.BlobPhotos, change.Photo.ID}] = true
-			}
+		for _, photo := range l.Threads[i].Photos() {
+			named[blobRef{cloudflare.BlobPhotos, photo.ID}] = true
 		}
 	}
 	return named
 }
 
-// sendBlobs puts on the Worker what a page's lists name and it doesn't have, since it takes no list before that.
+// sendBlobs goes before the lists: the Worker takes no list that names a blob it doesn't have.
 func (s *Server) sendBlobs(ctx context.Context, client *cloudflare.Client, pageID string, lists *cloudLists) error {
 	named := lists.named()
 	if len(named) == 0 {
@@ -77,7 +70,7 @@ func (s *Server) sendBlobs(ctx context.Context, client *cloudflare.Client, pageI
 	return nil
 }
 
-// sendVersion publishes a version with its lists and what they name. No sync sends the page meanwhile.
+// sendVersion holds the page's lists, so no sync sends the page meanwhile.
 func (s *Server) sendVersion(ctx context.Context, client *cloudflare.Client, page *cloudflare.Page) error {
 	unlock := s.cloudSync.lists.lock(page.ID)
 	defer unlock()

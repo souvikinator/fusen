@@ -41,10 +41,8 @@ const FILE = script.dataset.fusenFile;
 const LOAD = crypto.getRandomValues(new Uint32Array(2)).join('-');
 // Empty for a page without scripts, and missing from one published by an older fusen.
 const WRITTEN = JSON.parse(script.dataset.fusenWritten || '[]');
-// The elements the page's file has: all others were added by a script.
 const isWritten = writtenBy(document, WRITTEN);
-// What the file wrote, read as the page loads: the places that name their file lie in this. Read any later, it would be
-// what the page's scripts have made of it since.
+// Read as the page loads: any later, it would be what the page's scripts have made of it since.
 const FILE_PIECES = writtenPieces(textIndex(document), isWritten);
 const SCROLL_KEY = `fusen:scroll:${PAGE_ID}`;
 const FLASH_MS = 1200;
@@ -69,7 +67,6 @@ const state = {
   openId: null,
   mode: 'browse',
   found: [],
-  // What each pin tells about its thing, and the comments without a pin by what they lack.
   marks: {},
   lacks: {},
   isContentChanged: false,
@@ -89,7 +86,6 @@ const state = {
   isUpdate: false,
   published: null,
   unpublished: null,
-  // Settles when the photo being taken is done: photos are taken one at a time, in the order asked.
   taking: null,
 };
 
@@ -110,7 +106,6 @@ function send(type, data = {}) {
   }
 }
 
-// The shell is told which state of the page's source shows, so that it fetches the file of no other than it has to.
 const sendReady = () => send('ready', { title: document.title, source: FILE, load: LOAD });
 
 const onPage = ({ x, y }, view) => {
@@ -138,16 +133,14 @@ function highlight() {
   }
 }
 
-// What each posted comment's thing is known by while the page stays loaded: its place with the reading it lies in, and
-// the element it was last surely seen in. A place taken again goes to the shell to be saved.
+// What each posted comment's thing is known by while the page stays loaded: its place, and the element it was last
+// surely seen in.
 const known = new Map();
-// The pieces of each reading the shell's threads lie in, by id. An id is made of what the reading holds, so the first
-// list heard for it stands for it for good.
+// An id is made of what the reading holds, so the first list heard for it stands for it for good.
 const readings = new Map();
 
 const isPosted = (thread) => thread.status !== 'draft' && Boolean(thread.anchor);
 
-// A place that names its file, of the state shown here, lies in what this page's file wrote.
 const isOfThisFile = ({ place }) => Boolean(place?.file) && place.source === FILE;
 
 // A comment that is being written has its reading with it: it isn't saved yet.
@@ -160,7 +153,6 @@ function piecesOf(thread) {
 
 const thingOf = (thread) => thingFrom(thread.place, piecesOf(thread));
 
-// A comment that is being written is known by its thing as it was at the click.
 const knownOf = (thread) => known.get(thread.id) ?? thingOf(thread);
 
 function keepReadings(sent) {
@@ -195,13 +187,10 @@ function know(threads) {
 
 const remembered = (threads) => threads.map((thread) => knownOf(thread)).filter(({ place }) => place);
 
-// The page as things are looked for on it.
 const pageNow = () => ({ file: FILE, isWritten, commented: commentedBy(remembered(state.threads)) });
 
 const findThing = (thread, index, page) => findSpot(thread.anchor, knownOf(thread), index, page);
 
-// Why a thread has no pin: nothing is remembered of its thing, the frame it was made in is not on the page, or the thing
-// is not surely found and may be on another screen of the page.
 function lackOf({ thread, view }) {
   if (knownOf(thread).place === null) {
     return 'placeless';
@@ -209,7 +198,6 @@ function lackOf({ thread, view }) {
   return view ? 'away' : 'gone';
 }
 
-// What a thing is remembered by from now on, taken where it was found.
 function rememberedAgain({ thread, hit, index }, thing, page) {
   const sight = sightOf(hit, thread.anchor);
   const next = sight.isDrawn
@@ -218,7 +206,6 @@ function rememberedAgain({ thread, hit, index }, thing, page) {
   return next && rememberedAfter(thing, next);
 }
 
-// Each place that was taken is told with the others in its reading.
 function sendPlaces(taken, source, { isStood }) {
   const byReading = Map.groupBy(taken, ({ next }) => next.pieces);
   for (const [reading, together] of byReading) {
@@ -227,8 +214,7 @@ function sendPlaces(taken, source, { isStood }) {
   }
 }
 
-// What a link is told of a thing that is not remembered again on this state: where it stood if it is gone, and which one
-// its pin is on if it is one of several alike.
+// Where a thing that is gone stood, or which one its pin is on if it is one of several alike.
 function standIn(spot, thing, page) {
   if (spot.hit.gap) {
     return rememberStood(spot.hit, thing.place.memory, spot.index, page);
@@ -384,7 +370,6 @@ function onBrowseClick(event) {
   send('click');
 }
 
-// A comment remembers its thing as it was at the click.
 function rememberedAt(hit, point, view) {
   const next = remember(hit, point, textIndex(view.doc), pageNow());
   return next ? { place: { source: next.source, memory: next.memory }, reading: next.pieces } : {};
@@ -526,15 +511,13 @@ function learnFrom(picture) {
   return picture;
 }
 
-// The pin of the comment whose box is open, if it is seen in the window, and how far down the page it is.
 function heldPin() {
   const id = subjectOfBox();
   const pin = seenPoints().find((point) => point.id === id);
   return pin && isSeenDown(pin, scrollY, scrollY + innerHeight) ? { id, down: pin.y } : null;
 }
 
-// The scroll as it was, moved by as far as the held pin moved down the page, so that pin stands where it stood in the
-// window. A pin that isn't found holds nothing.
+// Moved by as far as the held pin moved down the page, so that pin stands where it stood in the window.
 function scrollBack([x, y, held]) {
   const pin = held && seenPoints().find((point) => point.id === held.id);
   scrollTo(x, pin ? y + pin.y - held.down : y);
@@ -576,8 +559,7 @@ function restoreScroll() {
 
 const isId = (value) => typeof value === 'string' && value.length <= 40;
 
-// The element that stands for a thing in a copy of the page: the thing itself, what its words or its gap lie in, or the
-// frame of the framed page it is in.
+// The thing itself, what its words or its gap lie in, or the frame of the framed page it is in.
 function paintedFor(hit, view) {
   if (view.doc !== document) {
     return { element: view.doc.defaultView.frameElement, isThing: false };
@@ -593,7 +575,6 @@ function paintedFor(hit, view) {
 const isStateForPhoto = ({ after, source }, { hit, thread }) =>
   source === FILE || (after === undefined && markOf(hit, thread.anchor) === '');
 
-// A thing can be photographed where its pin is: found on this screen of the page and not cut away.
 async function photograph(asked) {
   const { id } = asked;
   const spot = foundSpots().find(({ thread }) => thread.id === id);
@@ -616,7 +597,6 @@ async function photograph(asked) {
   return photo && { ...photo, ...told };
 }
 
-// A photo that fails is told to the shell, and the next one is taken all the same.
 async function answerPhoto(before, asked) {
   await before;
   const { id, ask } = asked;

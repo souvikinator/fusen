@@ -24,7 +24,6 @@ var (
 	errBadReading = errorf(http.StatusBadRequest, "a reading must be an array")
 )
 
-// placeSent is the place that came with a new comment, if one did.
 func placeSent(req *commentRequest) (place *store.NewPlace, err error) {
 	if req.Place != nil || !isAbsent(req.Reading) {
 		place, err = newPlace(req.Place, req.Reading)
@@ -32,8 +31,7 @@ func placeSent(req *commentRequest) (place *store.NewPlace, err error) {
 	return place, err
 }
 
-// newPlace checks the place a tab sent with a comment, and its reading. Their shape is the overlay's to check, where a
-// place is taken in: it may come from anyone on a link.
+// newPlace leaves the shape of a place to the overlay, which checks it where it is taken in: it may come from anyone.
 func newPlace(place *placeRequest, reading json.RawMessage) (*store.NewPlace, error) {
 	if place == nil {
 		return nil, errHalfPlace
@@ -52,7 +50,6 @@ func newPlace(place *placeRequest, reading json.RawMessage) (*store.NewPlace, er
 	return &store.NewPlace{Source: place.Source, Memory: place.Memory, Reading: reading, File: place.File}, nil
 }
 
-// checkContent checks what a place lies in: its reading, or the fingerprint of the reading its file gives.
 func checkContent(reading json.RawMessage, file string) error {
 	switch {
 	case isAbsent(reading) == (file == ""):
@@ -66,7 +63,6 @@ func checkContent(reading json.RawMessage, file string) error {
 	}
 }
 
-// placeOn is the place that came with a new comment on a page, ready to keep.
 func (s *Server) placeOn(pageID string, req *commentRequest) (*store.NewPlace, error) {
 	place, err := placeSent(req)
 	if err != nil {
@@ -75,8 +71,7 @@ func (s *Server) placeOn(pageID string, req *commentRequest) (*store.NewPlace, e
 	return place, s.readFileFor(pageID, place)
 }
 
-// readFileFor gives a place that names its file the page's file, if that is in the place's state now. A file that is
-// gone is in no state.
+// readFileFor adds the page's file to a place that names one, if the file is in that state now.
 func (s *Server) readFileFor(pageID string, place *store.NewPlace) error {
 	if place == nil || place.File == "" {
 		return nil
@@ -93,7 +88,7 @@ func (s *Server) readFileFor(pageID string, place *store.NewPlace) error {
 	return err
 }
 
-// fileInState is the page's file if it is in the state of source now, and otherwise, or once it is gone, ErrNoSource.
+// fileInState is ErrNoSource for a file in another state, and for one that is gone.
 func fileInState(file, source string) ([]byte, error) {
 	html, now, err := readSource(file)
 	if statusOf(err) == http.StatusNotFound || (err == nil && now != source) {
@@ -102,8 +97,7 @@ func fileInState(file, source string) ([]byte, error) {
 	return html, err
 }
 
-// checkMemory checks how a thing is remembered as far as a server can: that it is an object, and neither too long nor too
-// deep to keep.
+// checkMemory checks as much as a server can tell: that it is an object, neither too long nor too deep to keep.
 func checkMemory(memory json.RawMessage) error {
 	if len(memory) > web.Limits().PlaceKilobytes*1024 {
 		return errorf(http.StatusRequestEntityTooLarge, "the place is too long")
@@ -114,7 +108,6 @@ func checkMemory(memory json.RawMessage) error {
 	return nil
 }
 
-// isWithinLevels reports whether no list or object of some JSON lies deeper than levels in the others.
 func isWithinLevels(levels int, raw json.RawMessage) bool {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	level := 0
@@ -160,8 +153,7 @@ type placesRequest struct {
 	IsStood bool `json:"isStood"`
 }
 
-// putPlaces keeps the places the owner's tab took again, or what stands in for them, if the page's file is still what the
-// tab took them on.
+// putPlaces refuses places the tab took on a file that has changed since.
 func (s *Server) putPlaces(r *http.Request) (any, error) {
 	var req placesRequest
 	err := decode(r, &req)
@@ -201,7 +193,6 @@ func (s *Server) putPlaces(r *http.Request) (any, error) {
 	return map[string]any{"kept": true}, nil
 }
 
-// serveReading serves a reading, which never changes: its id is made of what it holds.
 func (s *Server) serveReading(w http.ResponseWriter, r *http.Request) {
 	page, err := s.pageOr404(r)
 	if err != nil {

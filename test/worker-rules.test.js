@@ -555,10 +555,10 @@ test('a viewer is told the places of the threads they see', () => {
   assert.deepEqual(phone.places, { c_1: place('one'), c_2: place('secret'), c_3: place('waiting') });
 });
 
-test('the blobs named are the readings of the places and the photos of the messages', () => {
+test('the blobs named are the readings of the places and the photos of the threads', () => {
   const changes = [{ photo: { id: 'p2' } }];
-  const messages = [comment('c_1', { photo: { id: 'p1' }, changes }), comment('c_2')];
-  assert.deepEqual(namedBlobs(messages, [place('r1'), place('r2')]), { readings: ['r1', 'r2'], photos: ['p1', 'p2'] });
+  const threads = [comment('c_1', { photo: { id: 'p1' }, changes }), comment('c_2')];
+  assert.deepEqual(namedBlobs(threads, [place('r1'), place('r2')]), { readings: ['r1', 'r2'], photos: ['p1', 'p2'] });
 });
 
 test('only whoever opened a thread gives it its one photo', () => {

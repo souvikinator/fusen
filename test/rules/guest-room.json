@@ -244,7 +244,8 @@
         "id": "c_1",
         "author": "guest",
         "guestId": "ben",
-        "body": { "$repeat": "a", "times": 8388608 }
+        "body": { "$repeat": "a", "times": 8388608 },
+        "replies": []
       }
     ],
     "commentsPerPage": 100,
@@ -262,7 +263,8 @@
         "id": "c_1",
         "author": "guest",
         "guestId": "ben",
-        "body": { "$repeat": "a", "times": 4194304 }
+        "body": { "$repeat": "a", "times": 4194304 },
+        "replies": []
       }
     ],
     "commentsPerPage": 100,

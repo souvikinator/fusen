@@ -45,7 +45,7 @@ export function queryOrNull(doc, selector) {
 const BLOCK =
   'address,article,aside,blockquote,caption,dd,div,dl,dt,figcaption,footer,h1,h2,h3,h4,h5,h6,header,li,main,nav,ol,p,pre,section,summary,table,td,th,tr,ul';
 
-const squash = (text) => text.replaceAll(/\s+/g, '');
+export const squash = (text) => text.replaceAll(/\s+/g, '');
 
 function squashedOf(text) {
   const at = text
@@ -54,6 +54,8 @@ function squashedOf(text) {
     .toArray();
   return { text: at.map((index) => text[index]).join(''), at };
 }
+
+export const isWorded = (node) => node.nodeType === Node.TEXT_NODE && node.data.trim() !== '';
 
 // A page's code is text to the browser, but nobody reads it there.
 export const isCode = (element) => Boolean(element?.closest('script, style, template, noscript'));
@@ -218,7 +220,6 @@ export function anchorOfElement(element) {
     ...textAround(around),
     selector: cssPath(element, fromBothEnds),
     text: labelOf(element),
-    tag: element.localName,
   };
 }
 

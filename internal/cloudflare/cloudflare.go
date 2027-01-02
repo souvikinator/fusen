@@ -156,8 +156,8 @@ type Page struct {
 	Content       []byte
 	ShellPolicy   string
 	ContentPolicy string
-	// Source is the state of the page's source the version was packed from, and Places those of its threads there.
-	// FileCheck is the version's check of that state's file.
+	// Source is the state of the page's source that was packed, and FileCheck the fingerprint of the reading its file
+	// gives.
 	Source    string
 	FileCheck string
 	Threads   []store.Thread

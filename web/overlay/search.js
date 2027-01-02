@@ -1,7 +1,6 @@
 // How many of its first letters a text is looked for by while nothing of it fits.
 const HEAD = 8;
 
-// For each letter of the words, how many of the first letters stand right before and with it too.
 function repeatsOf(words) {
   const repeats = new Int32Array(words.length);
   for (let at = 1, fits = 0; at < words.length; at++) {

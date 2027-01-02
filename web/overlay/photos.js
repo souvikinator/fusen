@@ -1,16 +1,12 @@
-// What a thread's photos tell, and which ones a tab asks the page for.
 import { clamp } from './geometry.js';
 import { plural } from './util.js';
 
-// The windows a photo is shown through, in page pixels: in a thread's card, and in the big view.
 export const CARD_VIEW = { width: 360, ratio: 0.56 };
 export const BIG_VIEW = { width: 520, ratio: 0.6 };
 // The room left before a mark too big to be centred, and the room a mark keeps beside it to count as fitting across.
 const LEAD = 24;
 const SIDES = 2 * LEAD;
 
-// The thread's first photo, and each change since, with the photos before and after it and the answer that made it, if
-// one did.
 export function changesOf(thread) {
   const first = thread.photo ?? null;
   const list = first ? (thread.changes ?? []) : [];
@@ -23,10 +19,9 @@ export function changesOf(thread) {
   return { first, changes };
 }
 
-// What the page is asked for the thread's next change: what the latest photo tells. source is the state of the page the
-// tab shows, and null in a tab that takes no changes. While the latest photo is of that state the page was not edited.
-// published is the state links show: where the latest photo is of one that never was, they need another, also of a thing
-// that is as it was (isForCopy).
+// source is the state the tab shows, and null in a tab that takes no changes. While the latest photo is of that state
+// the page was not edited. Links need another where the latest photo is of a state that was never published, also of
+// a thing that is as it was (isForCopy).
 export function changeRequestOf(thread, { source, published }) {
   if (!source || thread.status === 'resolved' || !thread.photo) {
     return null;
@@ -40,11 +35,9 @@ export function changeRequestOf(thread, { source, published }) {
   return { id: thread.id, after, says, isGap: isGap === true, source, isForCopy };
 }
 
-// What makes a request another than the one before it.
 const ASKED = ['after', 'source', 'isForCopy'];
 
-// Keeps what a tab asks the page to photograph: a first photo of each thread it posted, until the thread has one, and a
-// change. Each is asked once in a load of the page, and again whenever what it would ask differs.
+// Each photo is asked for once in a load of the page, and again whenever what it would ask differs.
 export function photoBook() {
   const wanted = new Map();
   const last = new Map();
@@ -70,7 +63,6 @@ export function photoBook() {
     return asked;
   };
   return {
-    // source is the state of the page the comment was posted on.
     want: (id, source) => wanted.set(id, source),
     // An answer names its request: one the page took long over must not pass for the answer to a later one.
     answered(ask) {
@@ -95,7 +87,6 @@ export function photoBook() {
 // Nothing stands where the thing stood. Whether the same words are elsewhere on the page now is not told.
 const REMOVED = 'Removed or moved';
 
-// What the tag on the answer that made change number k says.
 export function tagOf(changes, k) {
   if (changes[k - 1].after.isGap) {
     return REMOVED;
@@ -103,7 +94,6 @@ export function tagOf(changes, k) {
   return changes.length === 1 ? 'Changed' : `Change ${k}`;
 }
 
-// What the folded photo of a thread with changes says.
 export function captionOf(changes) {
   const what = changes.at(-1).after.isGap ? REMOVED : plural(changes.length, 'change');
   return `${what}, before and after`;
@@ -114,7 +104,6 @@ const startOf = (low, length, { crop, whole, fits }) => {
   return clamp(start, 0, whole - crop);
 };
 
-// The part of a photo a window of this width and ratio shows: where the image and the marks go, in percent of it.
 export function windowOf(photo, { width, ratio }) {
   const across = Math.min(photo.width, width);
   const down = Math.min(photo.height, across * ratio);

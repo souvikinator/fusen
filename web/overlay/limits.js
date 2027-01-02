@@ -10,7 +10,6 @@ export default {
     "selector": 1000,
     "text": 200,
     "frame": 1000,
-    "tag": 100,
     "said": 16
   },
   "anchorOpens": { "count": 4, "runes": 1000 },

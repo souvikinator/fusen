@@ -17,7 +17,7 @@ import { fanOut, keepClear, roomForBar, roomUnder } from './geometry.js';
 import { attachShell, mountPoint } from './host.js';
 import { useIsPhone, usePageActions, usePageData, useShortcuts, useTheme, useVisibleLayer } from './hooks.js';
 import { changesOf } from './photos.js';
-import { readingIdOf, useReadings } from './readings.js';
+import { readingIdOf, useReadings } from './fetch-readings.js';
 import { BigView } from './shot.js';
 import { anchorToShow, draftIdOf, initialUi, numberThreads, spotNote, uiReducer } from './state.js';
 import { useBarSpot, useGuestName, useRememberFold, useSeen, withRememberedFold } from './storage.js';
@@ -38,7 +38,6 @@ const FLASH_MS = 2300;
 const PIN_MARGIN = 48;
 const OFFLINE_ASK = 'Saved. It goes to the agent once one is listening.';
 
-// The probe gets the pieces by an id it does not look into.
 const forProbe = (thread, places) => {
   const { id, status } = thread;
   const place = places[id] && { ...places[id], reading: readingIdOf(places[id]) };
@@ -57,8 +56,7 @@ function usePins({ numbered, places, published, ui, frame, flash }) {
   const named = useMemo(() => shown.map(({ thread }) => places[thread.id]).filter(Boolean), [shown, places]);
   const readings = useReadings(named, frame.source, flash);
   const { pageLoad } = frame;
-  // Each time the page has loaded it is told of the threads anew: what it was told before may be of another state. The
-  // message says which state it was made for, as the frame may hold another page before this tab has heard of it.
+  // A page that loaded again may be of another state, so it is told of the threads anew, and for which state.
   useEffect(() => {
     if (!isReady || !readings) {
       return;
@@ -81,8 +79,8 @@ function usePins({ numbered, places, published, ui, frame, flash }) {
   return placed.map((pin, index) => ({ ...pin, point: spots[index] }));
 }
 
-// useAsking asks the page for the photos this tab wants, once it has been told about their threads. On a link that is
-// only the first photo of a thread the tab posted itself: changes are photographed on the owner's laptop alone.
+// A link's tab asks only for the first photo of a thread it posted itself: changes are photographed on the laptop
+// alone.
 function useAsking({ frame, shown, readings, published }) {
   const { post, photos, isReady, pageLoad } = frame;
   useEffect(() => {

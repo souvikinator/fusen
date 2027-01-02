@@ -53,20 +53,17 @@ export function cleanAnchor(anchor) {
 const isObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const isSource = (source) => typeof source === 'string' && source !== '';
 
-// A place as the page remembered it: fusen reads its memory only back in a page.
 const cleanPlace = (place) =>
   isSource(place?.source) && isObject(place.memory) ? { source: place.source, memory: place.memory } : null;
 
 const cleanReading = (reading) => (Array.isArray(reading) ? reading : null);
 
-// The place of a comment that is being written comes with its reading, or not at all.
 export function cleanRemembered(message) {
   const place = cleanPlace(message?.place);
   const reading = cleanReading(message?.reading);
   return place && reading ? { place, reading } : {};
 }
 
-// The places the page took again, all in one reading.
 export function cleanPlaces({ source, reading, memories, isStood }) {
   const kept = isObject(memories) ? Object.entries(memories).filter(([, memory]) => isObject(memory)) : [];
   return isSource(source) && cleanReading(reading) && kept.length > 0
@@ -76,10 +73,8 @@ export function cleanPlaces({ source, reading, memories, isStood }) {
 
 export const cleanIds = (ids) => new Set(Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []);
 
-// What a pin is marked with to tell about its thing.
 const SPOT_MARKS = new Set(['removed', 'changed', 'unsure']);
 
-// cleanMarks maps each thread whose pin the page marks to its mark.
 export function cleanMarks(marks) {
   const entries = marks && typeof marks === 'object' ? Object.entries(marks) : [];
   return new Map(entries.filter(([, mark]) => SPOT_MARKS.has(mark)));
@@ -141,13 +136,11 @@ const cleanLines = (lines) =>
 const isImage = (image) =>
   image instanceof Blob && IMAGES.has(image.type) && image.size <= limits.photoKilobytes * 1024;
 
-// What only some photos say: that they are of a gap, and the state of the page they are of.
 const onlySome = ({ isGap, source }) => ({
   isGap: isGap === true || undefined,
   source: isSource(source) ? source : undefined,
 });
 
-// A photo the page took, as fusen keeps it, or nothing.
 export function cleanPhoto(photo) {
   const mark = cleanBox(photo?.mark);
   const isSized = isSide(photo?.width) && isSide(photo?.height);

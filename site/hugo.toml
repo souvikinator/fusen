@@ -84,7 +84,7 @@ files = [
   'removal.js',
   'published.js',
   'reading.js',
-  'sources.js',
+  'page-file.js',
   'share.js',
   'shot.js',
   'state.js',

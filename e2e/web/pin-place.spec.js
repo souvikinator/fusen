@@ -70,7 +70,6 @@ test('a click on a word keeps its pin on that word at every width and after a re
 
   expect(saved.anchor).toMatchObject({
     selector: '#intro',
-    tag: 'p',
     near: { piece: { quote: 'seven' }, across: { of: 'piece', by: 0 }, down: { of: 'piece', by: 0 } },
   });
   await pins.expectPinAt(1, () => clicked);
@@ -110,11 +109,11 @@ test('a click in the empty space of a box stays in that space at every width', a
   expectAbout(corner.anchor.near.down, { of: 'box', at: 0, by: 8 });
   expect(gap.anchor).toMatchObject({ selector: '#cards' });
   expectAbout(gap.anchor.near.across, { of: 'block', at: 1, by: 12 });
-  expect(under.anchor).toMatchObject({ tag: 'main' });
+  expect(under.anchor).toMatchObject({ selector: 'main' });
   expectAbout(under.anchor.near.down, { of: 'block', at: 1, by: 8 });
   expect(chip.anchor).toMatchObject({ selector: '#chips', near: { piece: { quote: 'Fast' } } });
   expectAbout(chip.anchor.near.across, { of: 'block', at: 1, by: 10 });
-  expect(margin.anchor).toMatchObject({ selector: ':root', tag: 'html' });
+  expect(margin.anchor).toMatchObject({ selector: ':root' });
   expectAbout(margin.anchor.near.across, { of: 'box', at: 0, by: 10 });
   for (const [at, clicked] of [inCorner, besideCard, underIntro, besideChip, inMargin].entries()) {
     await pins.expectPinAt(at + 1, () => clicked);
@@ -217,10 +216,10 @@ test('a click on a picture or a shape keeps its place on it', async ({ site, pag
     'In the mockup',
   );
 
-  expect(onMap.anchor).toMatchObject({ selector: '#map', tag: 'img' });
+  expect(onMap.anchor).toMatchObject({ selector: '#map' });
   expect(onMap.anchor.near).toBeUndefined();
-  expect(onBar.anchor).toMatchObject({ text: 'Thu: 66 orders', tag: 'rect' });
-  expect(onChart.anchor).toMatchObject({ selector: '#chart', tag: 'svg' });
+  expect(onBar.anchor).toMatchObject({ text: 'Thu: 66 orders' });
+  expect(onChart.anchor).toMatchObject({ selector: '#chart' });
   expect(onChart.anchor.near, 'a bar has no words to be found by').toBeUndefined();
   expect(inMock.anchor).toMatchObject({ selector: '#mock', near: { piece: { quote: 'card' } } });
   const expectInTheSamePlaces = async () => {

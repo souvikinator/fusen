@@ -1,5 +1,15 @@
 import { findAgain, pointInGap } from './again.js';
-import { anchorOfElement, anchorOfRange, elementOf, elementOfHit, inFrame, lastLineRect, locateIn } from './anchors.js';
+import {
+  anchorOfElement,
+  anchorOfRange,
+  elementOf,
+  elementOfHit,
+  inFrame,
+  isWorded,
+  lastLineRect,
+  locateIn,
+  squash,
+} from './anchors.js';
 import {
   amongContentsOf,
   areaOf,
@@ -66,14 +76,12 @@ function wordsOf(text) {
 
 const nearestWord = (text, x, y) => wordsOf(text).toSorted((a, b) => reachOf(a, x, y) - reachOf(b, x, y))[0];
 
-const hasWords = (node) => node.nodeType === Node.TEXT_NODE && node.data.trim() !== '';
-
 const hasOwnBox = (element) => styleOf(element).display !== 'contents';
 
 function childrenOf(box) {
   const children = [];
   for (const node of box.childNodes) {
-    if (hasWords(node)) {
+    if (isWorded(node)) {
       children.push(textPiece(node));
     } else if (node.nodeType === Node.ELEMENT_NODE && hasOwnBox(node)) {
       children.push({ element: node });
@@ -168,15 +176,13 @@ export function spotAt(target, x, y, view) {
   return inFrame(near ? { ...anchor, near } : anchor, view);
 }
 
-// A thing is found by how it is remembered: a comment that has nothing remembered has no pin. The words that were
-// clicked in a box are looked for in the box alone, as the page may say them elsewhere too.
+// The words that were clicked in a box are looked for in the box alone, as the page may say them elsewhere too.
 export function findSpot(anchor, known, index, page) {
   const hit = known.place ? findAgain(known, index, page) : null;
   const near = hit?.element && !hit.gap && anchor.near ? locateIn(hit.element, anchor.near.piece) : null;
   return near ? { ...hit, near } : hit;
 }
 
-// The box a thing takes in its window as it is shown. A removed thing takes the line it stood on.
 export function boxOfThing(hit) {
   if (!hit.gap) {
     return boxOf(hit);
@@ -186,38 +192,31 @@ export function boxOfThing(hit) {
   return new DOMRect(around.left, y, around.width, 0);
 }
 
-const plain = (text) => text.replaceAll(/\s+/g, '');
-
-// Where a picture's file is. A shared copy has the file itself in it, and the address the page gave it beside that.
+// A shared copy has the file itself in a picture, and the address the page gave it beside that.
 function sourceOf(element) {
   return element.localName === 'img' ? (element.dataset.fusenSrc ?? element.getAttribute('src')) : '';
 }
 
-// A key of what a thing itself says, which is the same in a window of any width and in a shared copy: all of its text,
-// and a picture's source. Selected words say themselves, whatever else their sentence says. A thing that is gone says
-// nothing.
+// The same in a window of any width and in a shared copy: all of a thing's text, and a picture's source.
 export function saidOf(hit) {
   if (hit.gap) {
     return '';
   }
   if (hit.range) {
-    return fingerprint(plain(hit.range.toString()));
+    return fingerprint(squash(hit.range.toString()));
   }
-  return fingerprint(`${plain(hit.element.textContent)} ${sourceOf(hit.element)}`);
+  return fingerprint(`${squash(hit.element.textContent)} ${sourceOf(hit.element)}`);
 }
 
-// A thing says the same while its key is the one it had at the click. Selected words say the same while the thing they
-// are found in says them, also once it is found as a whole because it said something else in between.
+// Selected words are still said while the thing they are found in says them, also once it is found as a whole.
 function isSaidAsCommented(hit, anchor) {
   if (!anchor.quote) {
     return saidOf(hit) === anchor.said;
   }
   const says = hit.range ? hit.range.toString() : hit.element.textContent;
-  return plain(says).includes(plain(anchor.quote));
+  return squash(says).includes(squash(anchor.quote));
 }
 
-// What a pin tells about its thing: that it is gone, that it may be the one beside it, or that it says something else
-// than when the comment was made.
 export function markOf(hit, anchor) {
   if (hit.gap) {
     return 'removed';

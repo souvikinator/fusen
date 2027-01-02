@@ -30,14 +30,13 @@ var ErrTooBig = fmt.Errorf("the page with its files is too big to publish (over 
 
 // Result is a frozen page and what went into it.
 type Result struct {
-	HTML     []byte `json:"-"`
-	Checksum string `json:"checksum"`
-	// Source is the Fingerprint of what was packed.
-	Source  string   `json:"source"`
-	Bytes   int      `json:"bytes"`
-	Inlined []string `json:"inlined"`
-	Skipped []string `json:"skipped"`
-	Secrets []string `json:"secrets"`
+	HTML     []byte   `json:"-"`
+	Checksum string   `json:"checksum"`
+	Source   string   `json:"source"`
+	Bytes    int      `json:"bytes"`
+	Inlined  []string `json:"inlined"`
+	Skipped  []string `json:"skipped"`
+	Secrets  []string `json:"secrets"`
 }
 
 const (

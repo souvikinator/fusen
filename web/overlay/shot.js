@@ -1,4 +1,3 @@
-// A thread's photos: the block in the card, the tags on the answers, and the big view.
 import { html, useEffect, useLayoutEffect, useRef, useState } from '/_fusen/vendor/htm-preact.js';
 import { PAGE_API } from './api.js';
 import { stopClick } from './components.js';
@@ -11,8 +10,8 @@ import { timeAgo } from './util.js';
 const SIDES = ['Before', 'After'];
 const MARK_ROOM = 4;
 
-// What the card shows of the thread's photos: the change picked and its side. It opens on the latest change, before it,
-// and moves there when another arrives. Unless folded by hand, it is folded while there is only the first photo.
+// Opens on the latest change, before it, and moves there when another arrives. Unless folded by hand, it is folded
+// while there is only the first photo.
 export function useShot(thread) {
   const { first, changes } = changesOf(thread);
   const total = changes.length;
@@ -50,7 +49,6 @@ function Marks({ photo, shown }) {
   return html`<i class="mark" style=${roomyStyle(shown.mark)} />`;
 }
 
-// A window onto a photo, around its mark. The thumbnail of a folded photo has no marks.
 function Lens({ photo, view, kind = '', isMarked = true }) {
   const shown = windowOf(photo, view);
   const { width, left, top } = shown.image;
@@ -98,10 +96,8 @@ const SideButtons = ({ shot }) => html`
   </span>
 `;
 
-// What the line says where there are no Before and After to press.
 const barCaption = (changes) => (changes.length === 0 ? 'Photo from when the comment was made' : captionOf(changes));
 
-// The line under an open photo, and all that is left of a folded one. The arrow stays the same button through both.
 function ShotBar({ shot }) {
   const { first, changes, picked, isFolded } = shot;
   const total = changes.length;
@@ -142,7 +138,6 @@ export function ShotTag({ shot, comment }) {
   `;
 }
 
-// With more than one change, the message that made the picked one is tinted and scrolled into the list's sight.
 export function useShownMessage(shot, comment) {
   const row = useRef();
   const isShown = shot.changes.length > 1 && shot.changes[shot.picked - 1]?.message?.id === comment.id;
@@ -177,7 +172,6 @@ const Side = ({ name, photo, at }) => html`
 
 const Said = ({ comment, viewer }) => html`<span><b>${authorLabel(comment, viewer)}</b> ${bodyOf(comment)}</span>`;
 
-// A change that an answer made is told with it and what it answered.
 function WhatWasSaid({ thread, answer, viewer }) {
   const messages = messagesOf(thread);
   const asked = messages[messages.findIndex(({ id }) => id === answer.id) - 1];

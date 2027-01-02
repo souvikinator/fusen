@@ -177,7 +177,6 @@ function anchorNear({ near }) {
 
 const encoder = new TextEncoder();
 
-// How much each kind of blob may hold.
 export const BLOB_BYTES = { readings: limits.readingKilobytes * 1024, photos: limits.photoKilobytes * 1024 };
 
 const bytesOf = (value) => encoder.encode(JSON.stringify(value));
@@ -186,8 +185,7 @@ const badPlace = () => new HttpError(400, 'a place needs a source and a memory o
 
 const halfPlace = () => new HttpError(400, 'a place goes with its reading or names its file');
 
-// The place that came with a guest's comment, if one did, with the bytes its reading is kept as, or the file it names.
-// Their shape is the overlay's to check, where a place is taken in.
+// The shape of both is the overlay's to check, where a place is taken in.
 export function placeSent({ place, reading }) {
   if (isAbsent(place) && isAbsent(reading)) {
     return null;
@@ -243,7 +241,6 @@ function checkMemory(memory) {
 
 const hasAt = (bytes, at, text) => [...text].every((letter, i) => bytes[at + i] === letter.codePointAt(0));
 
-// What an image is by its first bytes, if it is a kind fusen keeps.
 export function imageType(bytes) {
   if (bytes.length >= 12 && hasAt(bytes, 0, 'RIFF') && hasAt(bytes, 8, 'WEBP')) {
     return 'image/webp';
@@ -283,8 +280,8 @@ function boxIn(value) {
 
 const isSide = (side) => Number.isSafeInteger(side) && side >= 1 && side <= limits.photoSide;
 
-// A photo a guest's tab sent: its image, and what the tab tells about it. Everything comes from the page, which is not
-// trusted. It must match checkPhoto in internal/server/photos.go (test/rules/guest-photo.json).
+// Everything about a photo comes from the page, which is not trusted. It must match checkPhoto in
+// internal/server/photos.go (test/rules/guest-photo.json).
 export function photoSent(input) {
   const image = imageOf(input.image);
   if (image.length > BLOB_BYTES.photos) {
@@ -522,9 +519,8 @@ export const forViewer = (threads, viewer, isOwner) =>
         .filter(Boolean)
         .map((thread) => forGuest(thread, viewer));
 
-// A comment through a link is made on the copy the link shows. A place of another state came from a tab that still showed
-// an older copy, so the comment is refused, as on the wifi link. A copy an older fusen published names no state to tell
-// by. A reply is where its thread is.
+// A place of another state came from a tab that still showed an older copy, so the comment is refused, as on the wifi
+// link. A copy an older fusen published names no state to tell by.
 export function mayPlace(place, source, parent) {
   if (place && parent) {
     throw new HttpError(400, 'a reply has no place of its own');
@@ -534,8 +530,8 @@ export function mayPlace(place, source, parent) {
   }
 }
 
-// What a link is told of the copy it shows. Its source and check are what a tab needs to tell whether its reading is the
-// file's; a copy from an earlier release says less.
+// A tab needs the source and the check to tell whether its reading is the file's. A copy from an earlier release says
+// less.
 export const versionSeen = ({ version, published_at: createdAt, source, file_check: fileCheck }) => ({
   number: version,
   createdAt,
@@ -543,8 +539,8 @@ export const versionSeen = ({ version, published_at: createdAt, source, file_che
   ...(fileCheck && { fileCheck }),
 });
 
-// What someone on the link sees of the copy: threads, and the places of those threads. A comment fusen has not taken
-// yet has its place in the inbox. A place may be of a copy before this one, whose thing the tab then looks for.
+// A comment fusen has not taken yet has its place in the inbox. A place may be of a copy before this one, whose thing
+// the tab then looks for.
 export function viewOf({ threads, places, inbox }, { viewer, isOwner }) {
   const seen = forViewer(threads, viewer, isOwner);
   const waiting = inbox.filter((entry) => entry.place).map((entry) => [entry.id, entry.place]);
@@ -553,13 +549,10 @@ export function viewOf({ threads, places, inbox }, { viewer, isOwner }) {
   return { threads: seen, places: Object.fromEntries(told.map(({ id }) => [id, all[id]])) };
 }
 
-export const messagesIn = (threads) => threads.flatMap((thread) => [thread, ...(thread.replies ?? [])]);
-
-// The blobs that these messages and places name, by kind.
-export const namedBlobs = (messages, places) => ({
+export const namedBlobs = (threads, places) => ({
   readings: places.flatMap((place) => place.reading ?? []),
-  photos: messages.flatMap((message) =>
-    [message.photo, ...(message.changes ?? []).map((change) => change.photo)].flatMap((photo) => photo?.id ?? []),
+  photos: threads.flatMap((thread) =>
+    [thread.photo, ...(thread.changes ?? []).map((change) => change.photo)].flatMap((photo) => photo?.id ?? []),
   ),
 });
 
@@ -596,7 +589,8 @@ export function parentOf(threads, parentId, isOwner) {
 }
 
 export function countGuest(threads, guestId) {
-  const all = messagesIn(threads).filter((comment) => comment.author === 'guest');
+  const messages = threads.flatMap((thread) => [thread, ...thread.replies]);
+  const all = messages.filter((comment) => comment.author === 'guest');
   return { all: all.length, own: all.filter((comment) => comment.guestId === guestId).length };
 }
 
@@ -634,7 +628,7 @@ export function guestDeletion(threads, id, viewer) {
   return { comment, thread, plan };
 }
 
-// The message a guest may give a photo: the first of a thread they opened through the link, once.
+// Only the first message of a thread they opened through the link takes a photo, once.
 export function photoTarget(threads, id, viewer) {
   const found = find(threads, id);
   if (!found || found.comment !== found.thread || found.comment.guestId !== viewer) {
@@ -667,7 +661,6 @@ async function sign(secret, value) {
   return base64url(signature.slice(0, 16));
 }
 
-// The id of a blob is made of what it holds.
 export async function blobId(bytes) {
   return hex(await crypto.subtle.digest('SHA-256', bytes));
 }

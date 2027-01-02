@@ -12,7 +12,6 @@ import (
 	"golang.org/x/net/html/atom"
 )
 
-// forAll is the rule for everything a policy names no rule of its own for.
 const forAll = "default-src"
 
 // A need is one thing a page has to accept for fusen to work in it: the entry that says so, the rule to add where a
@@ -23,8 +22,7 @@ type need struct {
 	rules []string
 }
 
-// needsAt are the needs of a probe that is served at address. A photo is painted from a picture in a data: address,
-// which asks nobody for anything.
+// needsAt are the needs of a probe that is served at address. A photo is painted from a picture in a data: address.
 func needsAt(address string) []need {
 	return []need{
 		{entry: address, own: "script-src", rules: []string{"script-src-elem", "script-src", forAll}},

@@ -3,7 +3,6 @@ import { DARK, declarations, LIGHT } from './tokens.js';
 export const DARKEN = 'invert(1) hue-rotate(180deg) contrast(.86)';
 const RESTORE = 'contrast(1.1628) hue-rotate(180deg) invert(1)';
 
-// A pin is drawn to the right of its point and above it.
 export const PIN_SIZE = 28;
 export const BUBBLE_HEIGHT = 30;
 
@@ -16,7 +15,7 @@ export const FRAME = `
   html[data-fusen-mode="comment"], html[data-fusen-mode="comment"] * { cursor: crosshair !important; }
 `;
 
-// What fusen draws on the page's own parts. A photo of the page has none of it.
+// What fusen draws on the page's own parts, which no photo shows.
 export const MARKS = `
   html[data-fusen-invert] :is(img, picture, video, canvas, iframe, embed, object) { filter: ${RESTORE}; }
   [data-fusen-changed] { outline: 2px solid ${GREEN(55)} !important; outline-offset: 3px; border-radius: 3px; }

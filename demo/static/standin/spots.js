@@ -18,8 +18,7 @@ const opened = () =>
     }
   });
 
-// What a click makes of a comment: where it points, and how its thing is remembered. It is null when the report has no such
-// thing anymore.
+// Null when the report has no such thing anymore.
 export async function clicked({ selector, x, y }) {
   await opened();
   const report = frame.contentDocument;

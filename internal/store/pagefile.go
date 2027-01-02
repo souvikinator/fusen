@@ -13,14 +13,13 @@ var errUnreadable = errors.New("page file is unreadable")
 
 // pageFile is the content of one page.json: a page and everything that belongs to it.
 type pageFile struct {
-	Format     int         `json:"format"`
-	Page       Page        `json:"page"`
-	Versions   []Version   `json:"versions,omitempty"`
-	Shares     []Share     `json:"shares,omitempty"`
-	Gist       *Gist       `json:"gist,omitempty"`
-	Cloudflare *Cloudflare `json:"cloudflare,omitempty"`
-	Comments   []Comment   `json:"comments,omitempty"`
-	// Places are the comments' places on the page as its file is now, and CopyPlaces those on its published copy.
+	Format     int              `json:"format"`
+	Page       Page             `json:"page"`
+	Versions   []Version        `json:"versions,omitempty"`
+	Shares     []Share          `json:"shares,omitempty"`
+	Gist       *Gist            `json:"gist,omitempty"`
+	Cloudflare *Cloudflare      `json:"cloudflare,omitempty"`
+	Comments   []Comment        `json:"comments,omitempty"`
 	Places     map[string]Place `json:"places,omitempty"`
 	CopyPlaces map[string]Place `json:"copyPlaces,omitempty"`
 }

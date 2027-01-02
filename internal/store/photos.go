@@ -21,7 +21,6 @@ type NewChange struct {
 	After string `json:"after"`
 }
 
-// takesPhoto reports whether the message may have a photo: one that opens a thread.
 func (c *Comment) takesPhoto() bool { return !c.Withdrawn && !c.IsReply() }
 
 // AddChange keeps a change of a thread, after the photo it was taken to follow. Another tab, or an earlier request of
@@ -109,13 +108,6 @@ func (c *Comment) changeLatestPhoto(change func(*Photo)) {
 	change(&c.Changes[len(c.Changes)-1].Photo)
 }
 
-// isPublished reports whether the page's published copy was made of this state of its source.
-func (d *state) isPublished(pageID, source string) bool {
-	latest := d.latestVersion(pageID)
-	return latest != nil && latest.Source == source
-}
-
-// releasePhotos publishes the page's photos of this state of its source.
 func (d *state) releasePhotos(pageID, source string) {
 	release := func(photo Photo) Photo {
 		if photo.Source == source {
@@ -143,8 +135,7 @@ func (s *Store) SetPhoto(pageID, commentID string, photo NewPhoto) error {
 	})
 }
 
-// SetPhotoBy keeps the photo of a thread's first message for whoever wrote that message through a link. It is of the copy
-// that link showed.
+// SetPhotoBy keeps the photo of a thread's first message for whoever wrote that message through a link.
 func (s *Store) SetPhotoBy(pageID, guestID, commentID string, photo NewPhoto) error {
 	return s.write(func(d *state) ([]string, error) {
 		comment := d.Comments[commentID]
@@ -174,34 +165,34 @@ func (s *Store) attachPhoto(comment *Comment, pageID string, photo NewPhoto, isH
 
 // ReadPhoto is the image of a page's photo with this id.
 func (s *Store) ReadPhoto(pageID, id string) ([]byte, error) {
-	_, exists := s.Page(pageID)
-	if !exists {
-		return nil, ErrNoPage
-	}
-	return s.layout.readBlob(pageID, photoBlobs, id, ErrNoPhoto)
+	return s.readBlob(pageID, photoBlobs, id)
 }
 
 func (d *state) usedPhotos(pageID string) map[string]bool {
 	used := map[string]bool{}
-	use := func(photo *Photo) {
-		for ; photo != nil; photo = photo.OnCopy {
-			used[photo.ID+photoBlobs.suffix] = true
-		}
-	}
 	for _, comment := range d.Comments {
 		if comment.PageID != pageID {
 			continue
 		}
-		use(comment.Photo)
-		for i := range comment.Changes {
-			use(&comment.Changes[i].Photo)
+		for _, photo := range comment.Photos() {
+			used[photo.ID+photoBlobs.suffix] = true
+			if photo.OnCopy != nil {
+				used[photo.OnCopy.ID+photoBlobs.suffix] = true
+			}
 		}
 	}
 	return used
 }
 
-// DropUnusedBlobs removes the page's readings that no place lies in and its sources that no place names, neither on the
-// page nor on its copy, and its images that no comment has.
+func (s *Store) readBlob(pageID string, kind blobKind, id string) ([]byte, error) {
+	_, exists := s.Page(pageID)
+	if !exists {
+		return nil, ErrNoPage
+	}
+	return s.layout.readBlob(pageID, kind, id)
+}
+
+// DropUnusedBlobs removes the page's readings, sources and images that nothing names anymore.
 func (s *Store) DropUnusedBlobs(pageID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

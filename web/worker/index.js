@@ -38,7 +38,6 @@ import {
   mayJoin,
   mayPlace,
   merge,
-  messagesIn,
   namedBlobs,
   shouldHearVersion,
   newCookie,
@@ -717,7 +716,7 @@ export class Pages extends DurableObject {
 
   guestBlob(page, viewer, kind, id) {
     const { threads, places } = this.shownTo(page, viewer);
-    const named = namedBlobs(messagesIn(threads), Object.values(places));
+    const named = namedBlobs(threads, Object.values(places));
     const data = named[kind].includes(id) && this.blob(page.id, kind, id);
     if (!data) {
       throw new HttpError(404, 'not found');
@@ -761,7 +760,6 @@ export class Pages extends DurableObject {
 
   async post(writer, input) {
     const sent = placeSent(input);
-    // A place that names its file has no reading to keep.
     const keptAs = sent?.reading && { readingId: await blobId(sent.reading) };
     return this.add(writer, input, sent && { ...sent, ...keptAs });
   }
