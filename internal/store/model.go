@@ -188,9 +188,9 @@ type Comment struct {
 	// Source is the state of the page's source an answer of the agent's was written on: a change photographed on that
 	// state may be the answer's.
 	Source string `json:"source,omitempty"`
-	// AheadOf marks a thread's first comment that was written on a state of the page that the published copy did not
-	// have: the thread is not published yet. A publish clears it; its number decides nothing.
-	AheadOf int `json:"aheadOf,omitempty"`
+	// IsHeld marks a thread's first comment that was written on a state of the page that the published copy did not
+	// have: the thread is not published yet and stays on the laptop. A publish clears it.
+	IsHeld bool `json:"isHeld,omitempty"`
 }
 
 // latestPhoto is the photo a thread's next change is taken after.
@@ -200,9 +200,6 @@ func (c *Comment) latestPhoto() *Photo {
 	}
 	return &c.Changes[len(c.Changes)-1].Photo
 }
-
-// IsHeld reports whether the comment opens a thread that is not published yet. Such a thread stays on the laptop.
-func (c *Comment) IsHeld() bool { return !c.IsReply() && c.AheadOf != 0 }
 
 // IsReply reports whether the comment answers another one.
 func (c *Comment) IsReply() bool { return c.ParentID != "" }

@@ -159,7 +159,7 @@ func TestAGuestsPlaceIsKeptOnlyOnTheCopysState(t *testing.T) {
 		t.Errorf("places = %+v, the link's %v", places, view.placed())
 	}
 	saved, exists := h.server.store.Comment(dropped)
-	if !exists || saved.AheadOf != 0 || len(view.Threads) != 2 {
+	if !exists || saved.IsHeld || len(view.Threads) != 2 {
 		t.Errorf("the comment with a stale place: %v %+v", exists, saved)
 	}
 }

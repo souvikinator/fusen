@@ -130,7 +130,7 @@ func TestANewCommentsPlaceOnAnotherStateThanTheCopys(t *testing.T) {
 	for name, c := range map[string]struct {
 		published string
 		guestID   string
-		ahead     int
+		isHeld    bool
 		isKept    bool
 		isCopied  bool
 	}{
@@ -138,7 +138,7 @@ func TestANewCommentsPlaceOnAnotherStateThanTheCopys(t *testing.T) {
 		"link, nothing published":    {guestID: "g", isKept: true},
 		"laptop, the copy's state":   {published: "two", isKept: true, isCopied: true},
 		"link, the copy's state":     {published: "two", guestID: "g", isKept: true, isCopied: true},
-		"laptop, ahead of the copy":  {published: "one", ahead: 1, isKept: true},
+		"laptop, ahead of the copy":  {published: "one", isHeld: true, isKept: true},
 		"link, a tab on an old copy": {published: "one", guestID: "g"},
 	} {
 		s, _ := newStore(t)
@@ -155,7 +155,7 @@ func TestANewCommentsPlaceOnAnotherStateThanTheCopys(t *testing.T) {
 		_, isKept := s.Places(page.ID)[comment.ID]
 		_, isCopied := s.CopyPlaces(page.ID)[comment.ID]
 		saved, exists := s.Comment(comment.ID)
-		if !exists || saved.AheadOf != c.ahead || isKept != c.isKept || isCopied != c.isCopied {
+		if !exists || saved.IsHeld != c.isHeld || isKept != c.isKept || isCopied != c.isCopied {
 			t.Errorf("%s: kept %v, copied %v, comment %+v", name, isKept, isCopied, saved)
 		}
 	}

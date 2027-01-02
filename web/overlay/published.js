@@ -41,7 +41,7 @@ function unpublishedCount(drift, isChanged) {
 
 // The threads that wait for a publish: those not published yet that are open. A resolved or withdrawn one never goes
 // out, unless it is opened again.
-const isWaiting = (thread) => Boolean(thread.aheadOf) && thread.status !== 'resolved' && !thread.withdrawn;
+const isWaiting = (thread) => Boolean(thread.isHeld) && thread.status !== 'resolved' && !thread.withdrawn;
 
 // What waits to be published, as the bar, the Share button and the panel say it. unpublished counts the changes, and is
 // null while nobody knows; held counts the comments.

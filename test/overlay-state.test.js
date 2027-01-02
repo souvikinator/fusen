@@ -424,7 +424,7 @@ test('the owner and guests give the threads guests see the same numbers', () => 
 });
 
 test('a thread that is not published is numbered after those guests see, so theirs are the owner’s too', () => {
-  const held = thread(say('c_1', 1, { aheadOf: 1 }));
+  const held = thread(say('c_1', 1, { isHeld: true }));
   const told = thread(say('c_2', 2));
   const published = thread(say('c_1', 1));
   assert.deepEqual(numbersOf([held, told]), ['1:c_2', '2:c_1']);

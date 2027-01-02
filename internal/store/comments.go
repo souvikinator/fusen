@@ -120,8 +120,8 @@ func (s *Store) ReleaseHeld(pageID string) error {
 func (d *state) releaseHeld(pageID string) bool {
 	released := false
 	for _, comment := range d.Comments {
-		if comment.PageID == pageID && comment.IsHeld() && comment.Status != CommentResolved && !comment.Withdrawn {
-			comment.AheadOf = 0
+		if comment.PageID == pageID && comment.IsHeld && comment.Status != CommentResolved && !comment.Withdrawn {
+			comment.IsHeld = false
 			released = true
 		}
 	}
@@ -155,7 +155,7 @@ func (s *Store) AddComment(pageID string, input NewComment) (Comment, error) {
 			GuestID:   input.GuestID,
 			Withdrawn: input.Withdrawn,
 			Source:    input.Source,
-			AheadOf:   d.copyWithout(pageID, input.writtenOn()),
+			IsHeld:    d.copyWithout(pageID, input.writtenOn()) != 0,
 			CreatedAt: d.writtenAt(input.CreatedAt),
 		}
 		if input.Ask {

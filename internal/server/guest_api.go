@@ -268,7 +268,7 @@ func withoutUntold(changes []store.Change, replies []store.Comment) []store.Chan
 // sharedThread is what of a thread may leave the laptop, for a link on the wifi or for the Worker: nothing of one that
 // is not published yet. withPrivate is for the owner's phone.
 func sharedThread(thread *store.Thread, withPrivate bool) (store.Thread, bool) {
-	if thread.IsHeld() || (!withPrivate && thread.Private) {
+	if thread.IsHeld || (!withPrivate && thread.Private) {
 		return store.Thread{}, false
 	}
 	public := store.Thread{Comment: forPublic(thread.Comment), Replies: []store.Comment{}}

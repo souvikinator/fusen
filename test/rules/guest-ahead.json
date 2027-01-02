@@ -87,29 +87,6 @@
     "expect": ["first"]
   },
   {
-    "name": "a first message held from this copy keeps its photo",
-    "copy": 2,
-    "thread": {
-      "id": "c_1",
-      "author": "user",
-      "photo": {
-        "id": "first"
-      },
-      "aheadOf": 2,
-      "changes": [
-        {
-          "photo": {
-            "id": "after"
-          },
-          "source": "s",
-          "aheadOf": 2
-        }
-      ],
-      "replies": []
-    },
-    "expect": ["first"]
-  },
-  {
     "name": "only the changes that are ahead are left out",
     "copy": 2,
     "thread": {

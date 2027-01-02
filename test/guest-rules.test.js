@@ -166,7 +166,7 @@ test('a guest gets exactly the shared fields', () => {
     resolvedAt: at,
     photo: { id: 'f' },
     changes: [{ photo: { id: 'g' }, source: 's' }],
-    aheadOf: 2,
+    isHeld: true,
     replies: [{ id: 'c_2', author: 'user', createdAt: at }],
   };
   const [seen] = forViewer([everything], 'g1', false, 2);

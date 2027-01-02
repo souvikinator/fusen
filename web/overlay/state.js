@@ -344,7 +344,7 @@ export function newsOf(numbered, known, viewer) {
 // A thread that is not published yet is told to nobody else, so it is numbered with the private ones, and the numbers
 // of the threads others see are theirs on this side too.
 const isShared = (thread) =>
-  !thread.aheadOf && !thread.private && (!thread.withdrawn || thread.replies.some((reply) => !reply.private));
+  !thread.isHeld && !thread.private && (!thread.withdrawn || thread.replies.some((reply) => !reply.private));
 
 export function numberThreads(threads) {
   const ordered = [...threads.filter((thread) => isShared(thread)), ...threads.filter((thread) => !isShared(thread))];

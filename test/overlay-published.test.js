@@ -56,7 +56,7 @@ test('what waits to be published is said as changes, held comments or both', () 
   assert.equal(waitingText({ unpublished: null, held: 2 }), '2 comments not published');
 });
 
-const held = (fields) => ({ aheadOf: 1, status: 'posted', ...fields });
+const held = (fields) => ({ isHeld: true, status: 'posted', ...fields });
 
 test('the held comments that wait are the open ones, while the page is shared', () => {
   const closed = [held({ status: 'resolved' }), held({ withdrawn: true }), { status: 'posted' }];

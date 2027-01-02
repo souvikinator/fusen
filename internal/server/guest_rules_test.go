@@ -269,7 +269,7 @@ func loadFields(t *testing.T) []string {
 // guestKeys is the names of the fields a guest gets for comment, as sent.
 func guestKeys(t *testing.T, comment *store.Comment, viewer string) []string {
 	t.Helper()
-	data, err := json.Marshal(asGuest(*comment, viewer, comment.AheadOf))
+	data, err := json.Marshal(asGuest(*comment, viewer, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestAGuestGetsExactlyTheSharedFields(t *testing.T) {
 		ID: "c_1", PageID: "p_1", Author: store.AuthorGuest, Body: "x", Anchor: json.RawMessage(`{}`),
 		Status: store.CommentResolved, Private: true, AskID: "c_0", GuestName: "Ana", GuestID: "g1", Withdrawn: true,
 		HandoffID: "h_1", HandedAt: &at, CreatedAt: at, SentAt: &at, DeliveredAt: &at, UnansweredAt: &at, ResolvedAt: &at,
-		Photo: &store.Photo{}, Changes: []store.Change{{}}, AheadOf: 1,
+		Photo: &store.Photo{}, Changes: []store.Change{{}}, IsHeld: true,
 	}
 	got := guestKeys(t, &everything, "g1")
 	want := loadFields(t)

@@ -23,12 +23,12 @@ func TestAThreadTheAuthorStartsOnAStateTheCopyLacksIsHeld(t *testing.T) {
 		}
 		c.input.Body, c.input.Author = name, AuthorUser
 		comment := mustComment(t, s, page.ID, c.input)
-		if comment.IsHeld() != c.isHeld {
-			t.Errorf("%s: held %v, want %v (%+v)", name, comment.IsHeld(), c.isHeld, comment)
+		if comment.IsHeld != c.isHeld {
+			t.Errorf("%s: held %v, want %v (%+v)", name, comment.IsHeld, c.isHeld, comment)
 		}
 		reply := mustComment(t, s, page.ID, NewComment{Body: "reply", ParentID: comment.ID, Author: AuthorUser, Shown: "three"})
-		if reply.AheadOf != 0 {
-			t.Errorf("%s: a reply of the author's is ahead of %d", name, reply.AheadOf)
+		if reply.IsHeld {
+			t.Errorf("%s: a reply of the author's is held", name)
 		}
 	}
 }
@@ -53,7 +53,7 @@ func TestAPublishReleasesTheHeldThreadsThatAreOpen(t *testing.T) {
 		}
 		isHeld := func(id string) bool {
 			comment, _ := s.Comment(id)
-			return comment.IsHeld()
+			return comment.IsHeld
 		}
 
 		publish(t, s, page.ID)
