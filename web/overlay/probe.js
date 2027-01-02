@@ -48,8 +48,6 @@ const FILE_PIECES = writtenPieces(textIndex(document), isWritten);
 const SCROLL_KEY = `fusen:scroll:${PAGE_ID}`;
 const FLASH_MS = 1200;
 const UNMARKED = new Set(['resolved', 'draft']);
-const LACKS = ['placeless', 'gone', 'away'];
-const NO_LACKS = Object.fromEntries(LACKS.map((lack) => [lack, []]));
 const REST_FRAMES = 3;
 const UPDATE_GLOW_MS = 4500;
 
@@ -70,9 +68,9 @@ const state = {
   openId: null,
   mode: 'browse',
   found: [],
-  // What each pin tells about its thing, and the comments whose thing is on another screen of the page or gone from it.
+  // What each pin tells about its thing, and the comments without a pin by what they lack.
   marks: {},
-  lacks: NO_LACKS,
+  lacks: {},
   isContentChanged: false,
   showing: new Set(),
   sent: null,
@@ -288,7 +286,9 @@ function findSpots() {
     looked.filter(({ hit }) => !hit),
     (spot) => lackOf(spot),
   );
-  state.lacks = Object.fromEntries(LACKS.map((lack) => [lack, (lost[lack] ?? []).map(({ thread }) => thread.id)]));
+  state.lacks = Object.fromEntries(
+    Object.entries(lost).map(([lack, spots]) => [lack, spots.map(({ thread }) => thread.id)]),
+  );
   state.isContentChanged = false;
   highlight();
 }

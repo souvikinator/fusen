@@ -220,7 +220,8 @@ test('a click on a picture or a shape keeps its place on it', async ({ site, pag
   expect(onMap.anchor).toMatchObject({ selector: '#map', tag: 'img' });
   expect(onMap.anchor.near).toBeUndefined();
   expect(onBar.anchor).toMatchObject({ text: 'Thu: 66 orders', tag: 'rect' });
-  expect(onChart.anchor).toMatchObject({ selector: '#chart', tag: 'svg', near: { piece: { tag: 'rect' } } });
+  expect(onChart.anchor).toMatchObject({ selector: '#chart', tag: 'svg' });
+  expect(onChart.anchor.near, 'a bar has no words to be found by').toBeUndefined();
   expect(inMock.anchor).toMatchObject({ selector: '#mock', near: { piece: { quote: 'card' } } });
   const expectInTheSamePlaces = async () => {
     await expectShare(1, '#map', { x: 0.8, y: 0.27 });

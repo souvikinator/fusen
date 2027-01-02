@@ -401,7 +401,7 @@ var errGuestAsk = errorf(http.StatusForbidden, "only the owner asks the agent")
 var errOtherCopy = errorf(http.StatusConflict, "the page was updated; click the part again to comment on it")
 
 // mayPlaceOnCopy refuses a place that a link's tab took on another state of the page than its copy has: the tab was
-// still showing an older copy. Nobody on the link could be told of such a place.
+// still showing an older copy.
 func mayPlaceOnCopy(place *store.NewPlace, copySource string) error {
 	if place != nil && place.Source != copySource {
 		return errOtherCopy
