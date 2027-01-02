@@ -4,7 +4,6 @@ const BAR_MARGIN = 12;
 const BAR_BOTTOM = 16;
 const POP_GAP = 8;
 
-// What the bar keeps clear: itself, and what is docked on it.
 const reachOf = (box) => box.reach ?? box;
 
 // roomUnder is the empty room the page gets after its end, so its last line can scroll above the bar and what is docked
@@ -84,7 +83,7 @@ export const cardRoom = (scroll, view, clear) => ({
   view: { left: scroll.x, right: scroll.x + view.width, top: scroll.y, bottom: scroll.y + view.height },
 });
 
-// Whether any of a pin's height is in this stretch of the page. A pin stands above its point.
+// A pin stands above its point.
 export const isSeenDown = (pin, top, bottom) => pin.y - PIN_SIZE < bottom && pin.y > top;
 
 // roomBeside is the room a card is fitted into beside its pin: the room in the window while the pin is in the window.

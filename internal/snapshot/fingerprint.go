@@ -42,8 +42,7 @@ func Fingerprint(page []byte, dir string) (string, error) {
 	return hex.EncodeToString(sum.Sum(nil)), nil
 }
 
-// addSources adds what a page in folder dir of root names. added are the files added already, so that pages that frame
-// each other end.
+// addSources adds what a page names. added are the files added already, so that pages that frame each other end.
 func addSources(sum hash.Hash, root *os.Root, page []byte, dir string, added map[string]bool) error {
 	for _, ref := range sources(page) {
 		rel := path.Join(dir, ref)
@@ -73,7 +72,6 @@ func addSources(sum hash.Hash, root *os.Root, page []byte, dir string, added map
 	return nil
 }
 
-// sources are the scripts, stylesheets and framed pages a page names beside itself, in the order it names them.
 func sources(page []byte) []string {
 	var names []string
 	tokens := html.NewTokenizer(bytes.NewReader(page))

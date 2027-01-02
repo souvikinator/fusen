@@ -43,8 +43,6 @@ function unpublishedCount(drift, isChanged) {
 // out, unless it is opened again.
 const isWaiting = (thread) => Boolean(thread.isHeld) && thread.status !== 'resolved' && !thread.withdrawn;
 
-// What waits to be published, as the bar, the Share button and the panel say it. unpublished counts the changes, and is
-// null while nobody knows; held counts the comments.
 export function waitingText({ unpublished, held }) {
   const waiting = [unpublished > 0 && plural(unpublished, 'change'), held > 0 && plural(held, 'comment')];
   return `${waiting.filter(Boolean).join(' and ')} not published`;

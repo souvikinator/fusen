@@ -1,10 +1,9 @@
 import { asShownWithin, clamp, hasArea, scrollerOf } from './boxes.js';
 import limits from './limits.js';
 
-// The room a photo keeps around its thing, and the smallest photo: the big view shows that much.
 const ROOM = 96;
+// As much as the big view shows at once.
 const LEAST = { width: 520, height: 312 };
-// A photo is drawn at up to this many pixels across, and no sharper than a dense screen.
 const WIDEST = 960;
 const SHARPEST = 2;
 const QUALITY = 0.8;
@@ -22,8 +21,7 @@ export function sizesOf(doc) {
   };
 }
 
-// One stretch of the photo: the thing with room around it, at most one screen long, inside the page. A thing too long
-// for that is shown around the point its pin is at.
+// A thing longer than a screen is shown around the point its pin is at.
 function stretch({ low, length, pin }, screen, page, least) {
   const whole = length + 2 * ROOM;
   const size = Math.min(clamp(whole, Math.min(least, screen), screen), page);
@@ -31,14 +29,12 @@ function stretch({ low, length, pin }, screen, page, least) {
   return { start: clamp(middle - size / 2, 0, page - size), size };
 }
 
-// The area a photo shows: the thing and its pin are given in the same coordinates as the page.
 export function areaAround(thing, pin, { screen, page }) {
   const across = stretch({ low: thing.x, length: thing.width, pin: pin.x }, screen.width, page.width, LEAST.width);
   const down = stretch({ low: thing.y, length: thing.height, pin: pin.y }, screen.height, page.height, LEAST.height);
   return { x: across.start, y: down.start, width: across.size, height: down.size };
 }
 
-// The area with a screen more on each side, inside the page.
 export function widened(area, { screen, page }) {
   const x = Math.max(0, area.x - screen.width);
   const y = Math.max(0, area.y - screen.height);
@@ -50,7 +46,6 @@ export function widened(area, { screen, page }) {
   };
 }
 
-// Where a box is in the photo, in shares of the photo: the part of it the photo shows.
 function markIn(area, box) {
   const left = clamp(box.x, area.x, area.x + area.width);
   const top = clamp(box.y, area.y, area.y + area.height);
@@ -81,7 +76,6 @@ const joined = (a, b) => ({
   bottom: Math.max(a.bottom, b.bottom),
 });
 
-// Selected words take one box on each line they run over.
 export function linesOf(rects) {
   const lines = [];
   for (const rect of rects) {
@@ -98,7 +92,6 @@ export function linesOf(rects) {
   return lines.map(({ left, top, right, bottom }) => ({ x: left, y: top, width: right - left, height: bottom - top }));
 }
 
-// The box of everything painted in a drawing of the copy, which starts at origin in it, cut to the copy.
 export function patchOf({ data, width, height }, origin, copy) {
   const low = { x: width, y: height };
   const high = { x: 0, y: 0 };
@@ -132,7 +125,6 @@ export function boxesInCopy(patch, { corner, boxes, isThing }) {
   return { thing: moved(boxes.thing, shift), ...(lines && { lines }) };
 }
 
-// Marks an element's copy with how many steps above the thing it is.
 const ABOVE = 'data-fusen-above';
 
 const LABELS = ['data-fusen-invert', 'data-fusen-changed', 'data-fusen-flash', 'data-fusen-updated'];
@@ -151,7 +143,6 @@ const show = (marks) => {
   marks.disabled = false;
 };
 
-// An element and all that hold it, from the inside out.
 function withHolders(element) {
   const line = [];
   for (let at = element; at; at = at.parentElement) {
@@ -160,8 +151,7 @@ function withHolders(element) {
   return line;
 }
 
-// Marks the copies of some elements, so that it can be told where they stand, and keeps fusen's own marks out of the
-// copy. They are off only while the copy is made, so nobody sees them go.
+// fusen's own marks are off only while the copy is made, so nobody sees them go.
 const copyOf = (elements, marks) => ({
   name: 'fusen-thing',
   beforeClone() {
@@ -206,7 +196,6 @@ const SOLID = {
 
 const HIDE_ALL = 'foreignObject *, foreignObject *::before, foreignObject *::after { visibility: hidden !important; }';
 
-// A drawing with nothing left in it but one marked copy, as one solid patch.
 function onlyOneIn(drawing, above) {
   const picture = new DOMParser().parseFromString(drawing, 'image/svg+xml');
   const copy = picture.querySelector(`[${CSS.escape(ABOVE)}="${CSS.escape(above)}"]`);
@@ -242,7 +231,6 @@ async function painted(url, { whole, part, scale, paper }) {
   return canvas;
 }
 
-// Where a marked copy stands in the copy. It is drawn the way the photo is, alone, and looked for in the picture.
 async function patchIn({ url, meta }, above, copy) {
   const drawing = decodeURIComponent(url.slice(url.indexOf(',') + 1));
   const alone = onlyOneIn(drawing, above);
@@ -255,8 +243,7 @@ async function patchIn({ url, meta }, above, copy) {
   return patchOf(pixels, { x: meta.contentX, y: meta.contentY }, copy);
 }
 
-// The patch of the nearest of the elements that paints anything of its own. Some never do, such as the rows of a table,
-// which show in their cells, and the groups of a drawing.
+// Some elements paint nothing of their own, such as the rows of a table, which show in their cells.
 async function nearestPatch(capture, elements, copy) {
   for (const [above, element] of elements.entries()) {
     const patch = await patchIn(capture, above, copy);
@@ -273,11 +260,9 @@ async function imageOf(canvas) {
   return webp.type === 'image/webp' ? webp : canvas.convertToBlob({ type: 'image/jpeg', quality: QUALITY });
 }
 
-// A photo of the page around a thing, taken by drawing the page's own elements again inside the browser. What is drawn
-// again is the element the page scrolls in: the body of a page that names no document type, the root of any other.
-// The thing is found in the copy by painting element, or the nearest around it that paints anything, and isThing says
-// that element is the thing itself. The area, the pin and the boxes are where the page has them. Returns nothing when
-// none of them can be found in the copy or the photo is too big to keep.
+// Draws the page's own elements again inside the browser, from the element the page scrolls in: the body of a page
+// that names no document type, the root of any other. Null when the thing can't be found in the copy or the photo is
+// too big to save.
 export async function photoOf({ element, area, pin, boxes, isThing, marks }) {
   const { snapdom } = await import('/_fusen/vendor/snapdom.js');
   const sizes = sizesOf(document);
@@ -308,9 +293,12 @@ export async function photoOf({ element, area, pin, boxes, isThing, marks }) {
   return image.size > limits.photoKilobytes * 1024 ? null : { image, ...size, ...marksIn(cut, placed) };
 }
 
-// Whether the commented thing changed since its latest photo: it is gone or back, or it says something else. Both are of
-// the page's content, the same in every window and under every pointer, which its looks are not. A thing that is not
-// surely found may be another one.
+// Both are of the page's content, the same in every window and under every pointer, which its looks are not. A thing
+// that is not surely found may be another one.
 export function isChangeDue({ isGap: wasGap, says: said }, { isGap, isSure, says }) {
   return isGap ? !wasGap : isSure === true && (wasGap || says !== said);
+}
+
+export function isPhotoDue({ after, isForCopy, ...latest }, now) {
+  return after === undefined || isChangeDue(latest, now) || (isForCopy === true && (now.isGap || now.isSure === true));
 }

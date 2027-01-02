@@ -13,14 +13,13 @@ var errUnreadable = errors.New("page file is unreadable")
 
 // pageFile is the content of one page.json: a page and everything that belongs to it.
 type pageFile struct {
-	Format     int         `json:"format"`
-	Page       Page        `json:"page"`
-	Versions   []Version   `json:"versions,omitempty"`
-	Shares     []Share     `json:"shares,omitempty"`
-	Gist       *Gist       `json:"gist,omitempty"`
-	Cloudflare *Cloudflare `json:"cloudflare,omitempty"`
-	Comments   []Comment   `json:"comments,omitempty"`
-	// Places are the comments' places on the page as its file is now, and CopyPlaces those on its published copy.
+	Format     int              `json:"format"`
+	Page       Page             `json:"page"`
+	Versions   []Version        `json:"versions,omitempty"`
+	Shares     []Share          `json:"shares,omitempty"`
+	Gist       *Gist            `json:"gist,omitempty"`
+	Cloudflare *Cloudflare      `json:"cloudflare,omitempty"`
+	Comments   []Comment        `json:"comments,omitempty"`
 	Places     map[string]Place `json:"places,omitempty"`
 	CopyPlaces map[string]Place `json:"copyPlaces,omitempty"`
 }
@@ -91,7 +90,7 @@ func (d *state) dropPage(pageID string) {
 }
 
 func encodePage(file *pageFile) ([]byte, error) {
-	raw, err := json.MarshalIndent(file, "", "  ")
+	raw, err := json.Marshal(file)
 	if err != nil {
 		return nil, fmt.Errorf("encode page %s: %w", file.Page.ID, err)
 	}

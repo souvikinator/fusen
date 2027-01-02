@@ -15,7 +15,6 @@ type AnchorLimits struct {
 	Selector int `json:"selector"`
 	Text     int `json:"text"`
 	Frame    int `json:"frame"`
-	Tag      int `json:"tag"`
 	Said     int `json:"said"`
 }
 
@@ -38,16 +37,21 @@ type PageLimits struct {
 
 // SharedLimits are the limits shared with the Worker and overlay through overlay/limits.js.
 type SharedLimits struct {
-	GuestNameRunes     int          `json:"guestNameRunes"`
+	GuestNameRunes int `json:"guestNameRunes"`
+	// TakenNames are what fusen itself calls people, in lower case: nobody else goes by them.
+	TakenNames         []string     `json:"takenNames"`
 	CommentRunes       int          `json:"commentRunes"`
 	Anchor             AnchorLimits `json:"anchor"`
 	AnchorOpens        OpensLimits  `json:"anchorOpens"`
 	AnchorMeasuredFrom []string     `json:"anchorMeasuredFrom"`
 	Page               PageLimits   `json:"page"`
-	// ReadingKilobytes bounds the text of a page that comments' places lie in.
-	ReadingKilobytes int `json:"readingKilobytes"`
-	// PlaceKilobytes bounds how one comment's thing is remembered in a reading.
-	PlaceKilobytes int `json:"placeKilobytes"`
+	ReadingKilobytes   int          `json:"readingKilobytes"`
+	PlaceKilobytes     int          `json:"placeKilobytes"`
+	// PlaceLevels bounds how deep the lists and objects of what is remembered lie in each other.
+	PlaceLevels int `json:"placeLevels"`
+	// PageKilobytes is how much a link is told of a page's comments before it takes no more: 2,000 of 4 KB. The Worker
+	// reads no request over 32 MB, and has 128 MB of memory for all pages.
+	PageKilobytes int `json:"pageKilobytes"`
 	// What a photo may hold: its image, its sides in page pixels, its lines of selected words, and the key of what its
 	// thing says.
 	PhotoKilobytes int `json:"photoKilobytes"`

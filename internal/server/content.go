@@ -75,7 +75,6 @@ func (s *Server) serveContent(w http.ResponseWriter, r *http.Request) {
 	writeHTML(w, http.StatusOK, shown)
 }
 
-// readSource reads a page's file and tells which state of its source that is.
 func readSource(file string) (html []byte, source string, err error) {
 	html, err = readPageFile(file)
 	if err != nil {

@@ -13,14 +13,17 @@ import {
 import { PICTURE_FORMAT } from './changes.js';
 import { mountPoint } from './host.js';
 import { listen } from './live.js';
-import { sendPlaced } from './sources.js';
+import { sendPlaced } from './page-file.js';
 import { MODES } from './state.js';
 import { readJson, readStored, writeJson, writeStored } from './storage.js';
 import { wantsDark } from './theme.js';
 import { isTypingEvent } from './keys.js';
-import { ERROR_TOAST_MS } from './util.js';
+import { capitalized, ERROR_TOAST_MS } from './util.js';
 
 const isGone = (error) => [404, 410].includes(error.status);
+
+// What the owner or another tab did meanwhile is no failure: the server says what to do next.
+const whyNot = ({ status, message }) => (status === 409 ? capitalized(message) : `Something went wrong: ${message}`);
 
 // useNewest keeps the answer to the latest request for url: one that comes in after a later one's is dropped.
 function useNewest(url, first = null) {
@@ -314,7 +317,7 @@ export function usePageActions({ reload, dispatch, flash, clearSelection, onAske
         try {
           await work(...args);
         } catch (error) {
-          flash(`Something went wrong: ${error.message}`, ERROR_TOAST_MS);
+          flash(whyNot(error), ERROR_TOAST_MS);
           return false;
         }
         try {

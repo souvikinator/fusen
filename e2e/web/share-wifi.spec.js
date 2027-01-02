@@ -9,8 +9,10 @@ import {
   expectOnlyACommentToPublish,
   expectResolvedNeverPublished,
 } from '../lib/held.js';
-import { expectChangesForBoth, WHOLE } from '../lib/changed.js';
-import { A_DRAWN_BAR, A_SECTION, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
+import { expectChangesForBoth, expectPublishedPhotosAlone, WHOLE } from '../lib/changed.js';
+import { A_DRAWN_BAR, A_SECTION, expectOneOfTwoAlikeForBoth, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
+import { expectPinOnTabTheOwnerDidNotOpen, TWO_TABS } from '../lib/other-tab.js';
+import { A_PAGE_WITH_A_BUTTON, expectOnlyOwnPresses } from '../lib/pressed.js';
 import { BESIDE, expectMarked, reportPage } from '../lib/page-text.js';
 import { middleOf, pinsOf } from '../lib/pins.js';
 import { expect, PHONE, test } from '../lib/share-fixtures.js';
@@ -696,6 +698,17 @@ async function openOnWifi({ site, sandbox, page, join }) {
   return { review, invite: (watch) => invite(join, link, watch) };
 }
 
+test('a comment on a tab the owner did not open before publishing keeps its pin', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  const review = await openReport(site, sandbox, TWO_TABS);
+  const link = await shareOnWifi(page);
+  await expectPinOnTabTheOwnerDidNotOpen({ site, page, review, invite: () => invite(join, link) });
+});
+
 test('a thread started on an unpublished version is told to no guest until it is published', async ({
   site,
   sandbox,
@@ -718,6 +731,48 @@ for (const [name, expectation] of [
   });
 }
 
+test('a comment written while the owner publishes is refused with its words kept, and posts on the new copy', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  const review = await openReport(site, sandbox);
+  const guest = await invite(join, await shareOnWifi(page));
+  const body = guest.card.getByRole('textbox', { name: 'Comment' });
+  const post = guest.card.getByRole('button', { name: 'Comment', exact: true });
+  await guest.compose('#first');
+  await guest.card.getByRole('textbox', { name: 'Your name' }).fill('Ana');
+  await body.fill('Is this still right?');
+
+  site.write('report.html', reportPage({ version: 'v2' }));
+  const { pill } = sharePanel(page);
+  await pill.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(guest.content.locator('h1')).toHaveText('Latency RCA v2');
+  await post.click();
+
+  const told = guest.page.getByText('The page was updated; click the part again to comment on it', { exact: true });
+  await expect(told).toBeVisible();
+  await expect(body).toHaveValue('Is this still right?');
+  await guest.content.locator('#first').click();
+  await expect(body).toHaveValue('Is this still right?');
+  await post.click();
+  await expect(guest.pins).toHaveCount(1);
+  await expect(review.pins).toHaveCount(1);
+});
+
+test('opening a collaborator’s comment presses nothing on the owner’s page', async ({ site, sandbox, page, join }) => {
+  const review = await openReport(site, sandbox, A_PAGE_WITH_A_BUTTON);
+  const guest = await invite(join, await shareOnWifi(page));
+  await expectOnlyOwnPresses({ review, pins: pinsOf(review), guest });
+});
+
+test('a part that gets a copy beside it is marked unsure for the guest too', async ({ site, sandbox, page, join }) => {
+  const review = await openReport(site, sandbox, A_SECTION.whole);
+  const guest = await invite(join, await shareOnWifi(page));
+  await expectOneOfTwoAlikeForBoth({ site, page, review, guest });
+});
+
 for (const [name, thing] of [
   ['a section', A_SECTION],
   ['a bar that a script draws', A_DRAWN_BAR],
@@ -738,6 +793,12 @@ test('a part the owner rewords and removes by hand has its photos, for the guest
   const review = await openReport(site, sandbox, WHOLE);
   const guest = await invite(join, await shareOnWifi(page));
   await expectChangesForBoth({ site, page, review, guest });
+});
+
+test('a guest gets no photo of what was never published', async ({ site, sandbox, page, join }) => {
+  const review = await openReport(site, sandbox, WHOLE);
+  const guest = await invite(join, await shareOnWifi(page));
+  await expectPublishedPhotosAlone({ site, page, review, guest });
 });
 
 const withPicture = (end) => `<!doctype html><title>Report</title><style>body{margin:40px}</style>

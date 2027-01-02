@@ -122,7 +122,7 @@ test('a comment box stays beside its pin while the pin is out of the window', as
   await expect(draft).not.toBeInViewport();
 
   // A comment from someone else arrives, and the page's pins and cards are drawn again.
-  await review.post({ body: 'From someone else', anchor: { selector: '#last' } });
+  await review.leaveElsewhere('From someone else', { on: '#last' });
   await expect(review.pins).toHaveCount(1);
   await expect(review.card).not.toBeInViewport();
   await page.mouse.wheel(0, -1500);
@@ -282,11 +282,11 @@ test('opening a thread or a panel lets go of the text selected in the page', asy
 test('threads on one spot have their pins side by side, each opening its own', async ({ site }) => {
   site.write('report.html', PAGE);
   const review = await site.open('report.html');
-  const spot = { selector: '#first', x: 0.1, y: 0.5 };
+  const at = { x: 0.1, y: 0.5 };
   for (const body of ['First here', 'Second here', 'Third here']) {
-    await review.post({ body, anchor: spot });
+    await review.leave(body, { on: '#first', at, mode: 'Comment' });
   }
-  await review.post({ body: 'Elsewhere', anchor: { selector: '#title', x: 0.1, y: 0.5 } });
+  await review.leave('Elsewhere', { on: '#title', at, mode: 'Comment' });
   await expect(review.pins).toHaveCount(4);
   const places = () => Array.fromAsync([1, 2, 3, 4], (number) => review.pin(number).boundingBox());
   const eachOpensItsOwn = async () => {

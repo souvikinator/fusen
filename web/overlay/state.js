@@ -10,7 +10,6 @@ export const initialUi = {
   flashId: null,
   isFolded: false,
   isSheetFolded: false,
-  // The change the big view of the open thread's photos shows, or null while it is closed.
   bigChange: null,
   hasPages: false,
 };
@@ -36,8 +35,7 @@ const docked = { isSheetFolded: false };
 
 export const draftIdOf = ({ composer, drafts }) => (composer ? `draft_${drafts}` : null);
 
-// A comment that is being written keeps the number it began with, however often its box moves, and whether it was made
-// with the Comment tool or on selected text.
+// A comment that is being written keeps the number it began with, however often its box moves.
 function withDraft(state, composer) {
   const drafts = state.drafts + 1;
   const began = state.composer?.began ?? drafts;
@@ -182,13 +180,18 @@ export function threadState(thread, { agentState, viewer }) {
   }
 }
 
-// Where the page placed each thread, what it marks a pin with, and the threads whose spot is on another screen of the
-// page or gone from it. This is a page that placed every thread, or wasn't asked yet.
-export const NO_SPOTS = { points: {}, marks: new Map(), away: new Set(), gone: new Set(), isMoving: false };
+export const NO_SPOTS = {
+  points: {},
+  marks: new Map(),
+  away: new Set(),
+  gone: new Set(),
+  placeless: new Set(),
+  isMoving: false,
+};
 
-// What the comment layer says about a spot that isn't as it was when the comment was made. It warns when the spot broke
-// or changed, not when it only says where the comment is.
+// A note warns when the spot broke or changed, not when it only says where the comment is.
 const SPOT_NOTES = {
+  placeless: { words: 'Its spot on the page wasn’t saved', isWarning: false },
   gone: { words: 'Can’t find this part on the page anymore', isWarning: true },
   away: { words: 'On another screen of this page', isWarning: false },
   removed: { words: 'This part was removed or moved', isWarning: true },
@@ -203,20 +206,13 @@ const SPOT_HIDDEN = { words: 'Its spot isn’t on the page now', isWarning: fals
 // A comment on the page as a whole has no spot to lose.
 const hasSpot = (thread) => Boolean(thread.anchor?.quote || thread.anchor?.selector);
 
-function spotState(thread, { gone, away, marks }) {
-  if (!hasSpot(thread)) {
-    return '';
-  }
-  if (away.has(thread.id)) {
-    return 'away';
-  }
-  return gone.has(thread.id) ? 'gone' : (marks.get(thread.id) ?? '');
-}
+const LACKS = ['placeless', 'away', 'gone'];
 
-// What the list says about a comment whose spot isn't as it was when the comment was made.
+const spotState = (thread, spots) =>
+  hasSpot(thread) ? (LACKS.find((lack) => spots[lack].has(thread.id)) ?? spots.marks.get(thread.id) ?? '') : '';
+
 export const spotChange = (thread, spots) => SPOT_NOTES[spotState(thread, spots)]?.words ?? '';
 
-// The note an open thread has about its spot, if any: how it changed, or that the page can't place it now.
 export function spotNote(thread, spots) {
   const isHidden = hasSpot(thread) && spots.points[thread.id] === null;
   return SPOT_NOTES[spotState(thread, spots)] ?? (isHidden ? SPOT_HIDDEN : null);
@@ -361,6 +357,13 @@ export function newsText(news, viewer) {
     return `Agent answered on ${number}`;
   }
   return comment === thread ? `${name} commented` : `${name} replied on ${number}`;
+}
+
+// Where a comment points, as the page is told. The buttons its writer pressed to see its thing are pressed again only for
+// the owner's comments and one's own: what others name may be any button of the page.
+export function anchorToShow({ anchor, author, mine }) {
+  const isPressedAgain = mine === true || author === 'user';
+  return isPressedAgain || !anchor ? anchor : { ...anchor, opens: undefined };
 }
 
 export function authorLabel(comment, viewer) {

@@ -69,11 +69,10 @@ type Gist struct {
 
 // NewVersion is a published copy to record.
 type NewVersion struct {
-	PageID   string
-	HTML     []byte
-	Checksum string
-	Source   string
-	// FileCheck is the check of the reading the file of Source gives, or empty if nobody made one of it.
+	PageID    string
+	HTML      []byte
+	Checksum  string
+	Source    string
 	FileCheck string
 	Secrets   []string
 }
@@ -118,6 +117,7 @@ func (s *Store) AddVersion(v NewVersion) (added Version, leftover, err error) {
 		d.Versions[added.ID] = &added
 		d.publishPlaces(v.PageID, v.Source)
 		d.releaseHeld(v.PageID)
+		d.releasePhotos(v.PageID, v.Source)
 		return []string{v.PageID}, nil
 	})
 	if err != nil {
@@ -162,6 +162,11 @@ func (s *Store) LatestVersion(pageID string) (Version, bool) {
 		return Version{}, false
 	}
 	return *latest, true
+}
+
+func (d *state) isPublished(pageID, source string) bool {
+	latest := d.latestVersion(pageID)
+	return latest != nil && latest.Source == source
 }
 
 func (d *state) latestVersion(pageID string) *Version {

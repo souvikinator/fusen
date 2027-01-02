@@ -17,9 +17,9 @@ import { fanOut, keepClear, roomForBar, roomUnder } from './geometry.js';
 import { attachShell, mountPoint } from './host.js';
 import { useIsPhone, usePageActions, usePageData, useShortcuts, useTheme, useVisibleLayer } from './hooks.js';
 import { changesOf } from './photos.js';
-import { readingIdOf, useReadings } from './readings.js';
+import { readingIdOf, useReadings } from './fetch-readings.js';
 import { BigView } from './shot.js';
-import { draftIdOf, initialUi, numberThreads, spotNote, uiReducer } from './state.js';
+import { anchorToShow, draftIdOf, initialUi, numberThreads, spotNote, uiReducer } from './state.js';
 import { useBarSpot, useGuestName, useRememberFold, useSeen, withRememberedFold } from './storage.js';
 import { ComposerPop, Pin, roomFor, ThreadPop } from './thread.js';
 import { useNews, usePeopleNews, useStartHint, useToast } from './toasts.js';
@@ -38,13 +38,13 @@ const FLASH_MS = 2300;
 const PIN_MARGIN = 48;
 const OFFLINE_ASK = 'Saved. It goes to the agent once one is listening.';
 
-// The probe gets the pieces by an id it does not look into.
-const forProbe = ({ id, anchor, status }, places) => {
+const forProbe = (thread, places) => {
+  const { id, status } = thread;
   const place = places[id] && { ...places[id], reading: readingIdOf(places[id]) };
-  return { id, anchor, status, place };
+  return { id, anchor: anchorToShow(thread), status, place };
 };
 
-function usePins({ numbered, places, ui, frame, flash }) {
+function usePins({ numbered, places, published, ui, frame, flash }) {
   const { post, isReady } = frame;
   const { points } = frame.spots;
   const draftId = draftIdOf(ui);
@@ -56,8 +56,7 @@ function usePins({ numbered, places, ui, frame, flash }) {
   const named = useMemo(() => shown.map(({ thread }) => places[thread.id]).filter(Boolean), [shown, places]);
   const readings = useReadings(named, frame.source, flash);
   const { pageLoad } = frame;
-  // Each time the page has loaded it is told of the threads anew: what it was told before may be of another state. The
-  // message says which state it was made for, as the frame may hold another page before this tab has heard of it.
+  // A page that loaded again may be of another state, so it is told of the threads anew, and for which state.
   useEffect(() => {
     if (!isReady || !readings) {
       return;
@@ -71,7 +70,7 @@ function usePins({ numbered, places, ui, frame, flash }) {
       readings,
     });
   }, [shown, places, readings, frame.source, draftId, draftAnchor, draftPlace, draftReading, isReady, pageLoad, post]);
-  useAsking({ frame, shown, readings });
+  useAsking({ frame, shown, readings, published });
   if (!isReady) {
     return [];
   }
@@ -80,20 +79,20 @@ function usePins({ numbered, places, ui, frame, flash }) {
   return placed.map((pin, index) => ({ ...pin, point: spots[index] }));
 }
 
-// useAsking asks the page for the photos this tab wants, once it has been told about their threads. On a link that is
-// only the first photo of a thread the tab posted itself: changes are photographed on the owner's laptop alone.
-function useAsking({ frame, shown, readings }) {
+// A link's tab asks only for the first photo of a thread it posted itself: changes are photographed on the laptop
+// alone.
+function useAsking({ frame, shown, readings, published }) {
   const { post, photos, isReady, pageLoad } = frame;
   useEffect(() => {
     if (!isReady || !readings) {
       return;
     }
     const threads = shown.map(({ thread }) => thread);
-    const requests = photos.requests(threads, pageLoad, IS_ON_LINK ? null : frame.source);
+    const requests = photos.requests(threads, pageLoad, { source: IS_ON_LINK ? null : frame.source, published });
     for (const request of requests) {
       post('photo', request);
     }
-  }, [shown, readings, isReady, pageLoad, frame.source, photos, post]);
+  }, [shown, readings, published, isReady, pageLoad, frame.source, photos, post]);
 }
 
 // useReveal scrolls the page to the pin of a thread, or of a comment being written (which has no id), if it's out of view.
@@ -314,7 +313,8 @@ function App() {
   // In a layout effect, which runs before every other effect of the same render: the page has the room before it is
   // asked to scroll into it.
   useLayoutEffect(() => frame.post('room', { height: pageRoom }), [pageRoom, frame.post]);
-  const pins = usePins({ numbered, places: data.places, ui, frame, flash: toaster.flash });
+  const { places, published } = data;
+  const pins = usePins({ numbered, places, published, ui, frame, flash: toaster.flash });
   const reveal = useReveal(frame, clear);
   useGotoFlash({ ui, dispatch, pins, reveal, post: frame.post });
   const look = useLook(data, seen);

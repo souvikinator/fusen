@@ -14,8 +14,11 @@ for (const part of document.querySelectorAll('[data-part]')) {
   }
 }
 
+// Each edit leaves the file in another state, which fusen names for the probe: a comment's thing is remembered on one.
+const state = ['report', ...[...edited].toSorted((a, b) => a.localeCompare(b))].join('+');
+
 const probe = document.createElement('script');
 probe.type = 'module';
 probe.src = '/_fusen/overlay/probe.js';
-Object.assign(probe.dataset, { fusenProbe: 'demo', fusenShell: location.origin });
+Object.assign(probe.dataset, { fusenProbe: 'demo', fusenShell: location.origin, fusenFile: state });
 document.body.append(probe);

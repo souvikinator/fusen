@@ -1,9 +1,9 @@
 // A page as a list of what it says, in reading order: each run of text, and each thing without words. It depends on
 // neither the window's width nor on what the page shows at the moment.
-import { isCode } from './anchors.js';
+import { isCode, isWorded, squash } from './anchors.js';
 import { fingerprint } from './changes.js';
+import limits from './limits.js';
 
-const squash = (text) => text.replaceAll(/\s+/g, '');
 const lettersIn = (text) => text.replaceAll(/[^\p{L}]+/gu, '');
 
 const nameOf = (element) =>
@@ -13,8 +13,6 @@ const nameOf = (element) =>
   element.id;
 
 const keyOfBlank = (element) => `<${element.localName}:${nameOf(element)}>`;
-
-const isWorded = (node) => node.nodeType === Node.TEXT_NODE && node.data.trim() !== '';
 
 function piecesIn(root, isMine) {
   const pieces = [];
@@ -43,7 +41,6 @@ function piecesIn(root, isMine) {
   return pieces;
 }
 
-// Where each piece starts in the text of all of them.
 export function asReading(pieces) {
   const starts = [];
   let text = '';
@@ -57,9 +54,28 @@ export function asReading(pieces) {
     starts,
     text,
     times,
+    worded: pieces
+      .keys()
+      .filter((at) => !pieces[at].isBlank)
+      .toArray(),
     letters: new Set(pieces.filter(({ isBlank }) => !isBlank).map(({ key }) => lettersIn(key))),
   };
 }
+
+export function firstWhere(list, holds) {
+  let [low, high] = [0, list.length];
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (holds(list[middle])) {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
+  }
+  return low;
+}
+
+export const pieceAt = ({ worded, starts }, place) => worded[firstWhere(worded, (at) => starts[at] > place) - 1];
 
 const isSaved = (item) =>
   Array.isArray(item) &&
@@ -68,7 +84,7 @@ const isSaved = (item) =>
   typeof item[1] === 'boolean' &&
   typeof item[2] === 'boolean';
 
-// Whether this is a list as readingFrom takes one. A list a guest sent may be anything.
+// A list a guest sent may be anything.
 export const isReading = (pieces) => Array.isArray(pieces) && pieces.every((item) => isSaved(item));
 
 const saved = new WeakMap();
@@ -87,29 +103,31 @@ const read = new WeakMap();
 
 const isAny = () => true;
 
-// The pieces a page's file gives by itself, as a reading is saved: read without running it, every element the page's.
+// Parsed without running any of it, so every element is the page's own.
 export function piecesOfFile(html) {
   const { body } = new DOMParser().parseFromString(html, 'text/html');
   return piecesIn(body, isAny).map(({ key, isBlank }) => [key, isBlank, false]);
 }
 
-// The check of a state of the page's source is the fingerprint of the reading its file gives.
 export const fingerprintOf = (pieces) => fingerprint(JSON.stringify(pieces));
 
-// A link has the check of the state its copy was packed from, if it was published with one.
 export const checkOfCopy = (copy, source) => (copy.source === source ? copy.fileCheck : undefined);
 
-// What goes to be saved with a place: the name of the reading where it is the one its state's check is of, and the
-// pieces where it is not, or there is no check.
-export const asTravelling = (pieces, check) =>
-  check && fingerprintOf(pieces) === check ? { file: check } : { reading: pieces };
+export const isWithin = (value, kilobytes) =>
+  new TextEncoder().encode(JSON.stringify(value)).length <= kilobytes * 1024;
 
-// The pieces a place names, if they are the ones the file gives.
+// A reading that its file gives goes by its name alone, which is never too long to save.
+export function asTravelling(pieces, check) {
+  if (check && fingerprintOf(pieces) === check) {
+    return { file: check };
+  }
+  return isWithin(pieces, limits.readingKilobytes) ? { reading: pieces } : null;
+}
+
 export const piecesIfNamed = (ofFile, file) => (ofFile && fingerprintOf(ofFile) === file ? ofFile : null);
 
-// What the file itself has is read apart from what a script draws, because only the second differs from screen to screen.
-// isDrawn says that root is read with all it holds, as the box of something a script drew. The same element may be read
-// both ways: a script can add to the body itself.
+// What the file itself has is read apart from what a script draws, because only the second differs from screen to
+// screen.
 export function readingOf(index, root, { isDrawn, isWritten }) {
   const readings = read.get(index) ?? read.set(index, { drawn: new Map(), written: new Map() }).get(index);
   const ofKind = isDrawn ? readings.drawn : readings.written;
@@ -124,7 +142,6 @@ export const isIn = (span, at) => span.from <= at && at < span.to;
 
 const isHoldingAll = (element, others) => others.every((other) => element.contains(other));
 
-// The smallest element that holds all of them.
 export function commonElement([first, ...others]) {
   let element = first;
   while (!isHoldingAll(element, others)) {
@@ -133,14 +150,12 @@ export function commonElement([first, ...others]) {
   return element;
 }
 
-// The pieces an element holds, as a stretch of the reading.
 export function spanOf(reading, element) {
   const from = reading.pieces.findIndex((piece) => element.contains(piece.element));
   const to = reading.pieces.findLastIndex((piece) => element.contains(piece.element)) + 1;
   return from === -1 ? null : { from, to };
 }
 
-// Where a letter of the page stands in the text of the reading, if the reading has it.
 export function placeIn(reading, { node, offset }) {
   const at = reading.pieces.findIndex(({ nodes }) => nodes.includes(node));
   if (at === -1) {
@@ -153,7 +168,7 @@ export function placeIn(reading, { node, offset }) {
 
 export function rangeIn(reading, start, end) {
   const pointAt = (place) => {
-    const at = reading.starts.findLastIndex((first, piece) => first <= place && !reading.pieces[piece].isBlank);
+    const at = pieceAt(reading, place);
     let left = place - reading.starts[at];
     const { nodes } = reading.pieces[at];
     for (const node of nodes) {

@@ -26,16 +26,15 @@ test('an anchor keeps only the fields fusen uses, at the sizes it allows', () =>
   }
 });
 
-test('an anchor keeps the kind of its element and the piece its spot is beside', () => {
+test('an anchor keeps the piece its spot is beside', () => {
   const near = {
     piece: { quote: 'seven', selector: 'main > p', near: { piece: { quote: 'q' } }, onclick: 'evil()' },
     across: { of: 'piece', at: 1.4, by: 12.5, unit: 'em' },
     down: { of: 'box', at: 0, by: -8 },
   };
-  const anchor = cleanAnchor({ selector: 'main', tag: 'main', near });
+  const anchor = cleanAnchor({ selector: 'main', near });
   assert.deepEqual(anchor, {
     selector: 'main',
-    tag: 'main',
     near: {
       piece: { quote: 'seven', selector: 'main > p' },
       across: { of: 'piece', at: 1, by: 12.5 },

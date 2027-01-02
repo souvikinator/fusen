@@ -273,32 +273,28 @@ const picture = (color) =>
 const EDITS = [
   {
     name: 'a paragraph reworded far into it',
-    tag: 'p',
     part: (end) => `<p id="cause">${LONG}${end}.</p>`,
     ends: ['On 12 December', 'On 3 January'],
   },
   {
     name: 'a cell of a commented table',
-    tag: 'table',
     part: (owner) =>
       `<table id="cause" style="border-spacing: 60px"><tr><td>${LONG}</td><td>${owner}</td></tr><tr><td>Due</td><td>Friday</td></tr></table>`,
     ends: ['Payments', 'Checkout'],
   },
   {
     name: 'a number in a commented box',
-    tag: 'div',
     part: (count) => `<div id="cause" style="height: 220px; border: 1px solid #999">${LONG}<b>${count}</b></div>`,
     ends: ['1,204', '1,310'],
   },
   {
     name: 'a picture with another source',
-    tag: 'img',
     part: (color) => `<img id="cause" alt="Latency by week" src="${picture(color)}">`,
     ends: ['teal', 'navy'],
   },
 ];
 
-for (const { name, tag, part, ends } of EDITS) {
+for (const { name, part, ends } of EDITS) {
   test(`${name} gets a photo, and an edit elsewhere none`, async ({ site }) => {
     const [before, after] = ends.map((end) => part(end));
     const review = await openWithTwo(site, { cause: before });
@@ -309,7 +305,7 @@ for (const { name, tag, part, ends } of EDITS) {
     site.write('report.html', nextRewritten(after));
     await expect.poll(() => countsOf(review, ASK, OTHER)).toEqual([1, 1]);
     const { anchor, changes } = await review.thread(ASK);
-    expect([anchor.tag, kindOf(changes[0].photo)], 'the thing itself, still there').toEqual([tag, 'photo']);
+    expect([anchor.selector, kindOf(changes[0].photo)], 'the thing itself, still there').toEqual(['#cause', 'photo']);
   });
 }
 

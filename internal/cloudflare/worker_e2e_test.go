@@ -943,10 +943,8 @@ func listsAndFiles(t *testing.T, client *Client, base string) {
 			ID: "c_00000003", PageID: "p_3", ParentID: "c_00000001", Author: store.AuthorAgent, Body: "done",
 			CreatedAt: store.Now(),
 		}},
-		// A change the published version doesn't have, so a link is not told of it.
 		Changes: []store.Change{{
-			Photo: store.Photo{ID: idOf(afterWebp), Width: 10, Height: 10}, Answer: "c_00000003", AheadOf: 1,
-			CreatedAt: store.Now(),
+			Photo: store.Photo{ID: idOf(afterWebp), Width: 10, Height: 10}, Answer: "c_00000003", CreatedAt: store.Now(),
 		}},
 	}
 	private := store.Thread{ID: "c_00000002", PageID: "p_3", Author: store.AuthorUser, Body: "private", Private: true, CreatedAt: store.Now()}
@@ -1042,11 +1040,13 @@ func guestFiles(t *testing.T, ana *visitor, reading, secret []byte) {
 		header.Get("Cache-Control") != "private, max-age=31536000, immutable" {
 		t.Errorf("a reading: %d %v %q", status, header, body)
 	}
-	status, header, body = ana.do("GET", "api/photos/"+idOf(webp), nil, nil)
-	if status != http.StatusOK || body != string(webp) || header.Get("Content-Type") != "image/webp" {
-		t.Errorf("a photo: %d %v %q", status, header, body)
+	for name, image := range map[string][]byte{"a photo": webp, "a change's photo": afterWebp} {
+		status, header, body = ana.do("GET", "api/photos/"+idOf(image), nil, nil)
+		if status != http.StatusOK || body != string(image) || header.Get("Content-Type") != "image/webp" {
+			t.Errorf("%s: %d %v %q", name, status, header, body)
+		}
 	}
-	for _, path := range []string{"api/readings/" + idOf(secret), "api/readings/" + idOf(webp), "api/photos/" + idOf(reading), "api/photos/" + idOf(afterWebp)} {
+	for _, path := range []string{"api/readings/" + idOf(secret), "api/readings/" + idOf(webp), "api/photos/" + idOf(reading)} {
 		status = ana.status("GET", path, nil)
 		if status != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", path, status)
@@ -1059,41 +1059,52 @@ func guestSends(t *testing.T, client *Client, ana, ben *visitor, page *Page) {
 	t.Helper()
 	ctx := context.Background()
 	mine := json.RawMessage(`[["Mine",false,true]]`)
-	post := func(source string) string {
-		status, _, body := ana.do("POST", "api/comments", map[string]any{
+	placedOn := func(source string) map[string]any {
+		return map[string]any{
 			"body": "here", "place": map[string]any{"source": source, "memory": map[string]any{"from": 0}}, "reading": mine,
-		}, nil)
-		var posted struct {
-			Comment struct {
-				ID    string `json:"id"`
-				Place any    `json:"place"`
-			} `json:"comment"`
 		}
-		err := json.Unmarshal([]byte(body), &posted)
-		if status != http.StatusOK || err != nil || posted.Comment.Place != nil {
-			t.Fatalf("a comment with a place: %d %s %v", status, body, err)
-		}
-		return posted.Comment.ID
 	}
-	placed, stale := post("s1"), post("an older copy")
+	status, _, body := ana.do("POST", "api/comments", placedOn("s1"), nil)
+	var posted struct {
+		Comment struct {
+			ID    string `json:"id"`
+			Place any    `json:"place"`
+		} `json:"comment"`
+	}
+	err := json.Unmarshal([]byte(body), &posted)
+	if status != http.StatusOK || err != nil || posted.Comment.Place != nil {
+		t.Fatalf("a comment with a place: %d %s %v", status, body, err)
+	}
+	placed := posted.Comment.ID
+	status, _, body = ana.do("POST", "api/comments", placedOn("an older copy"), nil)
+	if status != http.StatusConflict || !strings.Contains(body, "click the part again") {
+		t.Errorf("a comment placed on an older copy: %d %s", status, body)
+	}
+	onReply := placedOn("s1")
+	onReply["parentId"] = placed
+	status, _, body = ana.do("POST", "api/comments", onReply, nil)
+	if status != http.StatusBadRequest {
+		t.Errorf("a reply with a place: %d %s", status, body)
+	}
+	deletedAtOnce(t, client, ana, placedOn("s1"))
+	bare := say(t, ana, "on the page as a whole", "")
 	shown := ben.shown()
-	_, hasStale := shown.Places[stale]
-	if shown.Places[placed].Reading != idOf(mine) || hasStale || ben.status("GET", "api/readings/"+idOf(mine), nil) != http.StatusOK {
+	if shown.Places[placed].Reading != idOf(mine) || ben.status("GET", "api/readings/"+idOf(mine), nil) != http.StatusOK {
 		t.Errorf("another guest is shown %+v", shown.Places)
 	}
 
 	photo := "api/comments/" + placed + "/photo"
 	for who, want := range map[*visitor]int{ben: http.StatusNotFound, ana: http.StatusOK} {
-		status := who.status("PUT", photo, photoOf(otherWebp))
-		if status != want {
-			t.Errorf("a photo: %d, want %d", status, want)
+		got := who.status("PUT", photo, photoOf(otherWebp))
+		if got != want {
+			t.Errorf("a photo: %d, want %d", got, want)
 		}
 	}
-	status, _, body := ana.do("PUT", photo, photoOf(webp), nil)
+	status, _, body = ana.do("PUT", photo, photoOf(webp), nil)
 	if status != http.StatusConflict || !strings.Contains(body, `"code":"taken"`) {
 		t.Errorf("a second photo: %d %s", status, body)
 	}
-	if ana.status("PUT", "api/comments/"+stale+"/photo", photoOf([]byte("\x89PNG"))) != http.StatusBadRequest {
+	if ana.status("PUT", "api/comments/"+bare+"/photo", photoOf([]byte("\x89PNG"))) != http.StatusBadRequest {
 		t.Error("a PNG was kept")
 	}
 
@@ -1113,6 +1124,34 @@ func guestSends(t *testing.T, client *Client, ana, ben *visitor, page *Page) {
 		t.Errorf("the guest's photo: %q %v", data, err)
 	}
 	takenThenDeleted(t, client, ana, page, answer)
+}
+
+// deletedAtOnce checks that a comment deleted before fusen heard of it leaves no file behind.
+func deletedAtOnce(t *testing.T, client *Client, ana *visitor, comment map[string]any) {
+	t.Helper()
+	comment["reading"] = json.RawMessage(`[["Not for long",false,true]]`)
+	files := func() int {
+		there, err := client.Blobs(context.Background(), "p_3")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(there.Readings)
+	}
+	before := files()
+	status, _, body := ana.do("POST", "api/comments", comment, nil)
+	var posted struct {
+		Comment struct {
+			ID string `json:"id"`
+		} `json:"comment"`
+	}
+	err := json.Unmarshal([]byte(body), &posted)
+	if status != http.StatusOK || err != nil || files() != before+1 {
+		t.Fatalf("a comment with a file: %d %s %v, %d files", status, body, err, files())
+	}
+	status = ana.status("DELETE", "api/comments/"+posted.Comment.ID, nil)
+	if status != http.StatusOK || files() != before {
+		t.Errorf("deleted: %d, %d files of %d left", status, files(), before)
+	}
 }
 
 // takenThenDeleted checks the Worker with lists: it refuses one that names a missing file, drops what nothing names,
@@ -1147,18 +1186,16 @@ func takenThenDeleted(t *testing.T, client *Client, ana *visitor, page *Page, an
 	if err != nil || !slices.Equal(there.Readings, []string{page.Places["c_00000001"].Reading}) || len(there.Photos) != 0 {
 		t.Errorf("files nothing names stayed: %+v %v", there, err)
 	}
-	newer := page.Places["c_00000001"]
-	_, isTold := ana.shown().Places[id]
-	newer.Source = "a newer copy"
-	lagging, err := client.Sync(ctx, lists(map[string]store.Place{id: newer}))
-	_, isStillTold := ana.shown().Places[id]
-	if err != nil || len(lagging.Missing) != 0 || !isTold || isStillTold {
-		t.Errorf("a place of a copy the link doesn't show: told before %v, after %v, %+v %v", isTold, isStillTold, lagging, err)
+	kept := page.Places["c_00000001"]
+	kept.Source = "another copy"
+	carried, err := client.Sync(ctx, lists(map[string]store.Place{id: kept}))
+	if err != nil || len(carried.Missing) != 0 || ana.shown().Places[id].Reading != kept.Reading {
+		t.Errorf("a place of another copy with its reading: %+v, %+v %v", ana.shown().Places, carried, err)
 	}
 	if ana.status("PUT", "api/comments/"+id+"/photo", photoOf(webp)) != http.StatusOK || ana.status("DELETE", "api/comments/"+id, nil) != http.StatusOK {
 		t.Fatal("photo, then delete")
 	}
-	next, err := client.Sync(ctx, &SyncRequest{Instance: lagging.Instance, Ack: lagging.Rev})
+	next, err := client.Sync(ctx, &SyncRequest{Instance: carried.Instance, Ack: carried.Rev})
 	if err != nil || len(next.Entries) != 2 || next.Entries[0].Target != id || next.Entries[0].Photo == nil || !next.Entries[1].Deleted {
 		t.Errorf("fusen should hear of the photo, then of the delete: %+v %v", next.Entries, err)
 	}

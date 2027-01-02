@@ -18,7 +18,7 @@ test('follow a link away from the page under review, and come back', async ({ si
   site.write('other.html', '<p id="other">Another page, next to the report.</p>');
   site.write('report.html', PAGE);
   const review = await site.open('report.html');
-  await review.post({ body: 'Why?', anchor: { selector: '#first' } });
+  await review.leave('Why?', { on: '#first', mode: 'Comment' });
   await expect(review.pins).toHaveCount(1);
   const back = page.getByRole('button', { name: /Back to it/ });
 

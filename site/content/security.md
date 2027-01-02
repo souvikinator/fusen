@@ -40,6 +40,7 @@ wrote.
 - Wifi links use their own port. It serves shared pages and nothing else.
 - A shared copy runs in the same locked frame. Guests get signed cookies, and there are
   [limits](../configuration/#limits) on comments and open tabs, for the page and for each guest.
+- Links get only versions you published. Photos and new comments of any other version stay on your laptop.
 - fusen only publishes files from the page's own folder. It skips hidden files and links that
   point outside the folder.
 - `fusen connect` logs in to Cloudflare and GitHub and keeps the logins in

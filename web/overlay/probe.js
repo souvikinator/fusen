@@ -1,9 +1,11 @@
 import {
+  asUnsure,
   commentedBy,
   pointInGap,
   remember,
   rememberedAfter,
   rememberStood,
+  rememberUndrawn,
   thingFrom,
   writtenPieces,
 } from './again.js';
@@ -23,7 +25,7 @@ import { followPage } from './follow.js';
 import { isSeenDown } from './geometry.js';
 import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
 import { controlOf, opensFor, watchOpen } from './opens.js';
-import { areaAround, isChangeDue, linesOf, photoOf, sizesOf } from './photo.js';
+import { areaAround, isPhotoDue, linesOf, photoOf, sizesOf } from './photo.js';
 import { piecesIfNamed, readingFrom } from './reading.js';
 import { bringIntoSight } from './sight.js';
 import { besideWords, boxOfThing, findSpot, markOf, saidOf, sightOf, spotAt } from './spots.js';
@@ -39,8 +41,9 @@ const FILE = script.dataset.fusenFile;
 const LOAD = crypto.getRandomValues(new Uint32Array(2)).join('-');
 // Empty for a page without scripts, and missing from one published by an older fusen.
 const WRITTEN = JSON.parse(script.dataset.fusenWritten || '[]');
-// The elements the page's file has: all others were added by a script.
 const isWritten = writtenBy(document, WRITTEN);
+// Read as the page loads: any later, it would be what the page's scripts have made of it since.
+const FILE_PIECES = writtenPieces(textIndex(document), isWritten);
 const SCROLL_KEY = `fusen:scroll:${PAGE_ID}`;
 const FLASH_MS = 1200;
 const UNMARKED = new Set(['resolved', 'draft']);
@@ -64,10 +67,8 @@ const state = {
   openId: null,
   mode: 'browse',
   found: [],
-  // What each pin tells about its thing, and the comments whose thing is on another screen of the page or gone from it.
   marks: {},
-  away: [],
-  gone: [],
+  lacks: {},
   isContentChanged: false,
   showing: new Set(),
   sent: null,
@@ -85,7 +86,6 @@ const state = {
   isUpdate: false,
   published: null,
   unpublished: null,
-  // Settles when the photo being taken is done: photos are taken one at a time, in the order asked.
   taking: null,
 };
 
@@ -106,7 +106,6 @@ function send(type, data = {}) {
   }
 }
 
-// The shell is told which state of the page's source shows, so that it fetches the file of no other than it has to.
 const sendReady = () => send('ready', { title: document.title, source: FILE, load: LOAD });
 
 const onPage = ({ x, y }, view) => {
@@ -134,30 +133,26 @@ function highlight() {
   }
 }
 
-// What each posted comment's thing is known by while the page stays loaded: its place with the reading it lies in, and
-// the element it was last surely seen in. A place taken again goes to the shell to be saved.
+// What each posted comment's thing is known by while the page stays loaded: its place, and the element it was last
+// surely seen in.
 const known = new Map();
-// The pieces of each reading the shell's threads lie in, by id. An id is made of what the reading holds, so the first
-// list heard for it stands for it for good.
+// An id is made of what the reading holds, so the first list heard for it stands for it for good.
 const readings = new Map();
 
 const isPosted = (thread) => thread.status !== 'draft' && Boolean(thread.anchor);
 
-// A place that names its file, of the state shown here, lies in what this page's file wrote.
 const isOfThisFile = ({ place }) => Boolean(place?.file) && place.source === FILE;
 
-// A comment that is being written has its reading with it: it isn't saved yet. written is what this page's file wrote,
-// for the places that name it: they have no pieces where the page's scripts have since rewritten it.
-function piecesOf(thread, written) {
+// A comment that is being written has its reading with it: it isn't saved yet.
+function piecesOf(thread) {
   if (thread.status === 'draft') {
     return thread.reading;
   }
-  return isOfThisFile(thread) ? piecesIfNamed(written, thread.place.file) : readings.get(thread.place?.reading);
+  return isOfThisFile(thread) ? piecesIfNamed(FILE_PIECES, thread.place.file) : readings.get(thread.place?.reading);
 }
 
-const thingOf = (thread, written) => thingFrom(thread.place, piecesOf(thread, written));
+const thingOf = (thread) => thingFrom(thread.place, piecesOf(thread));
 
-// A comment that is being written is known by its thing as it was at the click.
 const knownOf = (thread) => known.get(thread.id) ?? thingOf(thread);
 
 function keepReadings(sent) {
@@ -185,31 +180,32 @@ function know(threads) {
     known.delete(id);
   }
   const unknown = [...posted].filter(([id]) => !known.has(id));
-  const isAnyOfThisFile = unknown.some(([, thread]) => isOfThisFile(thread));
-  const written = isAnyOfThisFile ? writtenPieces(textIndex(document), isWritten) : null;
   for (const [id, thread] of unknown) {
-    known.set(id, thingOf(thread, written));
+    known.set(id, thingOf(thread));
   }
 }
 
 const remembered = (threads) => threads.map((thread) => knownOf(thread)).filter(({ place }) => place);
 
-// The page as things are looked for on it.
 const pageNow = () => ({ file: FILE, isWritten, commented: commentedBy(remembered(state.threads)) });
 
 const findThing = (thread, index, page) => findSpot(thread.anchor, knownOf(thread), index, page);
 
-// A thing that is remembered has no pin where it isn't surely found: it may be on another screen of the page.
-const isAway = ({ thread, view }) => Boolean(view) && knownOf(thread).place !== null;
+function lackOf({ thread, view }) {
+  if (knownOf(thread).place === null) {
+    return 'placeless';
+  }
+  return view ? 'away' : 'gone';
+}
 
-// What a thing is remembered by from now on, taken where it was found.
 function rememberedAgain({ thread, hit, index }, thing, page) {
   const sight = sightOf(hit, thread.anchor);
-  const next = sight.isDrawn ? remember(hit, sight.held, index, page) : null;
+  const next = sight.isDrawn
+    ? remember(hit, sight.held, index, page)
+    : rememberUndrawn(hit, thing.place.memory, index, page);
   return next && rememberedAfter(thing, next);
 }
 
-// Each place that was taken is told with the others in its reading.
 function sendPlaces(taken, source, { isStood }) {
   const byReading = Map.groupBy(taken, ({ next }) => next.pieces);
   for (const [reading, together] of byReading) {
@@ -218,18 +214,23 @@ function sendPlaces(taken, source, { isStood }) {
   }
 }
 
-// A thing that is gone is told where it stood, once for each state: a link has neither what the thing was nor the state
-// it was seen on.
-function learnGaps(found, page) {
+// Where a thing that is gone stood, or which one its pin is on if it is one of several alike.
+function standIn(spot, thing, page) {
+  if (spot.hit.gap) {
+    return rememberStood(spot.hit, thing.place.memory, spot.index, page);
+  }
+  const next = rememberedAgain(spot, thing, page);
+  return next && asUnsure(next);
+}
+
+// Told once for each state: a link has neither what the thing was nor the state it was seen on.
+function learnStandIns(found, page) {
   const untold = found
     .map((spot) => ({ spot, thing: known.get(spot.thread.id) }))
-    .filter(({ spot: { hit }, thing }) => thing && hit.gap)
+    .filter(({ spot: { hit }, thing }) => thing && (hit.gap || hit.isUnsure))
     .filter(({ thing: { place } }) => place.source !== page.file && place.stood?.source !== page.file);
   const taken = untold
-    .map(({ spot, thing }) => {
-      const next = rememberStood(spot.hit, thing.place.memory, spot.index, page);
-      return { id: spot.thread.id, thing, next };
-    })
+    .map(({ spot, thing }) => ({ id: spot.thread.id, thing, next: standIn(spot, thing, page) }))
     .filter(({ next }) => next);
   for (const { thing } of taken) {
     thing.place = { ...thing.place, stood: { source: page.file } };
@@ -239,16 +240,16 @@ function learnGaps(found, page) {
 
 // A memory is of one state of the page's source. Once the source is another, the thing is remembered again where it is
 // first surely found. What a click or the page itself changes moves no memory: a pin would wander from one screen to the
-// next that looks like it. A comment from before things were remembered is remembered where it is first found.
+// next that looks like it.
 function learn(found, page) {
   const sure = found
     .map((spot) => ({ spot, thing: known.get(spot.thread.id) }))
-    .filter(({ spot: { hit }, thing }) => thing && !hit.gap && (hit.isSure || !thing.place));
+    .filter(({ spot: { hit }, thing }) => thing && !hit.gap && hit.isSure);
   for (const { spot, thing } of sure) {
     thing.element = elementOfHit(spot.hit);
   }
   const retaken = sure
-    .filter(({ thing }) => thing.place?.source !== page.file)
+    .filter(({ thing }) => thing.place.source !== page.file)
     .map(({ spot, thing }) => ({ id: spot.thread.id, thing, next: rememberedAgain(spot, thing, page) }))
     .filter(({ next }) => next);
   for (const { thing, next } of retaken) {
@@ -269,14 +270,18 @@ function findSpots() {
   });
   state.found = looked.filter(({ hit }) => hit);
   learn(state.found, page);
-  learnGaps(state.found, page);
+  learnStandIns(state.found, page);
   const marks = state.found
     .filter(({ thread }) => isPosted(thread))
     .map(({ thread, hit }) => [thread.id, markOf(hit, thread.anchor)]);
   state.marks = Object.fromEntries(marks.filter(([, mark]) => mark !== ''));
-  const lost = looked.filter(({ hit }) => !hit);
-  state.away = lost.filter((spot) => isAway(spot)).map(({ thread }) => thread.id);
-  state.gone = lost.filter((spot) => !isAway(spot)).map(({ thread }) => thread);
+  const lost = Object.groupBy(
+    looked.filter(({ hit }) => !hit),
+    (spot) => lackOf(spot),
+  );
+  state.lacks = Object.fromEntries(
+    Object.entries(lost).map(([lack, spots]) => [lack, spots.map(({ thread }) => thread.id)]),
+  );
   state.isContentChanged = false;
   highlight();
 }
@@ -324,13 +329,12 @@ function sendPoints() {
   const settled = state.threads.filter((thread) => !state.showing.has(thread.id));
   const placed = new Set(points.map(({ id }) => id));
   const missing = settled.filter((thread) => !placed.has(thread.id)).map((thread) => thread.id);
-  const gone = state.gone.map((thread) => thread.id);
   const reach = document.documentElement.scrollHeight - innerHeight;
-  const { marks, away } = state;
-  const places = JSON.stringify({ points, missing, gone, reach, isMoving, marks, away });
+  const { marks, lacks } = state;
+  const places = JSON.stringify({ points, missing, reach, isMoving, marks, lacks });
   const scroll = { x: scrollX, y: scrollY };
   if (places !== state.sent?.places) {
-    send('points', { points, missing, gone, reach, isMoving, scroll, marks, away });
+    send('points', { points, missing, reach, isMoving, scroll, marks, ...lacks });
   } else if (scroll.x !== state.sent.scroll.x || scroll.y !== state.sent.scroll.y) {
     send('scroll', scroll);
   }
@@ -366,7 +370,6 @@ function onBrowseClick(event) {
   send('click');
 }
 
-// A comment remembers its thing as it was at the click.
 function rememberedAt(hit, point, view) {
   const next = remember(hit, point, textIndex(view.doc), pageNow());
   return next ? { place: { source: next.source, memory: next.memory }, reading: next.pieces } : {};
@@ -508,15 +511,13 @@ function learnFrom(picture) {
   return picture;
 }
 
-// The pin of the comment whose box is open, if it is seen in the window, and how far down the page it is.
 function heldPin() {
   const id = subjectOfBox();
   const pin = seenPoints().find((point) => point.id === id);
   return pin && isSeenDown(pin, scrollY, scrollY + innerHeight) ? { id, down: pin.y } : null;
 }
 
-// The scroll as it was, moved by as far as the held pin moved down the page, so that pin stands where it stood in the
-// window. A pin that isn't found holds nothing.
+// Moved by as far as the held pin moved down the page, so that pin stands where it stood in the window.
 function scrollBack([x, y, held]) {
   const pin = held && seenPoints().find((point) => point.id === held.id);
   scrollTo(x, pin ? y + pin.y - held.down : y);
@@ -558,8 +559,7 @@ function restoreScroll() {
 
 const isId = (value) => typeof value === 'string' && value.length <= 40;
 
-// The element that stands for a thing in a copy of the page: the thing itself, what its words or its gap lie in, or the
-// frame of the framed page it is in.
+// The thing itself, what its words or its gap lie in, or the frame of the framed page it is in.
 function paintedFor(hit, view) {
   if (view.doc !== document) {
     return { element: view.doc.defaultView.frameElement, isThing: false };
@@ -575,10 +575,8 @@ function paintedFor(hit, view) {
 const isStateForPhoto = ({ after, source }, { hit, thread }) =>
   source === FILE || (after === undefined && markOf(hit, thread.anchor) === '');
 
-// A thing can be photographed where its pin is: found on this screen of the page and not cut away. A change is
-// photographed only when it is due.
 async function photograph(asked) {
-  const { id, after } = asked;
+  const { id } = asked;
   const spot = foundSpots().find(({ thread }) => thread.id === id);
   const sight = spot ? sightOf(spot.hit, spot.thread.anchor) : null;
   if (!sight?.isSeen || !isStateForPhoto(asked, spot)) {
@@ -592,14 +590,13 @@ async function photograph(asked) {
   const pin = onPage(sight.held, view);
   const area = areaAround(boxes.thing, pin, sizesOf(document));
   const told = { isGap: Boolean(hit.gap), says: saidOf(hit), source: FILE };
-  if (after !== undefined && !isChangeDue(asked, { ...told, isSure: hit.isSure })) {
+  if (!isPhotoDue(asked, { ...told, isSure: hit.isSure })) {
     return null;
   }
   const photo = await photoOf({ ...paintedFor(hit, view), area, pin, boxes, marks: marksStyle });
   return photo && { ...photo, ...told };
 }
 
-// A photo that fails is told to the shell, and the next one is taken all the same.
 async function answerPhoto(before, asked) {
   await before;
   const { id, ask } = asked;

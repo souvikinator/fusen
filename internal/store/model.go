@@ -108,8 +108,8 @@ type Anchor = json.RawMessage
 // there the thing is, in the overlay's shape. Reading names that text, saved; where it is just what the file of Source
 // says, it is not saved, and File is its fingerprint. A place has one of the two.
 //
-// Stood is where the thing stood on the state it names, while it is not found there: a copy of that state has this
-// place in place of the thing's, which it could do nothing with.
+// Stood is for the state it names, while the thing is not surely found there: where it stood, or which of several alike
+// its pin is on. A copy of that state has this place in place of the thing's, which it could do nothing with.
 type Place struct {
 	Source  string          `json:"source"`
 	Reading string          `json:"reading,omitempty"`
@@ -146,17 +146,32 @@ type Photo struct {
 	PhotoFacts
 
 	ID string `json:"id"`
+	// IsHeld marks a photo of a state of the page that was never published: it stays on the laptop. A publish of that
+	// state clears it.
+	IsHeld bool `json:"isHeld,omitempty"`
+	// OnCopy is the same thing photographed again on a published state, where it said the same as in a held photo. Links
+	// get it in the held one's place.
+	OnCopy *Photo `json:"onCopy,omitempty"`
+}
+
+// told is the photo links get for this one, or nil.
+func (p *Photo) told() *Photo {
+	if p == nil || !p.IsHeld {
+		return p
+	}
+	return p.OnCopy
+}
+
+func (p *Photo) showsTheSame(other *Photo) bool {
+	return p.IsGap == other.IsGap && (p.IsGap || p.Says == other.Says)
 }
 
 // Change is a photo of the area of a thread's thing after it changed, and the agent's message that made the change,
 // if one of the thread's did.
 type Change struct {
-	Photo  Photo  `json:"photo"`
-	Answer string `json:"answer,omitempty"`
-	// AheadOf is the number of the published copy that did not have the state photographed: the change waits for a
-	// later one.
-	AheadOf   int  `json:"aheadOf,omitempty"`
-	CreatedAt Time `json:"createdAt"`
+	Photo     Photo  `json:"photo"`
+	Answer    string `json:"answer,omitempty"`
+	CreatedAt Time   `json:"createdAt"`
 }
 
 // Comment is a thread's opening comment or one of its replies.
@@ -193,12 +208,42 @@ type Comment struct {
 	IsHeld bool `json:"isHeld,omitempty"`
 }
 
-// latestPhoto is the photo a thread's next change is taken after.
 func (c *Comment) latestPhoto() *Photo {
 	if len(c.Changes) == 0 {
 		return c.Photo
 	}
 	return &c.Changes[len(c.Changes)-1].Photo
+}
+
+// Photos are all photos of the thread, in order.
+func (c *Comment) Photos() []Photo {
+	if c.Photo == nil {
+		return nil
+	}
+	photos := []Photo{*c.Photo}
+	for _, change := range c.Changes {
+		photos = append(photos, change.Photo)
+	}
+	return photos
+}
+
+// ToldPhotos are the photos of the thread that links get: those of published states. A thing that is as it was in the
+// one before is no change to them, whatever it was in between. Without the first there is nothing to compare with.
+func (c *Comment) ToldPhotos() (first *Photo, changes []Change) {
+	first = c.Photo.told()
+	latest := first
+	if first == nil {
+		return nil, nil
+	}
+	for _, change := range c.Changes {
+		photo := change.Photo.told()
+		if photo == nil || photo.showsTheSame(latest) {
+			continue
+		}
+		latest = photo
+		changes = append(changes, Change{Photo: *photo, Answer: change.Answer, CreatedAt: change.CreatedAt})
+	}
+	return first, changes
 }
 
 // IsReply reports whether the comment answers another one.

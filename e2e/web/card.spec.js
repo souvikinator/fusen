@@ -1,3 +1,4 @@
+import { pinsOf } from '../lib/pins.js';
 import { expect, test } from '../lib/web-fixtures.js';
 
 const ANSWER = `### Where the time goes
@@ -29,10 +30,11 @@ const PAGE = `<!doctype html><title>Card sizes</title>
 async function cardPage(site, agent) {
   site.write('card.html', PAGE);
   const review = await site.open('card.html', { title: 'Card sizes' });
-  const left = await review.post({ body: 'Why is it slow?', anchor: { quote: 'Left words', selector: '#left' } });
+  const pins = pinsOf(review);
+  const left = await pins.commentOnWords('#left', 'Left words', 'Why is it slow?');
   await agent.reply(left.id, ANSWER);
-  await review.post({ body: 'And this one?', anchor: { quote: 'Right words at the end', selector: '#right' } });
-  await review.post({ body: 'Down here', anchor: { quote: 'Bottom words', selector: '#bottom' } });
+  await pins.commentOnWords('#right', 'Right words at the end.', 'And this one?');
+  await pins.commentOnWords('#bottom', 'Bottom words', 'Down here');
   // Opened again with its comments there: a page with none shows a hint for a while, over where the card's corner goes.
   await review.open();
   await expect(review.pins).toHaveCount(3);
@@ -100,6 +102,8 @@ test('read an answer in markdown and copy its code', async ({ site, agent, page,
 });
 
 test('resize a thread by its corner, and keep that size', async ({ site, agent, page }) => {
+  // With room under the card to grow into: the thread has its photo above the long answer.
+  await page.setViewportSize({ width: 1280, height: 900 });
   const review = await cardPage(site, agent);
   const corner = review.card.locator('.corner');
   const view = page.viewportSize();
@@ -175,7 +179,7 @@ test('a thread pushed up by the window bottom grows upward', async ({ site, agen
   expect(shorter.height).toBeLessThanOrEqual(taller.height);
 });
 
-test('quote text across table cells, and find a quote saved the old way', async ({ site, agent, page }) => {
+test('quote text across table cells', async ({ site, agent, page }) => {
   const review = await cardPage(site, agent);
   const cells = review.frame.locator('#costs td');
   const first = await cells.first().boundingBox();
@@ -190,7 +194,4 @@ test('quote text across table cells, and find a quote saved the old way', async 
   await review.card.getByRole('textbox').fill('Across the cells');
   await review.card.getByRole('textbox').press('Enter');
   await expect(review.pins).toHaveCount(4);
-  // Cells run together, as fusen saved quotes before it put a space between them.
-  await review.post({ body: 'Quoted the old way', anchor: { quote: 'the app4,594', selector: '#costs' } });
-  await expect(review.pins).toHaveCount(5);
 });

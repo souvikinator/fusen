@@ -317,9 +317,17 @@ test('picking a comment from the list shows what the page says how to show', asy
     'until-found': 'Hidden until found',
     nameless: 'Nothing names this panel',
   };
-  for (const [id, quote] of Object.entries(targets)) {
-    await review.post({ body: `About ${id}`, anchor: { quote } });
+  // Each comment was made while its part was shown: a part is remembered where it is clicked.
+  for (const [id, words] of Object.entries(targets)) {
+    await review.frame.locator(`#${id}`).evaluate((part) => {
+      for (let box = part; box; box = box.parentElement) {
+        box.removeAttribute('hidden');
+        box.toggleAttribute('open', box.localName === 'details');
+      }
+    });
+    await commentOnWord(pins, `#${id}`, words.split(' ', 1)[0], `About ${id}`);
   }
+  await review.open();
   await expect(page.getByRole('button', { name: /^Comments, 5 open/ })).toBeVisible();
   await expect(review.pins).toHaveCount(0);
 
@@ -400,9 +408,11 @@ test('pins on sticky and fixed parts stay on them while scrolling, after a reloa
 }) => {
   site.write('sticky.html', STUCK);
   const review = await site.open('sticky.html');
+  // On the first word of each: a pin stays with the words that were clicked, also where the window is narrower.
   for (const selector of STUCK_SPOTS) {
-    await review.post({ body: selector, anchor: { selector, x: 0.2, y: 0.5 } });
+    await review.leave(selector, { on: selector, at: { x: 0.04, y: 0.5 }, mode: 'Comment' });
   }
+  await review.open();
   await expect(review.pins).toHaveCount(STUCK_SPOTS.length);
   const offsetOf = async (number) => {
     const pin = await review.pin(number).boundingBox();

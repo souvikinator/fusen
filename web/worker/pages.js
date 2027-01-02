@@ -1,6 +1,6 @@
 // What the Worker stores of its pages, and when it goes.
 import limits from '../overlay/limits.js';
-import { cleanAgent, cleanPeople, messagesIn, namedBlobs } from './rules.js';
+import { cleanAgent, cleanPeople, namedBlobs } from './rules.js';
 
 const WAITING_MS = limits.waitingDays * 24 * 3600 * 1000;
 
@@ -28,7 +28,7 @@ export function dropUnnamedBlobs(sql, pageId) {
   const [page] = rows(sql, 'SELECT threads FROM pages WHERE id = ?', pageId);
   const entries = inboxOf(sql, pageId);
   const named = namedBlobs(
-    [...messagesIn(page ? JSON.parse(page.threads) : []), ...entries],
+    [...(page ? JSON.parse(page.threads) : []), ...entries],
     [...Object.values(placesOf(sql, pageId)), ...entries.flatMap((entry) => entry.place ?? [])],
   );
   const kept = Object.entries(blobIds(sql, pageId));
@@ -41,7 +41,7 @@ export function dropUnnamedBlobs(sql, pageId) {
 // A page's lists are taken only when every blob they name is here, so nobody is told of one they can't get.
 export function hasBlobs(sql, pageId, threads, places) {
   const kept = blobIds(sql, pageId);
-  const named = namedBlobs(messagesIn(threads), Object.values(places));
+  const named = namedBlobs(threads, Object.values(places));
   return Object.entries(named).every(([kind, ids]) => ids.every((id) => kept[kind].includes(id)));
 }
 
@@ -54,7 +54,6 @@ export function keepPlaces(sql, pageId, places) {
   }
 }
 
-// False when a blob they name is missing: then nothing of them is taken.
 function hasTakenLists(sql, pageId, threads, places) {
   if (!hasBlobs(sql, pageId, threads, places)) {
     return false;
@@ -66,8 +65,8 @@ function hasTakenLists(sql, pageId, threads, places) {
   return true;
 }
 
-// Stores what the laptop says of its live pages. Call inside a transaction. Returns the pages whose lists were taken
-// or lack a file, and those whose people or agent changed.
+// Call inside a transaction. Returns the pages whose lists were taken or lack a file, and those whose people or agent
+// changed.
 export function takeNews(sql, { threads, places, people, agents }, now) {
   const ofLive = (sent) => Object.entries(sent ?? {}).filter(([pageId]) => isLive(sql, pageId, now));
   // A list's files are sent ahead of it, so they are here even when it is ignored.
@@ -123,8 +122,8 @@ function emptyPage(sql, pageId) {
   dropUnnamedBlobs(sql, pageId);
 }
 
-// Does everything that is due. An expired page is emptied of all but the comments that wait for the laptop, with what
-// they name, and is deleted when its waiting time is over. Safe to run again. Returns the pages whose links have ended.
+// An expired page is emptied of all but the comments that wait for the laptop, and deleted when its waiting time is
+// over. Safe to run again. Returns the pages whose links have ended.
 export function cleanUp(sql, now) {
   const ended = rows(sql, 'SELECT id, expires_at FROM pages WHERE expires_at <= ?', now);
   for (const page of ended) {
@@ -133,7 +132,7 @@ export function cleanUp(sql, now) {
   return ended.map((page) => page.id);
 }
 
-// When cleanUp next has something to do, or null. A page with no files left is emptied: only its waiting time runs.
+// Null when nothing is due. A page with no files left is emptied: only its waiting time runs.
 export function nextDue(sql) {
   const [next] = rows(
     sql,

@@ -144,21 +144,6 @@
   { "name": "an empty control", "anchor": { "quote": "q", "opens": [""] }, "expect": { "status": 400 } },
   { "name": "controls that are not a list", "anchor": { "quote": "q", "opens": "#a" }, "expect": { "status": 400 } },
   {
-    "name": "an element keeps its kind",
-    "anchor": { "selector": "#bars > rect", "text": "Thu: 66 orders", "tag": "rect" },
-    "expect": { "anchor": { "selector": "#bars > rect", "text": "Thu: 66 orders", "tag": "rect" } }
-  },
-  {
-    "name": "tag may hold exactly 100 characters",
-    "anchor": { "tag": { "$repeat": "a", "times": 100 } },
-    "expect": { "anchor": { "tag": { "$repeat": "a", "times": 100 } } }
-  },
-  {
-    "name": "tag may not hold 101 characters",
-    "anchor": { "tag": { "$repeat": "a", "times": 101 } },
-    "expect": { "status": 400 }
-  },
-  {
     "name": "an element keeps the key of what it said",
     "anchor": { "selector": "#cause", "text": "The tax service", "said": "1kx9f2a" },
     "expect": { "anchor": { "selector": "#cause", "text": "The tax service", "said": "1kx9f2a" } }
@@ -194,7 +179,7 @@
     "anchor": {
       "selector": "svg",
       "near": {
-        "piece": { "selector": "svg > rect", "text": "Thu", "tag": "rect" },
+        "piece": { "selector": "svg > rect", "text": "Thu" },
         "across": { "of": "piece", "at": 1, "by": 12.5 },
         "down": { "of": "box", "at": 0, "by": -8 }
       }
@@ -203,7 +188,7 @@
       "anchor": {
         "selector": "svg",
         "near": {
-          "piece": { "selector": "svg > rect", "text": "Thu", "tag": "rect" },
+          "piece": { "selector": "svg > rect", "text": "Thu" },
           "across": { "of": "piece", "at": 1, "by": 12.5 },
           "down": { "of": "box", "at": 0, "by": -8 }
         }

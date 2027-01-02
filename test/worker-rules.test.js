@@ -200,8 +200,8 @@ test('each guest’s limits leave the owner’s phone alone', () => {
   assert.throws(() => mayJoin([null, 'ana'], 'ana', limits), { status: 429 });
   mayJoin([undefined, undefined], 'ana', limits);
   const phone = [thread(comment('c_1', { author: 'user', guestId: 'phone' })), thread(comment('c_2'))];
-  mayAdd(phone, null, limits);
-  assert.throws(() => mayAdd(phone, 'ana', limits), { status: 429 });
+  mayAdd({ threads: phone, places: {} }, null, limits);
+  assert.throws(() => mayAdd({ threads: phone, places: {} }, 'ana', limits), { status: 429 });
 });
 
 test('a refused socket closes with 4000 and the status it would have had', () => {
@@ -549,27 +549,16 @@ test('a viewer is told the places of the threads they see', () => {
   const threads = [thread(comment('c_1')), thread(comment('c_2', { author: 'user', guestId: 'phone', private: true }))];
   const inbox = [entry('c_3', { place: place('waiting') }), entry('c_1', { place: place('older') })];
   const list = { threads: merge(threads, inbox), places: { c_1: place('one'), c_2: place('secret') }, inbox };
-  const guest = viewOf(list, { viewer: 'ana', isOwner: false, version: 3, source: 's1' });
+  const guest = viewOf(list, { viewer: 'ana', isOwner: false });
   assert.deepEqual(guest.places, { c_1: place('one'), c_3: place('waiting') });
-  const phone = viewOf(list, { viewer: 'phone', isOwner: true, version: 2, source: 's1' });
+  const phone = viewOf(list, { viewer: 'phone', isOwner: true });
   assert.deepEqual(phone.places, { c_1: place('one'), c_2: place('secret'), c_3: place('waiting') });
 });
 
-test('a viewer is told no place taken on another state than the copy shows', () => {
-  const newer = { ...place('newer'), source: 's2' };
-  const inbox = [entry('c_2', { place: place('from a tab still on the old copy') })];
-  const list = { threads: merge([thread(comment('c_1'))], inbox), places: { c_1: place('one') }, inbox };
-  assert.deepEqual(viewOf(list, { viewer: 'ana', isOwner: false, version: 2, source: 's2' }).places, {});
-  const ahead = { ...list, places: { c_1: newer } };
-  assert.deepEqual(viewOf(ahead, { viewer: 'ana', isOwner: false, version: 1, source: 's1' }).places, {
-    c_2: inbox[0].place,
-  });
-});
-
-test('the blobs named are the readings of the places and the photos of the messages', () => {
+test('the blobs named are the readings of the places and the photos of the threads', () => {
   const changes = [{ photo: { id: 'p2' } }];
-  const messages = [comment('c_1', { photo: { id: 'p1' }, changes }), comment('c_2')];
-  assert.deepEqual(namedBlobs(messages, [place('r1'), place('r2')]), { readings: ['r1', 'r2'], photos: ['p1', 'p2'] });
+  const threads = [comment('c_1', { photo: { id: 'p1' }, changes }), comment('c_2')];
+  assert.deepEqual(namedBlobs(threads, [place('r1'), place('r2')]), { readings: ['r1', 'r2'], photos: ['p1', 'p2'] });
 });
 
 test('only whoever opened a thread gives it its one photo', () => {

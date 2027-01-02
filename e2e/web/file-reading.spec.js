@@ -29,6 +29,10 @@ const DRAWN = `<div id="drawn"></div>
 </script>`;
 const REWRITTEN = `<script>document.getElementById('intro').textContent = 'Orders were counted by a script.';</script>`;
 
+// A click rewrites words the file has, long after the page has loaded.
+const FLIP = `<button id="flip" onclick="document.getElementById('intro').textContent = 'Orders fell.'">Flip</button>`;
+const FOLDED = '<details id="more"><summary>More</summary><p id="inside">Parcels were weighed twice.</p></details>';
+
 const filesIn = (sandbox, pageId, folder) => {
   const dir = path.join(sandbox.env.FUSEN_HOME, 'pages', pageId, folder);
   return fs.existsSync(dir) ? fs.readdirSync(dir) : [];
@@ -184,7 +188,7 @@ for (const [when, url, method] of [
   });
 }
 
-test('a place whose file gives other pieces costs only its own pin its place', async ({ site, sandbox, page }) => {
+test('a place whose file gives other pieces costs only its own comment its pin', async ({ site, sandbox, page }) => {
   const { review, pins } = await openPage(site, page, page$());
   const fine = await commentOnWord(pins, 'Stays');
   const lost = await pins.commentAt(middleOf(await pins.wordBox('#last', 'spring')), 'Loses its reading');
@@ -198,15 +202,52 @@ test('a place whose file gives other pieces costs only its own pin its place', a
   await review.open();
 
   await pins.expectPinAt(1, () => kept, 0);
-  await pins.expectPinIn(2, () => pins.wordBox('#last', 'spring'), 1);
-  const right = await placesOf(sandbox, review.pageId);
-  await expect
-    .poll(async () => {
-      const places = await placesOf(sandbox, review.pageId);
-      return places[lost.id].file;
-    })
-    .not.toBe('nothing');
-  expect(right[fine.id].file).toBeTruthy();
+  await expect(review.pins).toHaveCount(1);
+  await page.getByRole('button', { name: /^Comments, 2 open/ }).click();
+  await expect(page.getByRole('button', { name: 'Its spot on the page wasn’t saved' })).toHaveCount(1);
+  const places = await placesOf(sandbox, review.pageId);
+  expect(places[fine.id].file).toBeTruthy();
+  expect(places[lost.id].file, 'nothing is taken in its stead').toBe('nothing');
+});
+
+test('a comment that names the file gets its pin in a tab where a click has rewritten the file’s words', async ({
+  site,
+  sandbox,
+  page,
+}) => {
+  const { review, pins } = await openPage(site, page, page$({ extra: FLIP }));
+  await review.frame.locator('#flip').click();
+  await expect(review.frame.locator('#intro')).toHaveText('Orders fell.');
+
+  await review.leaveElsewhere('From a tab that shows the file as it is', { on: '#thing' });
+
+  await expect(review.pins).toHaveCount(1);
+  await pins.expectPinIn(1, () => pins.boxOf('#thing'));
+  const [place] = Object.values(await placesOf(sandbox, review.pageId));
+  expect(place.file, 'it names the file').toBeTruthy();
+});
+
+test('a part that is folded away when the file is edited is remembered on the new file all the same', async ({
+  site,
+  sandbox,
+  page,
+}) => {
+  const { review, pins } = await openPage(site, page, page$({ extra: FOLDED }));
+  await review.frame.locator('#more summary').click();
+  const thread = await pins.commentAt(middleOf(await pins.wordBox('#inside', 'weighed')), 'Twice?');
+  const sourceOf = async () => {
+    const places = await placesOf(sandbox, review.pageId);
+    return places[thread.id].source;
+  };
+  const before = await sourceOf();
+
+  site.write('page.html', page$({ above: '<p id="new">A new line on top.</p>', extra: FOLDED }));
+  await expect(review.frame.locator('#new')).toBeVisible();
+  await expect(review.frame.locator('#inside')).toBeHidden();
+
+  await expect.poll(sourceOf, 'its place is of the new file').not.toBe(before);
+  await review.frame.locator('#more summary').click();
+  await pins.expectPinIn(1, () => pins.wordBox('#inside', 'weighed'), 1);
 });
 
 const guestView = (guest) => {

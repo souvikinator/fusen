@@ -121,6 +121,8 @@ type pageView struct {
 	People []people.Person        `json:"people"`
 	Agent  agentView              `json:"agent"`
 	Places map[string]store.Place `json:"places"`
+	// Published is the state of the page's source that its published copy was made of.
+	Published string `json:"published,omitempty"`
 }
 
 func (s *Server) getPage(r *http.Request) (any, error) {
@@ -128,9 +130,11 @@ func (s *Server) getPage(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	latest, _ := s.store.LatestVersion(page.ID)
 	return pageView{
 		Page: page, URL: s.pageURL(page.ID), Threads: s.store.Threads(page.ID),
 		People: s.peopleSeen(page.ID, people.OwnerKey), Agent: s.agentOf(&page), Places: s.store.Places(page.ID),
+		Published: latest.Source,
 	}, nil
 }
 
@@ -382,8 +386,7 @@ func (s *Server) reply(r *http.Request) (any, error) {
 	return map[string]any{commentKey: comment}, nil
 }
 
-// sourceNow is the state of the page's source as an answer finds it. An answer on a page that can't be read is kept
-// all the same: it only gets no photo.
+// sourceNow is empty for a page that can't be read. An answer on it is kept all the same: it only gets no photo.
 func (s *Server) sourceNow(page *store.Page) string {
 	_, source, err := readSource(page.File)
 	if err != nil {

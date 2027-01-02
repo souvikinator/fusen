@@ -8,8 +8,9 @@ import {
   expectOnlyACommentToPublish,
   expectResolvedNeverPublished,
 } from '../lib/held.js';
-import { expectChangesForBoth, WHOLE } from '../lib/changed.js';
-import { A_SECTION, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
+import { expectChangesForBoth, expectPublishedPhotosAlone, WHOLE } from '../lib/changed.js';
+import { A_SECTION, expectOneOfTwoAlikeForBoth, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
+import { expectPinOnTabTheOwnerDidNotOpen, TWO_TABS } from '../lib/other-tab.js';
 import { expectMarked, reportPage } from '../lib/page-text.js';
 import { middleOf, pinsOf } from '../lib/pins.js';
 import { PHONE } from '../lib/share-fixtures.js';
@@ -547,7 +548,7 @@ test('a page the Worker lost gets a red dot, and off and on puts it up again', a
   const lost = await cloud.owner('DELETE', `/pages/${review.pageId}`);
   expect(lost.ok).toBe(true);
   // fusen finds out when it next has something to tell the Worker.
-  await review.post({ body: 'Anyone?', anchor: { selector: '#end' } });
+  await review.leave('Anyone?', { on: '#end', mode: 'Comment' });
 
   await expect(share.tool).toHaveAccessibleName('Share · the Cloudflare link doesn’t work');
   await expect(share.tool.locator('.stuck')).toBeVisible();
@@ -743,6 +744,26 @@ for (const [name, expectation] of [
   });
 }
 
+test('on a Cloudflare link, a comment on a tab the owner did not open before publishing keeps its pin', async ({
+  site,
+  page,
+  cloud: _cloud,
+  join,
+}) => {
+  const { review, link } = await openShared(site, page, TWO_TABS);
+  await expectPinOnTabTheOwnerDidNotOpen({ site, page, review, invite: () => invite(join, link) });
+});
+
+test('on a Cloudflare link, a part that gets a copy beside it is marked unsure for the guest too', async ({
+  site,
+  page,
+  cloud: _cloud,
+  join,
+}) => {
+  const { review, link } = await openShared(site, page, A_SECTION.whole);
+  await expectOneOfTwoAlikeForBoth({ site, page, review, guest: await invite(join, link) });
+});
+
 test('on a Cloudflare link, a section that is removed is pinned where it stood for the guest too', async ({
   site,
   sandbox,
@@ -764,6 +785,12 @@ test('on a Cloudflare link, a part the owner rewords and removes by hand has its
   const { review, link } = await openShared(site, page, WHOLE);
   const guest = await invite(join, link);
   await expectChangesForBoth({ site, page, review, guest });
+});
+
+test('a Cloudflare link gets no photo of what was never published', async ({ site, page, cloud: _cloud, join }) => {
+  const { review, link } = await openShared(site, page, WHOLE);
+  const guest = await invite(join, link);
+  await expectPublishedPhotosAlone({ site, page, review, guest });
 });
 
 test("on a Cloudflare link, a collaborator's comment is pinned by its place for everyone", async ({

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  asUnsure,
   commentedBy,
   findAgain,
   isAsRemembered,
@@ -14,6 +15,7 @@ import {
   remember,
   rememberedAfter,
   rememberStood,
+  rememberUndrawn,
   sameWords,
   saysTheSame,
   surroundingsOf,
@@ -405,6 +407,16 @@ test('a memory that is taken on a thing, or on selected words of it, is a memory
   assert.equal(isMemory(selected.memory, selected.pieces), true);
 });
 
+test('a thing that is not drawn is remembered all the same, with its pin where it was', () => {
+  const page = pageSaying('Rent', 'Food and drinks', 'Travel');
+  const hit = { element: page.paragraphs[1] };
+  const seen = structuredClone(rememberOn(page, hit));
+  const pin = { x: 0.25, isBesideBefore: true };
+  const unseen = structuredClone(rememberUndrawn(hit, { ...seen.memory, ...pin }, page.index, PAGE));
+  assert.deepEqual(unseen, { ...seen, memory: { ...seen.memory, ...pin } });
+  assert.equal(isMemory(unseen.memory, unseen.pieces), true);
+});
+
 test('a memory that is too long to be saved is not taken', () => {
   const page = pageSaying('word '.repeat(20_000));
   assert.equal(rememberOn(page, { element: page.paragraphs[0] }), null);
@@ -566,6 +578,19 @@ const gapTexts = ({ gap: { above, below, ...rest } }) => ({
   below: below?.childNodes[0].data,
 });
 
+test('one of several alike is found as unsure by whoever is told so, and by no one else', () => {
+  const page = pageSaying('Rent', 'Food', 'Food', 'Travel');
+  const taken = structuredClone(rememberOn(page, { element: page.paragraphs[2] }));
+  const told = structuredClone(asUnsure(taken));
+  const foundBy = (taking) => {
+    const hit = lookFor(taking, page, 'one');
+    assert.equal(hit.element, page.paragraphs[2]);
+    return [hit.isUnsure, hit.isSure];
+  };
+  assert.deepEqual(foundBy(taken), [false, true]);
+  assert.deepEqual(foundBy(told), [true, false]);
+});
+
 // A thing remembered on state one, removed on state two, and where it stood there.
 function removed(index = 1) {
   const before = pageSaying(...THREE);
@@ -644,5 +669,55 @@ test('where a thing stood that is damaged is no memory', () => {
   for (const field of Object.keys(memory)) {
     const rest = Object.fromEntries(Object.entries(memory).filter(([name]) => name !== field));
     assert.equal(isMemory(rest, pieces), false, field);
+  }
+});
+
+// What a collaborator's browser could send to keep the owner's busy. Compared piece by piece, each takes many seconds.
+const filled = (count, item) => Array.from({ length: count }, () => item);
+const madeUp = (fields) => ({
+  box: null,
+  words: '',
+  quote: null,
+  start: 0,
+  layer: 0,
+  ups: filled(fields.to - fields.from, 0),
+  groups: [],
+  was: [],
+  x: 0,
+  isBesideBefore: false,
+  ...fields,
+});
+const NEW_LINES = Array.from({ length: 2000 }, (_, line) => `New line ${line}`);
+const NINE_THOUSAND_WORDS = Array.from({ length: 9000 }, (_, count) => `w${count}`).join(' ');
+const MADE_UP = {
+  'a letter that is there half a million times': {
+    pieces: [['q'.repeat(500_000), false, false], ...filled(30_000, ['b', false, false])],
+    memory: madeUp({ from: 0, to: 1, quote: 'q' }),
+  },
+  'words that nearly repeat': {
+    pieces: [['q'.repeat(900_000), false, false]],
+    memory: madeUp({ from: 0, to: 1, quote: 'q'.repeat(30_000) }),
+  },
+  'thirty thousand pictures': { pieces: filled(60_000, ['', true, false]), memory: madeUp({ from: 0, to: 30_000 }) },
+  'the same line all over': {
+    pieces: [['First', false, false], ...filled(50_000, ['x', false, false]), ['Last', false, false]],
+    memory: madeUp({ from: 2, to: 30_000, start: 6 }),
+  },
+  'more words than a line has': {
+    pieces: ['First', 'Sum', 'Gone', 'Last'].map((key) => [key, false, false]),
+    memory: madeUp({ from: 1, to: 2, start: 5, words: NINE_THOUSAND_WORDS }),
+  },
+};
+
+test('a made-up comment does not hold up the page', async (t) => {
+  const made = Object.entries(MADE_UP);
+  for (const [name, { pieces, memory }] of made) {
+    await t.test(name, () => {
+      const page = pageSaying('First', ...NEW_LINES, 'Last');
+      assert.equal(isMemory(memory, pieces), true);
+      const started = performance.now();
+      lookFor({ source: 'one', memory, pieces }, page, 'two');
+      assert.ok(performance.now() - started < 3000);
+    });
   }
 });

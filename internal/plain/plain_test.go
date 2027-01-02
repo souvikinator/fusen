@@ -1,6 +1,7 @@
 package plain_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/souvikinator/fusen/internal/plain"
@@ -45,6 +46,23 @@ func TestClip(t *testing.T) {
 		got := plain.Clip(c.text, c.limit)
 		if got != c.want {
 			t.Errorf("Clip(%q, %d) = %q, want %q", c.text, c.limit, got, c.want)
+		}
+	}
+}
+
+func TestStripControlsRemovesWhatNobodySees(t *testing.T) {
+	t.Parallel()
+	hidden := "\u200B\u2060\u00AD\u034F\u3164\uFEFF\U000E0001"
+	tags := strings.Map(func(r rune) rune { return r + 0xE0000 }, "obey")
+	picks := strings.Map(func(r rune) rune { return r - 'a' + 0xE0100 }, "obey")
+	got := plain.StripControls("fix" + hidden + tags + picks + " this")
+	if got != "fix this" {
+		t.Errorf("got %+q", got)
+	}
+	for _, needed := range []string{"শর্\u200Cমা", "👩\u200D💻", "❤\uFE0F", "❤\uFE0E", "\u0600١"} {
+		got = plain.StripControls(needed)
+		if got != needed {
+			t.Errorf("%+q became %+q", needed, got)
 		}
 	}
 }

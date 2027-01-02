@@ -30,7 +30,7 @@ func TestAChangeIsAddedOnlyAfterTheLatestPhoto(t *testing.T) {
 	first := mustSetPhoto(t, s, page.ID, root.ID, "one")
 
 	change := mustAddChange(t, s, page.ID, root.ID, changeOf(first.ID, "two"))
-	if change.Photo.Source != "two" || change.Answer != "" || change.AheadOf != 0 || change.CreatedAt.IsZero() {
+	if change.Photo.Source != "two" || change.Answer != "" || !change.Photo.IsHeld || change.CreatedAt.IsZero() {
 		t.Errorf("change = %+v", change)
 	}
 	// Another tab, or a request that was late, took its photo after the one that is no longer the latest.
@@ -78,26 +78,104 @@ func TestOnlyAThreadWithAFirstPhotoHasChanges(t *testing.T) {
 	}
 }
 
-func TestAChangeOnAStateTheCopyDoesNotHaveIsAheadOfIt(t *testing.T) {
+// told are the photos links get of a thread, by what each says, and the states they are of.
+func told(t *testing.T, s *Store, commentID string) []string {
+	t.Helper()
+	comment, _ := s.Comment(commentID)
+	first, changes := comment.ToldPhotos()
+	photos := []string{}
+	if first != nil {
+		photos = append(photos, first.Says+" on "+first.Source)
+	}
+	for _, change := range changes {
+		if change.Photo.IsHeld || change.Photo.OnCopy != nil {
+			t.Errorf("links are told of %+v", change.Photo)
+		}
+		photos = append(photos, change.Photo.Says+" on "+change.Photo.Source)
+	}
+	return photos
+}
+
+func TestLinksGetPhotosOfPublishedStatesAlone(t *testing.T) {
 	t.Parallel()
+	// Each step is a state that is published, or one photographed: what the thing says on it.
+	type step struct{ says, on, published string }
 	for name, c := range map[string]struct {
-		published string
-		ahead     int
+		steps []step
+		want  []string
 	}{
-		"nothing published":              {},
-		"the copy's state":               {published: "two"},
-		"a state the copy does not have": {published: "one", ahead: 1},
+		"nothing published":                     {[]step{{says: "$10", on: "a"}, {says: "$12", on: "b"}}, []string{}},
+		"a comment on the copy":                 {[]step{{published: "a"}, {says: "$10", on: "a"}}, []string{"$10 on a"}},
+		"a draft is published as it is":         {[]step{{published: "a"}, {says: "$10", on: "a"}, {says: "$12", on: "b"}, {published: "b"}}, []string{"$10 on a", "$12 on b"}},
+		"a draft in between never goes out":     {[]step{{published: "a"}, {says: "$10", on: "a"}, {says: "$12", on: "b"}, {says: "$15", on: "c"}, {published: "c"}}, []string{"$10 on a", "$15 on c"}},
+		"another edit follows the change":       {[]step{{published: "a"}, {says: "$10", on: "a"}, {says: "$12", on: "b"}, {published: "c"}}, []string{"$10 on a"}},
+		"and the thing is taken again":          {[]step{{published: "a"}, {says: "$10", on: "a"}, {says: "$12", on: "b"}, {published: "c"}, {says: "$12", on: "c"}}, []string{"$10 on a", "$12 on c"}},
+		"it is put back before the publish":     {[]step{{published: "a"}, {says: "$10", on: "a"}, {says: "$12", on: "b"}, {says: "$10", on: "c"}, {published: "c"}}, []string{"$10 on a"}},
+		"a comment on a draft, as it was":       {[]step{{says: "$10", on: "a"}, {published: "b"}, {says: "$10", on: "b"}}, []string{"$10 on b"}},
+		"a comment on a draft that changed":     {[]step{{says: "$10", on: "a"}, {says: "$12", on: "b"}, {published: "b"}}, []string{}},
+		"a photo of a copy stays with a newer":  {[]step{{published: "a"}, {says: "$10", on: "a"}, {says: "$12", on: "b"}, {published: "b"}, {published: "c"}}, []string{"$10 on a", "$12 on b"}},
+		"an earlier draft is published at last": {[]step{{published: "a"}, {says: "$10", on: "a"}, {says: "$12", on: "b"}, {published: "c"}, {says: "$12", on: "c"}, {published: "b"}}, []string{"$10 on a", "$12 on b"}},
 	} {
 		s, _ := newStore(t)
 		page := mustOpenPage(t, s, "/x/a.html")
 		root := mustComment(t, s, page.ID, NewComment{Body: "root"})
-		first := mustSetPhoto(t, s, page.ID, root.ID, "one")
-		if c.published != "" {
-			mustAddVersion(t, s, page.ID, c.published)
+		for _, step := range c.steps {
+			if step.published != "" {
+				mustAddVersion(t, s, page.ID, step.published)
+				continue
+			}
+			photo := photoOf(step.says + step.on)
+			photo.Says, photo.Source = step.says, step.on
+			comment, _ := s.Comment(root.ID)
+			var err error
+			if comment.Photo == nil {
+				err = s.SetPhoto(page.ID, root.ID, photo)
+			} else {
+				err = s.AddChange(page.ID, root.ID, NewChange{NewPhoto: photo, After: comment.latestPhoto().ID})
+			}
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
 		}
-		change := mustAddChange(t, s, page.ID, root.ID, changeOf(first.ID, "two"))
-		if change.AheadOf != c.ahead {
-			t.Errorf("%s: ahead of %d, want %d", name, change.AheadOf, c.ahead)
+		got := told(t, s, root.ID)
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: links get %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+// The owner's own photo stays: a restyled thing says the same, and the photo is what shows how it looked.
+func TestAPhotoForLinksIsKeptBesideTheOwnersOnce(t *testing.T) {
+	t.Parallel()
+	s, _ := newStore(t)
+	page := mustOpenPage(t, s, "/x/a.html")
+	root := mustComment(t, s, page.ID, NewComment{Body: "root"})
+	first := mustSetPhoto(t, s, page.ID, root.ID, "one")
+	mustAddVersion(t, s, page.ID, "two")
+	again := changeOf(first.ID, "two")
+	again.Says = first.Says
+
+	err := s.AddChange(page.ID, root.ID, again)
+	if err != nil {
+		t.Fatal(err)
+	}
+	comment, _ := s.Comment(root.ID)
+	if comment.Photo.ID != first.ID || comment.Photo.OnCopy == nil || len(comment.Changes) != 0 {
+		t.Fatalf("kept %+v, %d changes", comment.Photo, len(comment.Changes))
+	}
+	again.Image = []byte("of another tab")
+	err = s.AddChange(page.ID, root.ID, again)
+	if !errors.Is(err, ErrPhotoTaken) {
+		t.Errorf("another tab's: %v", err)
+	}
+	err = s.DropUnusedBlobs(page.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{first.ID, comment.Photo.OnCopy.ID} {
+		_, err = s.ReadPhoto(page.ID, id)
+		if err != nil {
+			t.Errorf("photo %s: %v", id, err)
 		}
 	}
 }

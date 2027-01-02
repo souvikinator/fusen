@@ -21,10 +21,21 @@ func Clip(text string, limit int) string {
 	return string(runes[:limit-1]) + "…"
 }
 
-// StripControls removes control and bidi characters, keeping tabs.
+// IsInvisible reports characters nobody sees: format characters, and all others that Unicode says to show as nothing.
+func IsInvisible(r rune) bool {
+	return unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point)
+}
+
+// isNeeded reports the invisible characters that change how the letters around them look: the two that join or part
+// them, and the two that pick text or emoji. The signs that go in front of a number are format characters, but show.
+func isNeeded(r rune) bool {
+	return strings.ContainsRune("\u200C\u200D\uFE0E\uFE0F", r) || unicode.Is(unicode.Prepended_Concatenation_Mark, r)
+}
+
+// StripControls removes control characters, keeping tabs, and whatever could carry words that nobody sees.
 func StripControls(text string) string {
 	return strings.Map(func(r rune) rune {
-		if r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r)) {
+		if r != '\t' && (unicode.IsControl(r) || (IsInvisible(r) && !isNeeded(r))) {
 			return -1
 		}
 		return r

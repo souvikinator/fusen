@@ -10,7 +10,7 @@ import {
   tagOf,
   windowOf,
 } from '../web/overlay/photos.js';
-import { isChangeDue } from '../web/overlay/photo.js';
+import { isChangeDue, isPhotoDue } from '../web/overlay/photo.js';
 
 const photo = (shows, fields) => ({ id: shows, shows, ...fields });
 const message = (id, author, fields) => ({ id, author, ...fields });
@@ -48,6 +48,7 @@ const asked = (fields) => ({
   says: 'what',
   isGap: false,
   source: 's2',
+  isForCopy: false,
   ...fields,
 });
 const SAID = photo('one', { says: 'what', source: 's1' });
@@ -55,40 +56,59 @@ const SAID = photo('one', { says: 'what', source: 's1' });
 test('a change is asked for with what the latest photo tells', () => {
   for (const replies of [[], [message('u', 'user')]]) {
     const open = thread(replies, { photo: SAID });
-    assert.deepEqual(changeRequestOf(open, 's2'), asked());
+    assert.deepEqual(changeRequestOf(open, { source: 's2' }), asked());
   }
   const gone = photo('two', { says: '', isGap: true, source: 's2' });
   const removed = thread([], { photo: SAID, changes: [change(gone, T1)] });
-  assert.deepEqual(changeRequestOf(removed, 's3'), asked({ after: 'two', says: '', isGap: true, source: 's3' }));
+  assert.deepEqual(
+    changeRequestOf(removed, { source: 's3' }),
+    asked({ after: 'two', says: '', isGap: true, source: 's3' }),
+  );
 });
 
 test('nothing is asked while the latest photo is of the state the tab shows', () => {
   const open = thread([], { photo: SAID });
-  assert.equal(changeRequestOf(open, 's1'), null);
+  assert.equal(changeRequestOf(open, { source: 's1' }), null);
   const changed = thread([], { photo: SAID, changes: [change(photo('two', { source: 's2' }), T1)] });
-  assert.equal(changeRequestOf(changed, 's2'), null);
-  assert.equal(changeRequestOf(changed, 's1').after, 'two', 'the page is put back');
+  assert.equal(changeRequestOf(changed, { source: 's2' }), null);
+  assert.equal(changeRequestOf(changed, { source: 's1' }).after, 'two', 'the page is put back');
 });
 
 test('an answer changes nothing of what is asked', () => {
   const answeredThread = thread([answered()], { photo: SAID });
-  assert.deepEqual(changeRequestOf(answeredThread, 's2'), asked());
+  assert.deepEqual(changeRequestOf(answeredThread, { source: 's2' }), asked());
 });
 
 test('no change is asked for a resolved thread, one without a first photo, or by a tab that takes none', () => {
   const open = thread([], { photo: SAID });
-  assert.equal(changeRequestOf(open, null), null);
-  assert.equal(changeRequestOf({ ...open, status: 'resolved' }, 's2'), null);
+  assert.equal(changeRequestOf(open, { source: null }), null);
+  assert.equal(changeRequestOf({ ...open, status: 'resolved' }, { source: 's2' }), null);
   const bare = thread([answered()]);
-  assert.equal(changeRequestOf(bare, 's2'), null);
+  assert.equal(changeRequestOf(bare, { source: 's2' }), null);
+});
+
+test('a thing whose latest photo links do not get is photographed once its state is published', () => {
+  const held = photo('one', { says: 'what', source: 's1', isHeld: true });
+  const isAsked = (first, states) => changeRequestOf(thread([], { photo: first }), states).isForCopy;
+  assert.equal(isAsked(held, { source: 's2', published: 's1' }), false, 'the tab shows a draft');
+  assert.equal(isAsked(held, { source: 's2' }), false, 'nothing is published');
+  assert.equal(isAsked(held, { source: 's2', published: 's2' }), true);
+  assert.equal(isAsked({ ...held, onCopy: photo('two') }, { source: 's2', published: 's2' }), false, 'they have one');
+  assert.equal(isAsked(SAID, { source: 's2', published: 's2' }), false, 'the photo is published');
+
+  const book = photoBook();
+  const threads = [thread([], { photo: held })];
+  book.requests(threads, 1, { source: 's2', published: 's1' });
+  assert.equal(book.requests(threads, 1, { source: 's2', published: 's1' }).length, 0);
+  assert.equal(book.requests(threads, 1, { source: 's2', published: 's2' }).length, 1, 'a publish loads no page');
 });
 
 test('an answer goes with the request it answers, not with a later one of the same thread', () => {
   const book = photoBook();
-  const [stale] = book.requests([thread([], { photo: SAID })], 1, 's2');
-  const [again] = book.requests([thread([], { photo: SAID })], 2, 's2');
+  const [stale] = book.requests([thread([], { photo: SAID })], 1, { source: 's2' });
+  const [again] = book.requests([thread([], { photo: SAID })], 2, { source: 's2' });
   const changed = thread([], { photo: SAID, changes: [change(photo('two', { source: 's1' }), T2)] });
-  const [next] = book.requests([changed], 2, 's2');
+  const [next] = book.requests([changed], 2, { source: 's2' });
   assert.equal(book.answered(stale.ask), undefined, 'asked in a load that is gone');
   assert.deepEqual(book.answered(next.ask), next);
   assert.deepEqual(book.answered(again.ask), again);
@@ -112,34 +132,43 @@ test('a change is due when the thing says something else, is gone or is back', (
   }
 });
 
+test('a first photo is always due, and one for links also of a thing that is as it was', () => {
+  const unsure = now({ isSure: false });
+  assert.equal(isPhotoDue({ id: 'root', source: 's1' }, now()), true);
+  assert.equal(isPhotoDue(asked(), now()), false);
+  assert.equal(isPhotoDue(asked({ isForCopy: true }), now()), true);
+  assert.equal(isPhotoDue(asked({ isForCopy: true }), unsure), false, 'it may be another thing');
+  assert.equal(isPhotoDue(asked({ says: '', isGap: true, isForCopy: true }), GONE), true);
+});
+
 test('a tab asks for a first photo until the thread has one, and again for a change only when what it would ask differs', () => {
   const book = photoBook();
   const posted = thread([]);
-  assert.deepEqual(book.requests([posted], 1, 's2'), [], 'a comment the tab did not post');
+  assert.deepEqual(book.requests([posted], 1, { source: 's2' }), [], 'a comment the tab did not post');
   book.want('root', 's1');
-  assert.deepEqual(book.requests([], 1, 's2'), []);
-  const [first] = book.requests([posted], 1, 's2');
+  assert.deepEqual(book.requests([], 1, { source: 's2' }), []);
+  const [first] = book.requests([posted], 1, { source: 's2' });
   assert.deepEqual(first, { id: 'root', source: 's1', ask: first.ask }, 'with the state it was posted on');
   assert.deepEqual(book.answered(first.ask), first);
   assert.equal(book.answered(first.ask), undefined, 'an answer nothing was asked for');
-  assert.deepEqual(book.requests([posted], 1, 's2'), [], 'once in a load of the page');
-  const [lost] = book.requests([posted], 2, 's2');
+  assert.deepEqual(book.requests([posted], 1, { source: 's2' }), [], 'once in a load of the page');
+  const [lost] = book.requests([posted], 2, { source: 's2' });
   assert.equal(lost.id, 'root', 'again after a reload, while none has come');
   assert.equal(lost.after, undefined);
   assert.equal(lost.source, 's1', 'not the state shown now');
 
   const unchanged = thread([], { photo: SAID });
-  const [plain] = book.requests([unchanged], 2, 's2');
-  assert.deepEqual(book.requests([unchanged], 2, 's2'), []);
+  const [plain] = book.requests([unchanged], 2, { source: 's2' });
+  assert.deepEqual(book.requests([unchanged], 2, { source: 's2' }), []);
   const waiting = thread([answered()], { photo: SAID });
-  assert.deepEqual(book.requests([waiting], 2, 's2'), [], 'an answer asks nothing');
+  assert.deepEqual(book.requests([waiting], 2, { source: 's2' }), [], 'an answer asks nothing');
   const changed = thread([], { photo: SAID, changes: [change(photo('two', { source: 's1' }), T2)] });
-  const [next] = book.requests([changed], 2, 's2');
+  const [next] = book.requests([changed], 2, { source: 's2' });
   assert.equal(next.after, 'two');
   // Each answer goes with what was asked then.
   assert.deepEqual(book.answered(plain.ask), plain);
   assert.deepEqual(book.answered(next.ask), next);
-  assert.equal(book.requests([changed], 3, 's3').length, 1, 'asked again in a new load');
+  assert.equal(book.requests([changed], 3, { source: 's3' }).length, 1, 'asked again in a new load');
 });
 
 test('changes with and without an answer are counted and captioned alike', () => {

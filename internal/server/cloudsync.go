@@ -357,12 +357,14 @@ func (c *cloudSync) exchange(ctx context.Context, client *cloudflare.Client, pag
 	return req, sums, answer, err
 }
 
+// news is what the Worker hasn't heard yet. Lists too long to go together wait for the next sync, which is asked for.
 func (c *cloudSync) news(pages []string, limits config.Limits) (*cloudflare.SyncRequest, map[string][sha256.Size]byte, error) {
 	req := &cloudflare.SyncRequest{
 		Instance: c.instance, Ack: c.ack, Threads: map[string][]store.Thread{}, Places: map[string]map[string]store.Place{},
 		People: map[string][]people.Person{}, Agents: map[string]cloudflare.Agent{}, Limits: limits,
 	}
 	sums := map[string][sha256.Size]byte{}
+	size := 0
 	now := time.Now()
 	for _, pageID := range pages {
 		// The Worker takes nothing for an ended page. It is synced only for the comments left before.
@@ -370,26 +372,36 @@ func (c *cloudSync) news(pages []string, limits config.Limits) (*cloudflare.Sync
 		if ok && isExpired(record.ExpiresAt, now) {
 			continue
 		}
-		here := c.s.peopleHere(pageID)
-		if !slices.Equal(here, c.toldPeople[pageID]) {
-			req.People[pageID] = here
-		}
-		agent := c.s.workerAgent(pageID)
-		told, isTold := c.toldAgents[pageID]
-		if !isTold || agent != told {
-			req.Agents[pageID] = agent
-		}
+		c.addWhoIsHere(req, pageID)
 		lists := c.s.workerLists(pageID, c.s.store.CopyPlaces(pageID))
 		raw, err := json.Marshal(lists)
 		if err != nil {
 			return nil, nil, fmt.Errorf("cloudflare sync: %w", err)
 		}
 		sum := sha256.Sum256(raw)
-		if sum != c.pushed[pageID] {
-			req.Threads[pageID], req.Places[pageID], sums[pageID] = lists.Threads, lists.Places, sum
+		if sum == c.pushed[pageID] {
+			continue
 		}
+		size += len(raw)
+		if size > web.Limits().PageKilobytes*1024 && len(sums) > 0 {
+			c.changed()
+			continue
+		}
+		req.Threads[pageID], req.Places[pageID], sums[pageID] = lists.Threads, lists.Places, sum
 	}
 	return req, sums, nil
+}
+
+func (c *cloudSync) addWhoIsHere(req *cloudflare.SyncRequest, pageID string) {
+	here := c.s.peopleHere(pageID)
+	if !slices.Equal(here, c.toldPeople[pageID]) {
+		req.People[pageID] = here
+	}
+	agent := c.s.workerAgent(pageID)
+	told, isTold := c.toldAgents[pageID]
+	if !isTold || agent != told {
+		req.Agents[pageID] = agent
+	}
 }
 
 // noteGone marks the pages the Worker no longer has, and tells the owner's tabs of those whose mark changed, since

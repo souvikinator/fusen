@@ -1,6 +1,4 @@
 const CONTEXT_CHARS = 40;
-// How much of the text beside a rewritten spot has to be the same still, spaces aside.
-const BESIDE_CHARS = 20;
 const LABEL_CHARS = 120;
 
 const hasUniqueId = (element) =>
@@ -47,7 +45,7 @@ export function queryOrNull(doc, selector) {
 const BLOCK =
   'address,article,aside,blockquote,caption,dd,div,dl,dt,figcaption,footer,h1,h2,h3,h4,h5,h6,header,li,main,nav,ol,p,pre,section,summary,table,td,th,tr,ul';
 
-const squash = (text) => text.replaceAll(/\s+/g, '');
+export const squash = (text) => text.replaceAll(/\s+/g, '');
 
 function squashedOf(text) {
   const at = text
@@ -56,6 +54,8 @@ function squashedOf(text) {
     .toArray();
   return { text: at.map((index) => text[index]).join(''), at };
 }
+
+export const isWorded = (node) => node.nodeType === Node.TEXT_NODE && node.data.trim() !== '';
 
 // A page's code is text to the browser, but nobody reads it there.
 export const isCode = (element) => Boolean(element?.closest('script, style, template, noscript'));
@@ -109,115 +109,23 @@ function bestQuoteOffset(text, { quote, prefix = '', suffix = '' }) {
 
 export const elementOf = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement);
 
-const elementAt = (anchor, doc) => (anchor?.selector ? queryOrNull(doc, anchor.selector) : null);
-
-function locateQuote(anchor, index, leastSame = 0) {
+// The words of a comment, looked for in one element only: where most of the text that was around them still is.
+export function locateIn(element, anchor) {
   const quote = squash(anchor?.quote ?? '');
   if (quote === '') {
     return null;
   }
+  const index = textIndex(element.ownerDocument, element);
   const { text, at } = index.squashed;
-  const prefix = squash(anchor.prefix ?? '');
-  const suffix = squash(anchor.suffix ?? '');
-  const found = bestQuoteOffset(text, { quote, prefix, suffix });
+  const beside = { prefix: squash(anchor.prefix ?? ''), suffix: squash(anchor.suffix ?? '') };
+  const found = bestQuoteOffset(text, { quote, ...beside });
   const range = found ? rangeAt(index, at[found.at], at[found.at + quote.length - 1] + 1) : null;
-  if (!range) {
-    return null;
-  }
-  const isWhereItWas = Boolean(elementAt(anchor, index.doc)?.contains(range.startContainer));
-  const saved = quote.length + prefix.length + suffix.length;
-  const same = quote.length + found.score;
-  return isWhereItWas || same >= Math.min(leastSame, saved) ? { range } : null;
-}
-
-// Text of the element's own, not of a block inside it.
-function hasOwnText(element) {
-  const walker = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const block = node.parentElement.closest(BLOCK);
-    if (node.data.trim() !== '' && (block === null || block.contains(element))) {
-      return true;
-    }
-  }
-  return false;
-}
-
-const isLabelled = (element, anchor) =>
-  labelOf(element) === anchor.text && (!anchor.tag || element.localName === anchor.tag);
-
-// A clicked element is found by its label, as quoted text is by its words: first where it was, then where it moved to.
-function locateLabel(anchor, index) {
-  if (!anchor?.text) {
-    return null;
-  }
-  const there = elementAt(anchor, index.doc);
-  if (there && isLabelled(there, anchor)) {
-    return { element: there };
-  }
-  const words = locateQuote({ ...anchor, quote: anchor.text }, index);
-  for (let element = words && elementOf(words.range.startContainer); element; element = element.parentElement) {
-    if (isLabelled(element, anchor)) {
-      return { element };
-    }
-  }
-  return null;
-}
-
-// Where the text that was right before the spot ends now, and where the text that was right after it starts. Either is
-// null when that text changed too, or is on the page more than once.
-function edgesOf(anchor, { squashed: { text } }) {
-  const placeOf = (part) => (part !== '' && text.indexOf(part) === text.lastIndexOf(part) ? text.indexOf(part) : -1);
-  const prefix = squash(anchor?.prefix ?? '').slice(-BESIDE_CHARS);
-  const before = placeOf(prefix);
-  const after = placeOf(squash(anchor?.suffix ?? '').slice(0, BESIDE_CHARS));
-  return { start: before === -1 ? null : before + prefix.length, end: after === -1 ? null : after };
-}
-
-// What stands now between the text that was before the spot and the text that was after it: the spot, rewritten. With
-// nothing between them, the spot was removed.
-function locateBetween(anchor, index) {
-  const { at } = index.squashed;
-  const { start, end } = edgesOf(anchor, index);
-  const isApart = start !== null && end !== null && start < end;
-  const range = isApart ? rangeAt(index, at[start], at[end - 1] + 1) : null;
-  if (!range) {
-    return null;
-  }
-  return anchor.quote ? { range } : { element: elementOf(range.commonAncestorContainer) };
-}
-
-// The element in the spot's place, when nothing says it is another one. Text that was beside the spot and is still on
-// the page has to touch it. A quote's element has to have text of its own: one that only holds other blocks doesn't say
-// which of them the quote was in.
-function locateElement(anchor, index) {
-  const element = elementAt(anchor, index.doc);
-  if (!element || (anchor.quote && !hasOwnText(element))) {
-    return null;
-  }
-  const before = index.doc.createRange();
-  before.setStart(index.doc.body, 0);
-  before.setEndBefore(element);
-  const from = squash(before.toString()).length;
-  const to = from + squash(element.textContent).length;
-  const { start, end } = edgesOf(anchor, index);
-  const isTouching = [start, end].every((edge) => edge === null || (from <= edge && edge <= to));
-  return isTouching ? { element } : null;
+  return range ? { range } : null;
 }
 
 export const lastLineRect = (range) => [...range.getClientRects()].at(-1) ?? range.getBoundingClientRect();
 
 export const elementOfHit = (hit) => hit.element ?? elementOf(hit.range.startContainer);
-
-// The words of a comment, looked for in one element only.
-export const locateIn = (element, anchor) => locateQuote(anchor, textIndex(element.ownerDocument, element));
-
-// A comment stays with its spot by what the spot says, then by the text around it, then by its place among the page's
-// elements. A spot none of them finds is gone from the page.
-export const locate = (anchor, index) =>
-  locateQuote(anchor, index, BESIDE_CHARS) ??
-  locateLabel(anchor, index) ??
-  locateBetween(anchor, index) ??
-  locateElement(anchor, index);
 
 const pieceOf = (node, range) =>
   node.data.slice(
@@ -300,7 +208,7 @@ function ownText(element) {
   return text;
 }
 
-export function labelOf(element) {
+function labelOf(element) {
   const label = ownText(element) || element.getAttribute('alt') || element.getAttribute('aria-label') || '';
   return label.trim().slice(0, LABEL_CHARS);
 }
@@ -312,7 +220,6 @@ export function anchorOfElement(element) {
     ...textAround(around),
     selector: cssPath(element, fromBothEnds),
     text: labelOf(element),
-    tag: element.localName,
   };
 }
 

@@ -51,8 +51,8 @@ type state struct {
 	Cloudflare map[string]*Cloudflare
 	// Places and CopyPlaces map a page to its comments' places by comment id: on the page as its file is now, and on
 	// its published copy.
-	Places     map[string]map[string]Place
-	CopyPlaces map[string]map[string]Place
+	Places     pagePlaces
+	CopyPlaces pagePlaces
 
 	last time.Time
 }
@@ -75,8 +75,8 @@ func newState(format int) state {
 		Shares:     map[string]*Share{},
 		Gists:      map[string]*Gist{},
 		Cloudflare: map[string]*Cloudflare{},
-		Places:     map[string]map[string]Place{},
-		CopyPlaces: map[string]map[string]Place{},
+		Places:     pagePlaces{},
+		CopyPlaces: pagePlaces{},
 	}
 }
 

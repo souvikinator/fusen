@@ -115,11 +115,10 @@ func newView(name string, ready error) targetView {
 // the state of the page's source it is served as. inlined
 // and skipped say what packing put in and left out; a version shared again was packed before, so they are empty.
 type publishJob struct {
-	page     store.Page
-	html     []byte
-	checksum string
-	source   string
-	// fileCheck is the check of the file of source, as the copy carries it, or empty.
+	page      store.Page
+	html      []byte
+	checksum  string
+	source    string
 	fileCheck string
 	secrets   []string
 	inlined   []string
@@ -188,7 +187,6 @@ func (s *Server) numberFor(pageID string, out *store.Version) int {
 	return s.store.NextVersion(pageID)
 }
 
-// pageLocks has one lock for each page.
 type pageLocks struct {
 	mu    sync.Mutex
 	pages map[string]*sync.Mutex
@@ -209,7 +207,7 @@ func (p *pageLocks) lock(pageID string) (unlock func()) {
 	return page.Unlock
 }
 
-// lockAll locks several pages. Only one caller at a time may hold more than one, or two could wait for each other.
+// lockAll is for one caller at a time: two that each hold several pages could wait for each other.
 func (p *pageLocks) lockAll(pageIDs []string) (unlock func()) {
 	unlocks := make([]func(), 0, len(pageIDs))
 	for _, pageID := range pageIDs {
@@ -359,7 +357,7 @@ type publishRequest struct {
 	Checksum string   `json:"checksum"`
 	To       []string `json:"to"`
 	Expires  string   `json:"expires"`
-	// FileCheck is the check of the state the tab shows. It is missing where the tab could not make one.
+	// FileCheck is missing where the tab could not make one.
 	FileCheck *fileCheck `json:"fileCheck"`
 }
 
@@ -369,8 +367,7 @@ type fileCheck struct {
 	File   string `json:"file"`
 }
 
-// take keeps the check with a copy that is new and packed from the state it was made of. A version that is out already
-// keeps what it has.
+// take keeps the check only with a new copy, packed from the state the check is of.
 func (j *publishJob) take(check *fileCheck) {
 	if j.out == nil && check != nil && check.Source == j.source {
 		j.fileCheck = check.File

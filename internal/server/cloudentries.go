@@ -10,7 +10,6 @@ import (
 	"github.com/souvikinator/fusen/internal/store"
 )
 
-// entryPhoto is the kind of an entry that is the photo of the comment it targets.
 const entryPhoto = "photo"
 
 var (
@@ -72,8 +71,7 @@ func (s *Server) takeComment(ctx context.Context, client *cloudflare.Client, ent
 	return s.addGuestComment(ctx, client, entry)
 }
 
-// takePhoto keeps the photo that followed a comment through the link. It is an entry of its own, so it gives a photo
-// to a comment fusen has and never brings back one fusen deleted.
+// takePhoto never brings back a comment fusen deleted: the photo is an entry of its own.
 func (s *Server) takePhoto(ctx context.Context, client *cloudflare.Client, entry *cloudflare.Entry) error {
 	if entry.Photo == nil {
 		return errBadEntry
@@ -95,8 +93,7 @@ func (s *Server) takePhoto(ctx context.Context, client *cloudflare.Client, entry
 	return err
 }
 
-// entryPlace is the place that came with a comment on the Worker. One that can't be had is left out, and the comment
-// is then found by its words.
+// entryPlace leaves out a place that can't be had, and the comment then has no pin.
 func (s *Server) entryPlace(ctx context.Context, client *cloudflare.Client, entry *cloudflare.Entry) (sent *store.NewPlace, err error) {
 	if entry.Place == nil {
 		return sent, nil
@@ -115,7 +112,6 @@ func (s *Server) entryPlace(ctx context.Context, client *cloudflare.Client, entr
 	return sent, err
 }
 
-// entryReading is the reading an entry's place names; a place that names its file has none.
 func (s *Server) entryReading(ctx context.Context, client *cloudflare.Client, entry *cloudflare.Entry) ([]byte, error) {
 	if entry.Place.File != "" {
 		return nil, nil

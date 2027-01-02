@@ -34,14 +34,26 @@ class Refusal extends Error {
   }
 }
 
+class NoFile extends Error {
+  constructor() {
+    super('The stand-in keeps no files.');
+    this.name = 'NoFile';
+    this.status = 404;
+  }
+}
+
 export class StandIn extends EventTarget {
   #api;
-  #threads;
+  #threads = [];
   #visit;
   #editAt;
   #makeEdit;
   #tell;
   #goneWith;
+  #clicked;
+  #seeded;
+  #places = {};
+  #readings = new Map();
   #people = [];
   #agentState = 'listening';
   #lastAnswer = Promise.resolve();
@@ -50,6 +62,8 @@ export class StandIn extends EventTarget {
   #routes = {
     'GET ': () => this.#view(),
     'GET sharing': () => NOT_SHARED,
+    'GET readings': (id) => this.#readings.get(id),
+    'PUT places': (_, taken) => this.#keepPlaces(taken),
     'POST comments': (_, comment) => ({ comment: this.#post(comment) }),
     'DELETE comments': (id) => this.#remove(id),
     'POST comments resolve': (id) => this.#setStatus(id, 'resolved'),
@@ -59,26 +73,59 @@ export class StandIn extends EventTarget {
     'PUT comments photo': () => ({}),
   };
 
-  constructor({ api, threads, visit, editAt, makeEdit, tell, goneWith }) {
+  constructor({ api, threads, visit, editAt, makeEdit, tell, goneWith, clicked }) {
     super();
     this.#api = api;
-    this.#threads = structuredClone(threads);
     this.#visit = visit;
     this.#editAt = editAt;
     this.#makeEdit = makeEdit;
     this.#tell = tell;
     this.#goneWith = goneWith;
+    this.#clicked = clicked;
+    this.#seeded = this.#seed(structuredClone(threads));
   }
 
-  #view() {
+  async #view() {
+    await this.#seeded;
     return structuredClone({
       role: 'owner',
       page: PAGE,
       threads: this.#threads,
-      places: {},
+      places: this.#places,
       people: this.#people,
       agent: { state: this.#agentState, label: 'stand-in' },
     });
+  }
+
+  #keepReading(pieces) {
+    const id = `reading-${this.#readings.size + 1}`;
+    this.#readings.set(id, pieces);
+    return id;
+  }
+
+  async #seed(threads) {
+    const seeds = await Promise.all(threads.map((thread) => this.#asClicked(thread)));
+    this.#threads.unshift(...seeds);
+  }
+
+  async #asClicked(thread) {
+    const taken = await this.#clicked(thread.anchor);
+    if (!taken) {
+      return thread;
+    }
+    const { anchor, source, memory, pieces } = taken;
+    this.#places[thread.id] = { source, reading: this.#keepReading(pieces), memory };
+    return { ...thread, anchor };
+  }
+
+  // Where a thing stood is kept beside the place it had.
+  #keepPlaces({ source, reading, memories, isStood }) {
+    const id = this.#keepReading(reading);
+    for (const [comment, memory] of Object.entries(memories)) {
+      const place = { source, reading: id, memory };
+      this.#places[comment] = isStood ? { ...this.#places[comment], stood: place } : place;
+    }
+    return {};
   }
 
   #newComment(fields) {
@@ -90,11 +137,14 @@ export class StandIn extends EventTarget {
     return this.#threads.find((thread) => thread.id === id || thread.replies.some((reply) => reply.id === id));
   }
 
-  #post({ body, anchor, parentId, ask = false, private: isPrivate = false }) {
+  #post({ body, anchor, parentId, ask = false, private: isPrivate = false, place, reading }) {
     const comment = this.#newComment({ author: 'user', body, anchor, private: isPrivate });
     const thread = parentId ? this.#threadOf(parentId) : comment;
-    const place = parentId ? thread.replies : this.#threads;
-    place.push(comment);
+    const list = parentId ? thread.replies : this.#threads;
+    list.push(comment);
+    if (place) {
+      this.#places[comment.id] = { ...place, reading: this.#keepReading(reading) };
+    }
     if (ask) {
       Object.assign(comment, { status: 'sent', sentAt: comment.createdAt });
       this.dispatchEvent(new Event('asked'));
@@ -152,6 +202,7 @@ export class StandIn extends EventTarget {
     const gone = this.#goneWith(thread, id);
     if (gone.includes(thread.id)) {
       this.#threads = this.#threads.filter((other) => other !== thread);
+      delete this.#places[thread.id];
     } else {
       thread.replies = thread.replies.filter((reply) => !gone.includes(reply.id));
     }
@@ -166,13 +217,19 @@ export class StandIn extends EventTarget {
     return route ? Promise.resolve(route(id, body)) : Promise.reject(new Refusal());
   }
 
+  // The stand-in keeps no state of the page's file, so every place comes with its reading.
+  file(url) {
+    return Promise.reject(url.startsWith(`${this.#api}/sources/`) ? new NoFile() : new Refusal());
+  }
+
   // Someone opens the link, looks around and leaves a comment.
   async letVisitorIn() {
     await pause(OPENS_THE_LINK);
     this.#people = [this.#visit.person];
     this.#tell('comments');
     await pause(READS_FOR);
-    this.#threads.push({ ...this.#visit.thread, createdAt: now() });
+    const thread = await this.#asClicked({ ...this.#visit.thread, createdAt: now() });
+    this.#threads.push(thread);
     this.#tell('comments');
   }
 }

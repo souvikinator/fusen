@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -215,6 +216,29 @@ func TestAGuestsPlaceMatchesTheSharedCases(t *testing.T) {
 	}
 }
 
+func TestAPlaceOnAnotherCopyMatchesTheSharedCases(t *testing.T) {
+	t.Parallel()
+	type copyCase struct {
+		Name   string `json:"name"`
+		Copy   string `json:"copy"`
+		Place  string `json:"place"`
+		Expect struct {
+			Status  int  `json:"status"`
+			Allowed bool `json:"allowed"`
+		} `json:"expect"`
+	}
+	for _, c := range loadCases[copyCase](t, "guest-copy.json") {
+		var place *store.NewPlace
+		if c.Place != "" {
+			place = &store.NewPlace{Source: c.Place}
+		}
+		err := mayPlaceOnCopy(place, c.Copy)
+		if c.Expect.Allowed != (err == nil) || (err != nil && statusOf(err) != c.Expect.Status) {
+			t.Errorf("%s: got %v, want allowed %v or status %d", c.Name, err, c.Expect.Allowed, c.Expect.Status)
+		}
+	}
+}
+
 func TestAGuestsPhotoMatchesTheSharedCases(t *testing.T) {
 	t.Parallel()
 	type photoCase struct {
@@ -257,7 +281,7 @@ type seenThread struct {
 }
 
 func seen(comment store.Comment, viewer string) seenComment {
-	view := asGuest(comment, viewer, 0)
+	view := asGuest(comment, viewer)
 	return seenComment{ID: view.ID, Mine: view.Mine, Status: string(view.Status)}
 }
 
@@ -269,7 +293,7 @@ func loadFields(t *testing.T) []string {
 // guestKeys is the names of the fields a guest gets for comment, as sent.
 func guestKeys(t *testing.T, comment *store.Comment, viewer string) []string {
 	t.Helper()
-	data, err := json.Marshal(asGuest(*comment, viewer, 0))
+	data, err := json.Marshal(asGuest(*comment, viewer))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +375,7 @@ func pageWith(t *testing.T, threads []store.Thread) (s *Server, pageID string) {
 	}
 	add := func(comment *store.Comment, parentID string) {
 		_, err := st.AddComment(page.ID, store.NewComment{
-			ID: comment.ID, Body: "x", ParentID: parentID, Author: comment.Author,
+			ID: comment.ID, Body: cmp.Or(comment.Body, "x"), ParentID: parentID, Author: comment.Author,
 			GuestID: comment.GuestID, Private: comment.Private, Withdrawn: comment.Withdrawn,
 		})
 		if err != nil {
@@ -436,15 +460,24 @@ func (want refusalCase) check(t *testing.T, name string, err error) {
 func TestRoomForAGuestCommentMatchesTheSharedCases(t *testing.T) {
 	t.Parallel()
 	type roomCase struct {
-		Name             string         `json:"name"`
-		Viewer           string         `json:"viewer"`
-		Threads          []store.Thread `json:"threads"`
-		CommentsPerPage  int            `json:"commentsPerPage"`
-		CommentsPerGuest int            `json:"commentsPerGuest"`
-		Expect           refusalCase    `json:"expect"`
+		Name             string      `json:"name"`
+		Viewer           string      `json:"viewer"`
+		Threads          shorthand   `json:"threads"`
+		CommentsPerPage  int         `json:"commentsPerPage"`
+		CommentsPerGuest int         `json:"commentsPerGuest"`
+		Expect           refusalCase `json:"expect"`
 	}
 	for _, c := range loadCases[roomCase](t, "guest-room.json") {
-		s, pageID := pageWith(t, c.Threads)
+		raw, err := json.Marshal(c.Threads.value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var threads []store.Thread
+		err = json.Unmarshal(raw, &threads)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, pageID := pageWith(t, threads)
 		limits := config.Limits{CommentsPerPage: c.CommentsPerPage, CommentsPerGuest: c.CommentsPerGuest}
 		c.Expect.check(t, c.Name, s.mayGuestComment(place{pageID: pageID, guestID: c.Viewer}, limits, s.isHidden))
 	}
@@ -580,26 +613,6 @@ func TestIdleBucketsAreForgotten(t *testing.T) {
 	}
 }
 
-func TestAThreadsChangesMatchTheSharedCases(t *testing.T) {
-	t.Parallel()
-	type aheadCase struct {
-		Name   string       `json:"name"`
-		Copy   int          `json:"copy"`
-		Thread store.Thread `json:"thread"`
-		Expect []string     `json:"expect"`
-	}
-	for _, c := range loadCases[aheadCase](t, "guest-ahead.json") {
-		told := asGuest(c.Thread.Comment, "g1", c.Copy)
-		got := []string{told.Photo.ID}
-		for _, change := range told.Changes {
-			got = append(got, change.Photo.ID)
-		}
-		if !slices.Equal(got, c.Expect) {
-			t.Errorf("%s: photos %v, want %v", c.Name, got, c.Expect)
-		}
-	}
-}
-
 func TestWhatALinkIsToldOfTheCopyMatchesTheSharedCases(t *testing.T) {
 	t.Parallel()
 	type versionCase struct {
@@ -659,7 +672,7 @@ func TestTheAnswersAChangeNamesMatchTheSharedCases(t *testing.T) {
 	for _, c := range loadCases[answerCase](t, "guest-answers.json") {
 		shared, _ := sharedThread(&c.Thread, c.IsOwner)
 		got := []string{}
-		for _, change := range asGuest(shared.Comment, "g1", 1).Changes {
+		for _, change := range asGuest(shared.Comment, "g1").Changes {
 			got = append(got, change.Answer)
 		}
 		if !slices.Equal(got, c.Expect) {

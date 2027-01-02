@@ -127,7 +127,6 @@ export function asShown(lying, rect) {
   return shown;
 }
 
-// The part of an element that no box around it cuts away.
 export function asShownWithin(element) {
   const { boxes } = holdersOf(asOwnBox(element));
   let shown = element.getBoundingClientRect();

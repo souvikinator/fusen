@@ -69,6 +69,16 @@ what went wrong. Fix that, then press **Publish update** again to send it only t
 Turning on another place later shares the version that is already out, not changes you haven't
 published yet.
 
+## Comments and photos
+
+Wifi and Cloudflare links show the comments on the page, with
+[photos of the parts they are about](../reviewing/#before-and-after). A gist shows neither.
+
+- Links get photos only of versions you published. Photos of other versions stay on your laptop.
+- A new comment on a version you haven't published yet stays on your laptop too. It goes out when you
+  publish, unless you resolved it before.
+- When someone comments on a link, their browser takes the photo and sends it right after the comment.
+
 ## Wifi
 
 A link for people on the same network as you. Phones can scan the QR code.

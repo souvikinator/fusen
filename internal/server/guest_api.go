@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -201,25 +203,7 @@ type guestComment struct {
 	ResolvedAt *store.Time         `json:"resolvedAt,omitempty"`
 	Mine       bool                `json:"mine"`
 	Photo      *store.Photo        `json:"photo,omitempty"`
-	Changes    []guestChange       `json:"changes,omitempty"`
-}
-
-// guestChange is a change of a thread as a guest receives it.
-type guestChange struct {
-	Photo     store.Photo `json:"photo"`
-	Answer    string      `json:"answer,omitempty"`
-	CreatedAt store.Time  `json:"createdAt"`
-}
-
-// changesOn are the changes a link to the copy of this number is told of: one ahead of it shows what it doesn't have.
-func changesOn(changes []store.Change, copyNumber int) []guestChange {
-	var told []guestChange
-	for _, change := range changes {
-		if change.AheadOf == 0 || change.AheadOf < copyNumber {
-			told = append(told, guestChange{Photo: change.Photo, Answer: change.Answer, CreatedAt: change.CreatedAt})
-		}
-	}
-	return told
+	Changes    []store.Change      `json:"changes,omitempty"`
 }
 
 type guestThread struct {
@@ -228,8 +212,7 @@ type guestThread struct {
 	Replies []guestComment `json:"replies"`
 }
 
-// asGuest is comment as viewer gets it on a link to the copy of this number.
-func asGuest(comment store.Comment, viewer string, copyNumber int) guestComment {
+func asGuest(comment store.Comment, viewer string) guestComment {
 	status := store.CommentPosted
 	if comment.Status == store.CommentResolved {
 		status = store.CommentResolved
@@ -248,12 +231,11 @@ func asGuest(comment store.Comment, viewer string, copyNumber int) guestComment 
 		ResolvedAt: comment.ResolvedAt,
 		Mine:       viewer != "" && comment.GuestID == viewer,
 		Photo:      comment.Photo,
-		Changes:    changesOn(comment.Changes, copyNumber),
+		Changes:    comment.Changes,
 	}
 }
 
-// withoutUntold are the changes with no name of an answer that the replies don't have. The change itself is on the
-// page for all to see.
+// withoutUntold drops the name of an answer the replies don't have: the name alone would tell of a private one.
 func withoutUntold(changes []store.Change, replies []store.Comment) []store.Change {
 	told := slices.Clone(changes)
 	for i := range told {
@@ -265,8 +247,8 @@ func withoutUntold(changes []store.Change, replies []store.Comment) []store.Chan
 	return told
 }
 
-// sharedThread is what of a thread may leave the laptop, for a link on the wifi or for the Worker: nothing of one that
-// is not published yet. withPrivate is for the owner's phone.
+// sharedThread is what of a thread may leave the laptop: nothing of one that is not published yet, and no photo of a
+// state that never was. withPrivate is for the owner's phone.
 func sharedThread(thread *store.Thread, withPrivate bool) (store.Thread, bool) {
 	if thread.IsHeld || (!withPrivate && thread.Private) {
 		return store.Thread{}, false
@@ -277,6 +259,7 @@ func sharedThread(thread *store.Thread, withPrivate bool) (store.Thread, bool) {
 			public.Replies = append(public.Replies, forPublic(thread.Replies[i]))
 		}
 	}
+	public.Photo, public.Changes = thread.ToldPhotos()
 	if !withPrivate {
 		public.Changes = withoutUntold(public.Changes, public.Replies)
 	}
@@ -295,8 +278,6 @@ func (s *Server) sharedThreads(pageID string, withPrivate bool) []store.Thread {
 	return threads
 }
 
-// A seenVersion is what a link is told of the copy it shows. Source and FileCheck are what a tab needs to tell whether
-// its reading is the file's.
 type seenVersion struct {
 	Number    int        `json:"number"`
 	CreatedAt store.Time `json:"createdAt"`
@@ -317,15 +298,15 @@ func forPublic(comment store.Comment) store.Comment {
 	return comment
 }
 
-func (s *Server) guestThreads(pageID, viewer string, copyNumber int) []guestThread {
+func (s *Server) guestThreads(pageID, viewer string) []guestThread {
 	public := s.sharedThreads(pageID, false)
 	threads := make([]guestThread, 0, len(public))
 	for _, thread := range public {
 		view := guestThread{
-			guestComment: asGuest(thread.Comment, viewer, copyNumber), Replies: make([]guestComment, 0, len(thread.Replies)),
+			guestComment: asGuest(thread.Comment, viewer), Replies: make([]guestComment, 0, len(thread.Replies)),
 		}
 		for _, reply := range thread.Replies {
-			view.Replies = append(view.Replies, asGuest(reply, viewer, copyNumber))
+			view.Replies = append(view.Replies, asGuest(reply, viewer))
 		}
 		threads = append(threads, view)
 	}
@@ -348,7 +329,7 @@ func (s *Server) guestView(r *http.Request) (any, error) {
 	viewer := s.guestID(r)
 	return map[string]any{
 		pageKey:    map[string]any{"id": page.ID, "title": page.Title},
-		"threads":  s.guestThreads(page.ID, viewer, version.Number),
+		"threads":  s.guestThreads(page.ID, viewer),
 		"places":   s.guestPlaces(page.ID),
 		"people":   s.peopleSeen(page.ID, people.KeyOf(viewer)),
 		"agent":    agentView{State: sessions.Offline},
@@ -398,6 +379,25 @@ func (s *Server) charge(pageID, viewer string, limits config.Limits) error {
 
 var errGuestAsk = errorf(http.StatusForbidden, "only the owner asks the agent")
 
+var errOtherCopy = errorf(http.StatusConflict, "the page was updated; click the part again to comment on it")
+
+// mayPlaceOnCopy refuses a place from a tab that still shows an older copy. A copy that names no state can't tell.
+func mayPlaceOnCopy(place *store.NewPlace, copySource string) error {
+	if place != nil && copySource != "" && place.Source != copySource {
+		return errOtherCopy
+	}
+	return nil
+}
+
+func (s *Server) guestPlace(pageID string, req *commentRequest) (*store.NewPlace, error) {
+	sent, err := s.placeOn(pageID, req)
+	if err != nil {
+		return nil, err
+	}
+	latest, _ := s.store.LatestVersion(pageID)
+	return sent, mayPlaceOnCopy(sent, latest.Source)
+}
+
 func (s *Server) guestComment(r *http.Request) (any, error) {
 	var req guestCommentRequest
 	err := decode(r, &req)
@@ -419,7 +419,7 @@ func (s *Server) guestComment(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	sent, err := s.placeOn(share.PageID, &req.commentRequest)
+	sent, err := s.guestPlace(share.PageID, &req.commentRequest)
 	if err != nil {
 		return nil, err
 	}
@@ -442,8 +442,7 @@ func (s *Server) guestComment(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A comment made through a link is never ahead of the copy.
-	return map[string]any{commentKey: asGuest(comment, viewer, 0)}, nil
+	return map[string]any{commentKey: asGuest(comment, viewer)}, nil
 }
 
 type place struct {
@@ -454,7 +453,11 @@ type place struct {
 
 func (s *Server) mayGuestComment(at place, limits config.Limits, hidden func(*store.Comment) bool) error {
 	all, own := s.countGuestComments(at.pageID, at.guestID)
-	if all >= limits.CommentsPerPage {
+	told, err := json.Marshal(s.workerLists(at.pageID, s.store.CopyPlaces(at.pageID)))
+	if err != nil {
+		return fmt.Errorf("size of the comments on %s: %w", at.pageID, err)
+	}
+	if all >= limits.CommentsPerPage || len(told) >= web.Limits().PageKilobytes*1024 {
 		return errorf(http.StatusTooManyRequests, "this page has too many comments to take more")
 	}
 	if own >= limits.CommentsPerGuest {
@@ -565,8 +568,18 @@ func guestName(name string) string {
 	if len(runes) > maxRunes {
 		clean = string(runes[:maxRunes])
 	}
-	if clean == "" {
+	if clean == "" || isTakenName(clean) {
 		return "Guest"
 	}
 	return clean
+}
+
+func isTakenName(name string) bool {
+	seen := strings.Map(func(r rune) rune {
+		if plain.IsInvisible(r) {
+			return -1
+		}
+		return r
+	}, name)
+	return slices.Contains(web.Limits().TakenNames, strings.ToLower(strings.TrimSpace(seen)))
 }

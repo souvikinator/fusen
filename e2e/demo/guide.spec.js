@@ -50,6 +50,10 @@ test('a visitor drops a pin, asks, sees the edit and meets a teammate', async ({
   const { problems, report } = await open(page);
   const count = page.locator('.guide .count');
   await expect(count).toHaveText('0 of 4');
+  const pins = page.getByRole('button', { name: /^Comment \d+$/ });
+  await expect(pins).toHaveCount(2);
+  const marked = page.locator('.pin:is(.changed, .removed, .unsure)');
+  await expect(marked, 'nothing has changed yet').toHaveCount(0);
 
   await page.getByRole('button', { name: 'Comment (C)' }).click();
   await report.locator('#p99 .big').click();

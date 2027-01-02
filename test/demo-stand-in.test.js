@@ -7,15 +7,23 @@ const API = '/demo';
 const LONG_ENOUGH = 60_000;
 const PART = { selector: '#p99' };
 const EDIT = { part: 'p99', say: 'Added what normal is.' };
+// What a tab takes of the thing under a click: where it points, the place, and the reading it lies in.
+const TAKEN = {
+  anchor: { ...PART, said: 'k3y' },
+  source: 'report',
+  memory: { from: 0, to: 1 },
+  pieces: ['99th percentile'],
+};
 
-function setUp(t) {
+function setUp(t, threads = []) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const made = [];
   const news = [];
   const standIn = new StandIn({
     api: API,
-    threads: [],
-    visit: { person: { key: 'maya', name: 'Maya' }, thread: { id: 'hers', body: 'Why?', replies: [] } },
+    threads,
+    visit: { person: { key: 'maya', name: 'Maya' }, thread: { id: 'hers', body: 'Why?', anchor: PART, replies: [] } },
+    clicked: (anchor) => Promise.resolve(anchor.selector === PART.selector ? TAKEN : null),
     editAt: () => (made.includes(EDIT.part) ? null : EDIT),
     makeEdit({ part }) {
       made.push(part);
@@ -114,7 +122,7 @@ test('someone who opens the link shows up and comments', async (t) => {
   void standIn.letVisitorIn();
   await letTimePass(t);
   assert.deepEqual(news, ['comments', 'comments']);
-  const { people, threads } = await view();
+  const { people, threads, places } = await view();
   assert.deepEqual(
     people.map((person) => person.name),
     ['Maya'],
@@ -123,6 +131,50 @@ test('someone who opens the link shows up and comments', async (t) => {
     threads.map((thread) => thread.body),
     ['Why?'],
   );
+  assert.equal(places.hers.source, TAKEN.source);
+});
+
+test('a teammate’s comment has what their tab took at the click, and a reading the page can get', async (t) => {
+  const gone = { id: 'gone', body: 'On what is not there', anchor: { selector: '#nothing' }, replies: [] };
+  const { standIn, view } = setUp(t, [{ id: 'theirs', body: 'Fine?', anchor: PART, replies: [] }, gone]);
+  const { threads, places } = await view();
+  assert.deepEqual(
+    threads.map(({ anchor }) => anchor),
+    [TAKEN.anchor, gone.anchor],
+  );
+  assert.deepEqual(Object.keys(places), ['theirs']);
+  assert.deepEqual(places.theirs.memory, TAKEN.memory);
+  assert.deepEqual(await standIn.answer('GET', `${API}/readings/${places.theirs.reading}`), TAKEN.pieces);
+});
+
+test('your comment keeps its place, then the one the page takes after an edit, and where it stood', async (t) => {
+  const { standIn, view, post } = setUp(t);
+  const place = { source: 'report', memory: { from: 2, to: 3 } };
+  const { id } = await post({ body: 'Nice', anchor: PART, place, reading: ['before'] });
+  const first = await view();
+  assert.deepEqual(first.places[id].memory, place.memory);
+
+  const again = { source: 'report+p99', reading: ['after'], memories: { [id]: { from: 4, to: 5 } } };
+  await standIn.answer('PUT', `${API}/places`, again);
+  const second = await view();
+  assert.equal(second.places[id].source, again.source);
+  assert.deepEqual(await standIn.answer('GET', `${API}/readings/${second.places[id].reading}`), ['after']);
+
+  const stood = { source: 'report+p99+mins', reading: ['gone'], memories: { [id]: { stood: 4 } }, isStood: true };
+  await standIn.answer('PUT', `${API}/places`, stood);
+  const third = await view();
+  assert.equal(third.places[id].source, again.source);
+  assert.equal(third.places[id].stood.source, stood.source);
+
+  await standIn.answer('DELETE', `${API}/comments/${id}`);
+  const last = await view();
+  assert.deepEqual(last.places, {});
+});
+
+test('no state of the file is kept, so a place always comes with its reading', async (t) => {
+  const { standIn } = setUp(t);
+  await assert.rejects(standIn.file(`${API}/sources/report`), { status: 404 });
+  await assert.rejects(standIn.file(`${API}/download`), { status: 409 });
 });
 
 test('what only fusen itself can do is refused with a reason', async (t) => {

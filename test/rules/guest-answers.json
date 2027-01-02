@@ -11,13 +11,15 @@
       "changes": [
         {
           "photo": {
-            "id": "one"
+            "id": "one",
+            "says": "one"
           },
           "answer": "c_2"
         },
         {
           "photo": {
-            "id": "two"
+            "id": "two",
+            "says": "two"
           },
           "answer": "c_3"
         }
@@ -48,7 +50,8 @@
       "changes": [
         {
           "photo": {
-            "id": "one"
+            "id": "one",
+            "says": "one"
           },
           "answer": "c_2"
         }
@@ -75,7 +78,8 @@
       "changes": [
         {
           "photo": {
-            "id": "one"
+            "id": "one",
+            "says": "one"
           },
           "answer": "c_2"
         }

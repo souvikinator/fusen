@@ -11,6 +11,7 @@ import {
   HttpError,
   mayAdd,
   mayJoin,
+  mayPlace,
   namedBlobs,
   ofCopy,
   parentOf,
@@ -20,10 +21,10 @@ import {
   versionSeen,
   writeBuckets,
 } from '../web/worker/rules.js';
-import aheadCases from './rules/guest-ahead.json' with { type: 'json' };
 import answerCases from './rules/guest-answers.json' with { type: 'json' };
 import anchorCases from './rules/guest-anchor.json' with { type: 'json' };
 import askCases from './rules/guest-asks.json' with { type: 'json' };
+import copyCases from './rules/guest-copy.json' with { type: 'json' };
 import countCases from './rules/guest-count.json' with { type: 'json' };
 import guestFields from './rules/guest-fields.json' with { type: 'json' };
 import limitCases from './rules/guest-limit.json' with { type: 'json' };
@@ -124,22 +125,6 @@ test('a guest sees what they see on the wifi link', () => {
   }
 });
 
-test('a guest is told a thread’s changes like on the wifi link', () => {
-  for (const { name, copy, thread, expect } of aheadCases) {
-    for (const isOwner of [false, true]) {
-      const [seen] = forViewer([thread], 'g1', isOwner, copy);
-      const photos = [seen.photo, ...(seen.changes ?? []).map((change) => change.photo)];
-      assert.deepEqual(
-        photos.map(({ id }) => id),
-        expect,
-        name,
-      );
-      const fields = new Set((seen.changes ?? []).flatMap((change) => Object.keys(change)));
-      assert.equal(fields.has('aheadOf') || fields.has('source'), false, name);
-    }
-  }
-});
-
 test('a guest gets exactly the shared fields', () => {
   const worked = new Set(['mine']);
   const copied = guestFields.filter((field) => !worked.has(field));
@@ -169,7 +154,7 @@ test('a guest gets exactly the shared fields', () => {
     isHeld: true,
     replies: [{ id: 'c_2', author: 'user', createdAt: at }],
   };
-  const [seen] = forViewer([everything], 'g1', false, 2);
+  const [seen] = forViewer([everything], 'g1', false);
   assert.deepEqual(Object.keys(seen).toSorted(byName), [...guestFields, 'replies'].toSorted(byName));
 });
 
@@ -181,6 +166,25 @@ test('a guest’s place is checked like on the wifi link', () => {
     });
     assert.deepEqual({ status, kept: kept !== null }, { status: expect.status ?? 0, kept: Boolean(expect.kept) }, name);
   }
+});
+
+test('a guest’s place on another copy is refused like on the wifi link', () => {
+  for (const { name, copy, place, expect } of copyCases) {
+    const status = refusal(() => mayPlace(place && { source: place }, copy));
+    assert.equal(status, expect.allowed ? 0 : expect.status, name);
+  }
+});
+
+test('a reply takes no place of its own, as on the laptop', () => {
+  const parent = { thread: { id: 'c_1' } };
+  assert.equal(
+    refusal(() => mayPlace({ source: 'one' }, 'one', parent)),
+    400,
+  );
+  assert.equal(
+    refusal(() => mayPlace(null, 'one', parent)),
+    0,
+  );
 });
 
 test('a guest’s photo is checked like on the wifi link', () => {
@@ -214,11 +218,17 @@ test('guest comments are counted like on the wifi link', () => {
 test('a guest has the same room to comment as on the wifi link', () => {
   for (const { name, viewer, threads, expect, ...limits } of roomCases) {
     assert.deepEqual(
-      refused(() => mayAdd(threads, viewer, limits)),
+      refused(() => mayAdd({ threads: expand(threads), places: {} }, viewer, limits)),
       expect,
       name,
     );
   }
+});
+
+test('where comments are on the page takes room too', () => {
+  const places = { c_1: { source: 'one', file: 'one', memory: { words: 'a'.repeat(8 * 1024 * 1024) } } };
+  const got = refused(() => mayAdd({ threads: [], places }, 'ana', { commentsPerPage: 100, commentsPerGuest: 100 }));
+  assert.equal(got.status, 429);
 });
 
 test('a guest may open as many tabs as on the wifi link', () => {
@@ -282,7 +292,7 @@ test('a guest’s photo is of the copy the link shows, like on the wifi link', (
 
 test('a change names no answer a link isn’t told of, like on the wifi link', () => {
   for (const { name, isOwner, thread, expect } of answerCases) {
-    const [seen] = forViewer([thread], 'g1', isOwner, 1);
+    const [seen] = forViewer([thread], 'g1', isOwner);
     const answers = seen.changes.map((change) => change.answer ?? '');
     assert.deepEqual(answers, expect, name);
   }

@@ -32,13 +32,12 @@ import {
   hashOf,
   HttpError,
   imageType,
-  isOfCopy,
   isSameText,
   LIMITS,
   mayAdd,
   mayJoin,
+  mayPlace,
   merge,
-  messagesIn,
   namedBlobs,
   shouldHearVersion,
   newCookie,
@@ -712,13 +711,12 @@ export class Pages extends DurableObject {
   shownTo(page, viewer) {
     const inbox = inboxOf(this.sql, page.id);
     const lists = { threads: merge(JSON.parse(page.threads), inbox), places: placesOf(this.sql, page.id), inbox };
-    const copy = { version: page.version, source: page.source };
-    return viewOf(lists, { viewer, isOwner: this.isOwner(page, viewer), ...copy });
+    return viewOf(lists, { viewer, isOwner: this.isOwner(page, viewer) });
   }
 
   guestBlob(page, viewer, kind, id) {
     const { threads, places } = this.shownTo(page, viewer);
-    const named = namedBlobs(messagesIn(threads), Object.values(places));
+    const named = namedBlobs(threads, Object.values(places));
     const data = named[kind].includes(id) && this.blob(page.id, kind, id);
     if (!data) {
       throw new HttpError(404, 'not found');
@@ -762,20 +760,21 @@ export class Pages extends DurableObject {
 
   async post(writer, input) {
     const sent = placeSent(input);
-    // A place that names its file has no reading to keep.
     const keptAs = sent?.reading && { readingId: await blobId(sent.reading) };
     return this.add(writer, input, sent && { ...sent, ...keptAs });
   }
 
   add(writer, input, sent) {
     const { page, viewer, threads, isOwner } = writer;
-    // Asked again after the waiting: the link may have ended meanwhile, and nothing is stored for an ended one.
-    this.pageAt(page.token);
-    mayAdd(threads, isOwner ? null : viewer, this.limits());
+    // Asked again after the waiting: the link may have ended meanwhile, and nothing is stored for an ended one. The
+    // copy may be another one by now, too.
+    const { source } = this.pageAt(page.token);
+    mayAdd({ threads, places: placesOf(this.sql, page.id) }, isOwner ? null : viewer, this.limits());
     const { isAsked, isPrivate } = askOf(input, isOwner);
     const body = cleanBody(input.body);
     const anchor = cleanAnchor(input.anchor);
     const parent = parentOf(threads, input.parentId, isOwner);
+    mayPlace(sent, source, parent);
     this.charge(writer);
     const now = new Date().toISOString();
     const comment = {
@@ -796,9 +795,8 @@ export class Pages extends DurableObject {
     return asGuest(comment, viewer);
   }
 
-  // A place from a tab that still shows an older copy is not kept: nobody would be told of it, and fusen drops it.
   placed(page, comment, sent) {
-    if (!sent || !isOfCopy(sent, page.source)) {
+    if (!sent) {
       return comment;
     }
     const { source, memory, file, readingId, reading } = sent;
@@ -859,6 +857,7 @@ export class Pages extends DurableObject {
         this.drop(comment, plan.withdraw !== null);
       }
       this.sql.exec('UPDATE pages SET revision = revision + 1 WHERE id = ?', page.id);
+      dropUnnamedBlobs(this.sql, page.id);
     });
     this.inboxChanged(page.id);
   }

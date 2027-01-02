@@ -51,6 +51,22 @@ export function pinsOf(review) {
     return review.thread(body);
   };
 
+  // Selects words of one line by dragging over them, and comments on the selection.
+  const commentOnWords = async (selector, words, body) => {
+    await frame.locator(selector).scrollIntoViewIfNeeded();
+    const box = await wordBox(selector, words);
+    const line = box.y + box.height / 2;
+    await page.mouse.move(box.x + 1, line);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 1, line, { steps: 5 });
+    await page.mouse.up();
+    await page.locator('.bubble').click();
+    await review.send(body, 'Comment');
+    await expect(review.card).toHaveCount(0);
+    await page.mouse.move(1, 1);
+    return review.thread(body);
+  };
+
   const expectPinAt = (number, placeOf, give = GIVE) =>
     expect(async () => {
       const [point, place] = [await pointOf(number), await placeOf()];
@@ -71,5 +87,5 @@ export function pinsOf(review) {
     await page.mouse.move(1, 1);
   };
 
-  return { boxOf, wordBox, pointOf, commentAt, expectPinAt, expectPinIn, pickFromList };
+  return { boxOf, wordBox, pointOf, commentAt, commentOnWords, expectPinAt, expectPinIn, pickFromList };
 }

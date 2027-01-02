@@ -7,16 +7,16 @@ const PAGE = `<!doctype html><title>Latency RCA</title>
 async function reportWithTwoComments(site) {
   site.write('report.html', PAGE);
   const review = await site.open('report.html');
-  const plain = await review.post({ body: 'Show p95 too', anchor: { selector: '#first' } });
-  const other = await review.post({ body: 'Which pool?', anchor: { selector: '#second' } });
+  const plain = await review.leave('Show p95 too', { on: '#first', mode: 'Comment' });
+  const other = await review.leave('Which pool?', { on: '#second', mode: 'Comment' });
   return { review, plain, other };
 }
 
 test('the waiting agent takes the ask, and its answer is announced', async ({ site, agent, page }) => {
   site.write('report.html', PAGE);
   const review = await site.open('report.html');
-  await review.post({ body: 'Show p95 too', anchor: { selector: '#first' } });
-  const ask = await review.post({ body: 'Name the service', ask: true, anchor: { selector: '#second' } });
+  await review.leave('Show p95 too', { on: '#first', mode: 'Comment' });
+  const ask = await review.leave('Name the service', { on: '#second' });
   const comments = page.getByRole('button', { name: /^Comments/ });
   const toast = page.locator('.toast');
 

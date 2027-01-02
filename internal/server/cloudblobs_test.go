@@ -42,8 +42,8 @@ func TestAPublishSendsWhatItsListsNameBeforeThem(t *testing.T) {
 	id := h.open("plan.html", "<p>Total</p>")
 	source := h.liveSource(id)
 	placed := h.postPlaced(id, source)
-	h.putPhoto(id, placed, photoBody(webpImage))
-	h.postChange(id, placed, changeBody(h.photoOf(id, placed).ID, source, jpegImage))
+	h.putPhoto(id, placed, photoOn(source, webpImage))
+	h.postChange(id, placed, changeBody(h.photoOf(id, placed).ID, "a draft", jpegImage))
 	h.ownerPosts(id, private(placedOn(source, "secret")))
 
 	status, out := h.publish(id, targetCloudflare)
@@ -57,8 +57,14 @@ func TestAPublishSendsWhatItsListsNameBeforeThem(t *testing.T) {
 		if meta["source"] != source || len(places) != 1 || places[placed] == nil {
 			t.Errorf("source %v, places %v", meta["source"], places)
 		}
-		if len(worker.blobs) != 3 {
-			t.Errorf("the Worker has %d files, want the reading and the photos of the public thread", len(worker.blobs))
+		if len(worker.blobs) != 1 {
+			t.Errorf("the Worker has %d files, want the reading of the public thread", len(worker.blobs))
+		}
+	})
+	h.syncs()
+	worker.seen(func() {
+		if len(worker.blobs) != 2 {
+			t.Errorf("the Worker has %d files, want the reading and the photo of the published state", len(worker.blobs))
 		}
 	})
 }
@@ -98,6 +104,34 @@ func TestASyncSendsWhatItsListsNameBeforeThem(t *testing.T) {
 			t.Errorf("places %+v, threads %+v", worker.places[id], worker.pushed[id])
 		}
 	})
+}
+
+// The Worker reads no request over 32 MB, so many long pages sent in one would end all syncing.
+func TestLongPagesAreSentInRequestsOfTheirOwn(t *testing.T) {
+	t.Parallel()
+	h, worker, first := onCloudflare(t)
+	second := h.open("notes.html", "<p>Notes</p>")
+	status, _ := h.publish(second, targetCloudflare)
+	if status != http.StatusOK {
+		t.Fatalf("publish: %d", status)
+	}
+	h.syncs()
+	for _, id := range []string{first, second} {
+		_, err := h.server.store.AddComment(id, store.NewComment{Body: strings.Repeat("a", 5<<20)})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	sent := func() int { return len(worker.lastPushed(first)) + len(worker.lastPushed(second)) }
+
+	h.syncs()
+	if sent() != 1 || len(h.server.cloudSync.changes) != 1 {
+		t.Fatalf("%d of 2 pages sent at once, %d syncs to follow", sent(), len(h.server.cloudSync.changes))
+	}
+	h.syncs()
+	if sent() != 2 {
+		t.Errorf("%d of 2 pages sent after the next", sent())
+	}
 }
 
 func TestAPageTheWorkerLacksAFileOfIsSentAgain(t *testing.T) {

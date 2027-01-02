@@ -25,6 +25,7 @@ import { BUBBLE_HEIGHT } from '../web/overlay/styles.js';
 import { firstLine } from '../web/overlay/markdown.js';
 import deletionCases from './rules/deletions.json' with { type: 'json' };
 import {
+  anchorToShow,
   agentOnThread,
   agentStatus,
   authorLabel,
@@ -735,8 +736,9 @@ test('the Comment button is in the window while any of the selected text is', ()
   assert.ok(away < 300, 'text that is scrolled away keeps it');
 });
 
-const spotsOf = ({ points = {}, gone = [], away = [], marks = {} } = {}) => ({
+const spotsOf = ({ points = {}, placeless = [], gone = [], away = [], marks = {} } = {}) => ({
   points,
+  placeless: new Set(placeless),
   gone: new Set(gone),
   away: new Set(away),
   marks: new Map(Object.entries(marks)),
@@ -762,6 +764,14 @@ test('a spot that the page can’t find is told apart from one that is hidden on
   assert.equal(spotNote(onText, spotsOf({ points: { c_1: { x: 1, y: 2 } } })), null);
   assert.equal(spotNote(onPage, lost), null, 'a comment on the page as a whole has no spot');
   assert.equal(spotChange(onPage, lost), '');
+});
+
+test('a comment whose spot was never saved says so quietly: nothing broke', () => {
+  const onElement = { id: 'c_1', anchor: { selector: '#chart' } };
+  const placeless = spotsOf({ points: { c_1: null }, placeless: ['c_1'] });
+  assert.deepEqual(spotNote(onElement, placeless), quiet('Its spot on the page wasn’t saved'));
+  assert.equal(spotChange(onElement, placeless), 'Its spot on the page wasn’t saved');
+  assert.equal(spotNote({ id: 'c_1', anchor: null }, placeless), null, 'a comment on the page as a whole');
 });
 
 test('a spot on another screen, and one that changed, say so whether or not they are in sight', () => {
@@ -927,4 +937,13 @@ test('Escape closes the big view of a thread’s photos before the thread, and c
   assert.equal(uiReducer(open, { type: 'closeBig' }).openId, 'c1');
   assert.equal(uiReducer(open, { type: 'togglePopover', id: 'c2' }).bigChange, null);
   assert.equal(uiReducer(open, { type: 'closePopovers' }).bigChange, null);
+});
+
+test('only the owner’s comments and one’s own say which buttons to press again', () => {
+  const anchor = { selector: '#total', opens: ['#send'] };
+  assert.deepEqual(anchorToShow({ author: 'user', anchor }), anchor);
+  assert.deepEqual(anchorToShow({ author: 'guest', mine: true, anchor }), anchor);
+  assert.deepEqual(anchorToShow({ author: 'guest', anchor }), { ...anchor, opens: undefined });
+  assert.deepEqual(anchorToShow({ author: 'guest', mine: false, anchor }), { ...anchor, opens: undefined });
+  assert.equal(anchorToShow({ author: 'guest', anchor: null }), null);
 });

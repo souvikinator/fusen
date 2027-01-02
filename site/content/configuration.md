@@ -70,14 +70,16 @@ A guest who opens one tab too many is asked to close one. Their other tabs stay 
 
 ## Files in ~/.fusen
 
-| File                               | Holds                                                    |
-| ---------------------------------- | -------------------------------------------------------- |
-| `pages/<page-id>/page.json`        | One page, with its threads and links                     |
-| `pages/<page-id>/versions/`        | The page's published copies                              |
-| `key`                              | The owner key that proves it's you. Readable only by you |
-| `settings.json`                    | [Your settings](#settingsjson)                           |
-| `cloudflare.json`                  | Your Worker                                              |
-| `credentials.json`                 | Your Cloudflare and GitHub logins. Readable only by you  |
-| `update.json`                      | The latest release fusen saw                             |
-| `update-status.json`, `update.log` | The last update                                          |
-| `server.log`                       | fusen's log                                              |
+| File                                    | Holds                                                             |
+| --------------------------------------- | ----------------------------------------------------------------- |
+| `pages/<page-id>/page.json`             | One page, with its threads and links                              |
+| `pages/<page-id>/versions/`             | The page's published copies                                       |
+| `pages/<page-id>/photos/`               | Photos of the parts people commented on                           |
+| `pages/<page-id>/readings/`, `sources/` | The page's text and earlier files, so pins find their place again |
+| `key`                                   | The owner key that proves it's you. Readable only by you          |
+| `settings.json`                         | [Your settings](#settingsjson)                                    |
+| `cloudflare.json`                       | Your Worker                                                       |
+| `credentials.json`                      | Your Cloudflare and GitHub logins. Readable only by you           |
+| `update.json`                           | The latest release fusen saw                                      |
+| `update-status.json`, `update.log`      | The last update                                                   |
+| `server.log`                            | fusen's log                                                       |
