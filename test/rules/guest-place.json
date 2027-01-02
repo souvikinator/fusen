@@ -40,6 +40,18 @@
     "expect": { "status": 413 }
   },
   {
+    "name": "a memory as deep as they get",
+    "place": { "source": "one", "memory": { "groups": [[0, 1]] } },
+    "reading": [],
+    "expect": { "kept": true }
+  },
+  {
+    "name": "a memory of boxes in boxes",
+    "place": { "source": "one", "memory": { "groups": [[[[0]]]] } },
+    "reading": [],
+    "expect": { "status": 400 }
+  },
+  {
     "name": "a reading that is no list",
     "place": { "source": "one", "memory": {} },
     "reading": "Total",

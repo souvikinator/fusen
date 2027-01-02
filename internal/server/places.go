@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -101,15 +102,35 @@ func fileInState(file, source string) ([]byte, error) {
 	return html, err
 }
 
-// checkMemory checks how a thing is remembered as far as a server can: that it is an object, and not too long to keep.
+// checkMemory checks how a thing is remembered as far as a server can: that it is an object, and neither too long nor too
+// deep to keep.
 func checkMemory(memory json.RawMessage) error {
 	if len(memory) > web.Limits().PlaceKilobytes*1024 {
 		return errorf(http.StatusRequestEntityTooLarge, "the place is too long")
 	}
-	if !isObject(memory) {
+	if !isObject(memory) || !isWithinLevels(web.Limits().PlaceLevels, memory) {
 		return errBadPlace
 	}
 	return nil
+}
+
+// isWithinLevels reports whether no list or object of some JSON lies deeper than levels in the others.
+func isWithinLevels(levels int, raw json.RawMessage) bool {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	level := 0
+	for level <= levels {
+		token, err := decoder.Token()
+		if err != nil {
+			return errors.Is(err, io.EOF)
+		}
+		switch token {
+		case json.Delim('{'), json.Delim('['):
+			level++
+		case json.Delim('}'), json.Delim(']'):
+			level--
+		}
+	}
+	return false
 }
 
 func isObject(raw json.RawMessage) bool {

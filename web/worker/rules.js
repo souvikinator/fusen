@@ -219,7 +219,14 @@ function readingBytes(reading) {
   return bytes;
 }
 
+const isWithinLevels = (levels, value) =>
+  !(value instanceof Object) ||
+  (levels > 0 && Object.values(value).every((inner) => isWithinLevels(levels - 1, inner)));
+
 function checkMemory(memory) {
+  if (!isWithinLevels(limits.placeLevels, memory)) {
+    throw badPlace();
+  }
   if (memory !== undefined && bytesOf(memory).length > limits.placeKilobytes * 1024) {
     throw new HttpError(413, 'the place is too long');
   }

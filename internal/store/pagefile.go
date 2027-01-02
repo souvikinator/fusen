@@ -91,7 +91,7 @@ func (d *state) dropPage(pageID string) {
 }
 
 func encodePage(file *pageFile) ([]byte, error) {
-	raw, err := json.MarshalIndent(file, "", "  ")
+	raw, err := json.Marshal(file)
 	if err != nil {
 		return nil, fmt.Errorf("encode page %s: %w", file.Page.ID, err)
 	}

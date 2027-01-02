@@ -81,7 +81,7 @@ func TestOpenUpgradesAPageFileOnce(t *testing.T) {
 		}
 		upgraded, _ := reopened.Page(page.ID)
 		saved := readFile(t, pageFileOf(home, page.ID))
-		if upgraded.Title != page.Title+", upgraded" || !strings.Contains(saved, upgraded.Title) || !strings.Contains(saved, `"format": 5`) {
+		if upgraded.Title != page.Title+", upgraded" || !strings.Contains(saved, upgraded.Title) || !strings.Contains(saved, `"format":5`) {
 			t.Fatalf("title = %q, saved file = %s", upgraded.Title, saved)
 		}
 	}
@@ -96,7 +96,7 @@ func TestOpenSetsAsideAPageOfNoRelease(t *testing.T) {
 	s, home := newStore(t)
 	page := mustOpenPage(t, s, "/x/a.html")
 	file := pageFileOf(home, page.ID)
-	unknown := strings.Replace(readFile(t, file), `"format": 4`, `"format": 2`, 1)
+	unknown := strings.Replace(readFile(t, file), `"format":4`, `"format":2`, 1)
 	err := os.WriteFile(file, []byte(unknown), safefile.PrivateFile)
 	if err != nil {
 		t.Fatal(err)
@@ -165,7 +165,7 @@ func TestAVersionSavedBeforeSourcesTakesItsChecksumAsItsSource(t *testing.T) {
 	}
 	version, _ := upgraded.LatestVersion(page.ID)
 	saved := readFile(t, pageFileOf(home, page.ID))
-	if version.Source != "abc" || !strings.Contains(saved, `"source": "abc"`) || !strings.Contains(saved, `"format": 4`) {
+	if version.Source != "abc" || !strings.Contains(saved, `"source":"abc"`) || !strings.Contains(saved, `"format":4`) {
 		t.Fatalf("source = %q, saved file = %s", version.Source, saved)
 	}
 }
