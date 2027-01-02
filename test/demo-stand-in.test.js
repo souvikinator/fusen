@@ -26,7 +26,10 @@ function setUp(t) {
     goneWith: (thread, id) => deletionOf(thread, id, 'owner').remove,
   });
   const view = () => standIn.answer('GET', API);
-  const post = (comment) => standIn.answer('POST', `${API}/comments`, comment);
+  const post = async (body) => {
+    const { comment } = await standIn.answer('POST', `${API}/comments`, body);
+    return comment;
+  };
   return { standIn, made, news, view, post };
 }
 
@@ -125,4 +128,13 @@ test('someone who opens the link shows up and comments', async (t) => {
 test('what only fusen itself can do is refused with a reason', async (t) => {
   const { standIn } = setUp(t);
   await assert.rejects(standIn.answer('POST', `${API}/publish/preview`), { status: 409, message: /on your computer/ });
+});
+
+test('a photo of what a comment is on is taken without a complaint', async (t) => {
+  const { standIn, view, post } = setUp(t);
+  const { id } = await post({ body: 'Nice', anchor: PART });
+  await standIn.answer('PUT', `${API}/comments/${id}/photo`, { image: 'aGk=' });
+
+  const { threads } = await view();
+  assert.equal(threads[0].photo, undefined);
 });

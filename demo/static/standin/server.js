@@ -50,11 +50,13 @@ export class StandIn extends EventTarget {
   #routes = {
     'GET ': () => this.#view(),
     'GET sharing': () => NOT_SHARED,
-    'POST comments': (_, comment) => this.#post(comment),
+    'POST comments': (_, comment) => ({ comment: this.#post(comment) }),
     'DELETE comments': (id) => this.#remove(id),
     'POST comments resolve': (id) => this.#setStatus(id, 'resolved'),
     'POST comments reopen': (id) => this.#setStatus(id, 'posted'),
     'POST comments public': (id) => this.#makePublic(id),
+    // The demo shows no photos, so the one the page takes of a comment's thing is not kept.
+    'PUT comments photo': () => ({}),
   };
 
   constructor({ api, threads, visit, editAt, makeEdit, tell, goneWith }) {
@@ -73,6 +75,7 @@ export class StandIn extends EventTarget {
       role: 'owner',
       page: PAGE,
       threads: this.#threads,
+      places: {},
       people: this.#people,
       agent: { state: this.#agentState, label: 'stand-in' },
     });
