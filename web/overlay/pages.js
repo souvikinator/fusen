@@ -110,8 +110,7 @@ export function listPages(items, { hereId, query, filter, view, folded, now }) {
   return { counts, blocks, order };
 }
 
-export const selectedIn = (order, wanted, hereId) =>
-  order.includes(wanted) ? wanted : (order.find((id) => id !== hereId) ?? order[0] ?? '');
+export const selectedIn = (order, wanted) => (order.includes(wanted) ? wanted : (order[0] ?? ''));
 
 export function stepFrom(order, selected, step) {
   if (order.length === 0) {

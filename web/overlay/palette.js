@@ -233,7 +233,7 @@ function usePageList(pages, hereId) {
     items,
     now,
     layout,
-    selected: selectedIn(layout.order, wanted, hereId),
+    selected: selectedIn(layout.order, wanted),
     setQuery,
     setFilter,
     setView,

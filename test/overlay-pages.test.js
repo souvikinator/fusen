@@ -116,12 +116,11 @@ test('a folded project keeps its heading but its rows leave the arrow keys, unti
   assert.deepEqual(searched.order, ['fx', 'route', 'here', 'plan', 'role']);
 });
 
-test('the lit row stays where it was asked, else lands on the first page that is not this one', () => {
+test('the lit row stays where it was asked, else it is the first one', () => {
   const order = ['here', 'fx', 'route'];
-  assert.equal(selectedIn(order, 'route', 'here'), 'route');
-  assert.equal(selectedIn(order, 'gone', 'here'), 'fx');
-  assert.equal(selectedIn(['here'], '', 'here'), 'here');
-  assert.equal(selectedIn([], '', 'here'), '');
+  assert.equal(selectedIn(order, 'route'), 'route');
+  assert.equal(selectedIn(order, 'gone'), 'here');
+  assert.equal(selectedIn([], ''), '');
 });
 
 test('arrow keys wrap, and a removed row hands over to the next one', () => {
