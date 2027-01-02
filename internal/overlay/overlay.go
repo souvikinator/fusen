@@ -88,10 +88,10 @@ const probeFolder = "/_fusen/"
 
 var lastBody = regexp.MustCompile(`(?i)</body\s*>`)
 
-// InjectProbe adds the probe's script before the last </body>, or at the end, and lets it run if the page limits its
-// scripts.
+// InjectProbe adds the probe's script before the last </body>, or at the end, and lets it work on a page that limits
+// what it accepts.
 func InjectProbe(page []byte, probe Probe) ([]byte, error) {
-	allowed, err := allowScripts(page, probe.Origin+probeFolder)
+	allowed, err := allowProbe(page, probe.Origin+probeFolder)
 	if err != nil {
 		return nil, err
 	}

@@ -36,7 +36,7 @@ func policiesOf(t *testing.T, page []byte) []string {
 	return policies
 }
 
-func TestAPagesPolicyLetsTheProbeIn(t *testing.T) {
+func TestAPagesPolicyLetsTheProbeRunAndPaint(t *testing.T) {
 	t.Parallel()
 	tests := map[string]struct{ policy, want string }{
 		"its own scripts by hash": {
@@ -46,14 +46,17 @@ func TestAPagesPolicyLetsTheProbeIn(t *testing.T) {
 		"inline scripts stay allowed": {
 			"script-src 'unsafe-inline'", "script-src 'unsafe-inline' " + probeScripts,
 		},
-		"no scripts at all":          {"script-src 'none'", "script-src " + probeScripts},
-		"an empty list":              {"script-src", "script-src " + probeScripts},
-		"only a default":             {"default-src 'self'; img-src *", "default-src 'self'; img-src *; script-src 'self' " + probeScripts},
-		"only a default of nothing":  {"default-src 'none'", "default-src 'none'; script-src " + probeScripts},
-		"a rule for script elements": {"script-src 'self'; script-src-elem 'sha256-a='", "script-src 'self'; script-src-elem 'sha256-a=' " + probeScripts},
-		"capitals and line breaks":   {"Default-Src 'none';\n Script-Src\n 'sha256-a='", "Default-Src 'none'; Script-Src 'sha256-a=' " + probeScripts},
-		"the first of two counts":    {"script-src 'self'; script-src *", "script-src 'self' " + probeScripts + "; script-src *"},
-		"nothing about scripts":      {"img-src data:", "img-src data:"},
+		"no scripts at all":              {"script-src 'none'", "script-src " + probeScripts},
+		"an empty list":                  {"script-src", "script-src " + probeScripts},
+		"only a default":                 {"default-src 'self'; img-src *", "default-src 'self'; img-src * data:; script-src 'self' " + probeScripts},
+		"only a default of nothing":      {"default-src 'none'", "default-src 'none'; script-src " + probeScripts + "; img-src data:"},
+		"a rule for script elements":     {"script-src 'self'; script-src-elem 'sha256-a='", "script-src 'self'; script-src-elem 'sha256-a=' " + probeScripts},
+		"capitals and line breaks":       {"Default-Src 'none';\n Script-Src\n 'sha256-a='", "Default-Src 'none'; Script-Src 'sha256-a=' " + probeScripts + "; img-src data:"},
+		"the first of two counts":        {"script-src 'self'; script-src *", "script-src 'self' " + probeScripts + "; script-src *"},
+		"nothing about scripts":          {"img-src 'self'", "img-src 'self' data:"},
+		"no pictures at all":             {"img-src 'none'", "img-src data:"},
+		"pictures as they have to be":    {"img-src 'self' DATA:", "img-src 'self' DATA:"},
+		"nothing that stands in the way": {"style-src 'self'", "style-src 'self'"},
 	}
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -75,7 +78,7 @@ func TestEveryPolicyOfAPageLetsTheProbeInAndTheRestStaysAsWritten(t *testing.T) 
 		`<meta http-equiv="Content-Security-Policy" content="default-src 'none'"/>` + end
 	want := start + `<meta http-equiv="content-security-policy" content="script-src &#39;self&#39; ` + probeScripts + `">` +
 		between + `<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; script-src ` +
-		probeScripts + `"/>` + end
+		probeScripts + `; img-src data:"/>` + end
 	got := withProbeAt(t, page)
 	if !bytes.HasPrefix(got, []byte(want)) {
 		t.Errorf("the page became\n%s\nwant it to start with\n%s", got, want)
