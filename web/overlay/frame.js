@@ -96,7 +96,7 @@ async function keepPhoto(message, { photos, flash }) {
 
 const heard = (shell) => ({
   ready: (message) => {
-    shell.become('ready', text(message.source, 64));
+    shell.become('ready', { source: text(message.source, 64), load: text(message.load, 64) });
     const title = text(message.title, 200);
     if (title) {
       document.title = `${title} · fusen`;
@@ -280,7 +280,8 @@ export function useFrame(dispatch, flash) {
   const wasAnswered = useRef(false);
   const [spots, setSpots] = useState(NO_SPOTS);
   const [changes, setChanges] = useState(NO_CHANGES);
-  const [loads, setLoads] = useState(0);
+  // The name of the load of the page that shows, or showed last.
+  const [pageLoad, setPageLoad] = useState(null);
   // The state of the page's source that the page shows, as it says itself; null while it isn't ready.
   const [source, setSource] = useState(null);
   const { scroll, scrollerRef, landing, moveTo, setReach, land, scrollFor } = useScroller();
@@ -301,10 +302,10 @@ export function useFrame(dispatch, flash) {
     const become = (next, shown = null) => {
       statusNow.current = next;
       setStatus(next);
-      setSource(shown);
+      setSource(shown?.source ?? null);
       if (next === 'ready') {
         wasAnswered.current = true;
-        setLoads((count) => count + 1);
+        setPageLoad(shown.load);
       } else {
         setSpots(NO_SPOTS);
         setChanges(NO_CHANGES);
@@ -326,7 +327,7 @@ export function useFrame(dispatch, flash) {
 
   return {
     isReady: status === 'ready',
-    loads,
+    pageLoad,
     source,
     isAway: status === 'away',
     spots,

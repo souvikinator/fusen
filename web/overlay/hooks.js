@@ -254,9 +254,9 @@ export function useOverview() {
   return { overview, problem: failure?.message ?? '', isLost: failure instanceof UnreachableError, reload };
 }
 
-// The sharing state is asked for at the start, each time the page loads (loads: its file may have changed), when Share
-// opens, and whenever the server says the page is shared differently now (news).
-export function useSharingState({ isOpen, news, loads, flash }) {
+// The sharing state is asked for at the start, each time the page loads (pageLoad: its file may have changed), when
+// Share opens, and whenever the server says the page is shared differently now (news).
+export function useSharingState({ isOpen, news, pageLoad, flash }) {
   const [state, ask] = useNewest(`${PAGE_API}/sharing`);
   const load = useCallback(async () => {
     try {
@@ -275,7 +275,7 @@ export function useSharingState({ isOpen, news, loads, flash }) {
   }, [isOpen, load]);
   useEffect(() => {
     void load();
-  }, [news, loads, load]);
+  }, [news, pageLoad, load]);
   return { state, load };
 }
 

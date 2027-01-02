@@ -392,6 +392,37 @@ test('an answer after an edit elsewhere is no change in a window that wraps the 
   expect(await countsOf(review, ASK, OTHER)).toEqual([0, 0]);
 });
 
+// Runs in the tab: its root element lists the thread of each photo the page sends, also one the shell has no use for.
+function notePhotos() {
+  if (globalThis.self !== globalThis.top) {
+    return;
+  }
+  const ids = [];
+  globalThis.addEventListener('message', ({ data }) => {
+    if (data?.fusen !== 'photo' || !data.photo) {
+      return;
+    }
+    ids.push(data.id);
+    globalThis.document.documentElement.dataset.photographed = ids.join(' ');
+  });
+}
+
+test('an edit to a commented part is photographed once', async ({ site, page }) => {
+  await page.addInitScript(notePhotos);
+  const { review, asked } = await openSheet(site);
+  const photographed = async () => {
+    const ids = await page.locator('html').getAttribute('data-photographed');
+    return ids.split(' ').filter((id) => id === asked.id).length;
+  };
+  const before = await photographed();
+
+  site.write('report.html', sheet({ part: `<p id="part">${SENTENCE.replace('twice over', 'once')}</p>` }));
+  await expect.poll(() => countsOf(review, ASK)).toEqual([1]);
+  await looked(review);
+
+  expect((await photographed()) - before).toBe(1);
+});
+
 const LINKED = `<style>a:hover { color: firebrick; }</style>
 <p><a id="part" href="#note">The tax service report</a> names the second lookup.</p>`;
 const HOVERED = 'rgb(178, 34, 34)';

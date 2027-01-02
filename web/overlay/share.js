@@ -145,17 +145,19 @@ const PREPARE_FAILED = "Couldn't prepare the copy";
 const PUBLISH_FAILED = "Couldn't publish";
 const DOWNLOAD_FAILED = "Couldn't download the page";
 
-// A confirm says what goes out. loads counts the page's loads, so when the page changes under an open confirm, the
-// confirm asks again and stays true.
-function useFreshConfirm({ confirm, setConfirm, loads, flash }) {
+// A confirm says what goes out. pageLoad names the load of the page that shows, so when the page changes under an open
+// confirm, the confirm asks again and stays true.
+function useFreshConfirm({ confirm, setConfirm, pageLoad, flash }) {
   useEffect(() => {
-    let isCurrent = Boolean(confirm?.preview) && confirm.loads !== loads;
+    let isCurrent = Boolean(confirm?.preview) && confirm.pageLoad !== pageLoad;
     const refresh = async () => {
       try {
         const preview = await prepare(confirm);
         if (isCurrent) {
           setConfirm((current) =>
-            current?.name === confirm.name && current.kind === confirm.kind ? { ...current, preview, loads } : current,
+            current?.name === confirm.name && current.kind === confirm.kind
+              ? { ...current, preview, pageLoad }
+              : current,
           );
         }
       } catch (error) {
@@ -168,7 +170,7 @@ function useFreshConfirm({ confirm, setConfirm, loads, flash }) {
     return () => {
       isCurrent = false;
     };
-  }, [confirm, setConfirm, loads, flash]);
+  }, [confirm, setConfirm, pageLoad, flash]);
 }
 
 // The download is the copy publishing makes, for the checksum the panel showed and checked for secrets. The blob
@@ -196,10 +198,10 @@ function useSave() {
   };
 }
 
-export function useSharing({ state, load }, { loads, source, flash, onPublished, onNeedsCheck }) {
+export function useSharing({ state, load }, { pageLoad, source, flash, onPublished, onNeedsCheck }) {
   const { busy, work } = useWork(load, flash);
   const [confirm, setConfirm] = useState(null);
-  useFreshConfirm({ confirm, setConfirm, loads, flash });
+  useFreshConfirm({ confirm, setConfirm, pageLoad, flash });
   const publish = usePublish({ flash, onPublished, setConfirm, source });
   const save = useSave();
   // A place that can't be turned on says why, in place of asking what to send there.
@@ -210,13 +212,13 @@ export function useSharing({ state, load }, { loads, source, flash, onPublished,
       setConfirm({ name, kind: 'setup' });
       return;
     }
-    setConfirm(place.ready ? { name, kind, preview, loads } : { name, kind: 'failed', reason: place.reason });
+    setConfirm(place.ready ? { name, kind, preview, pageLoad } : { name, kind: 'failed', reason: place.reason });
   };
   const update = async () => {
     const asked = { name: 'update', kind: 'update' };
     const preview = await prepare(asked);
     if (preview.secrets.length > 0) {
-      setConfirm({ ...asked, preview, loads });
+      setConfirm({ ...asked, preview, pageLoad });
       onNeedsCheck();
       return;
     }
@@ -226,7 +228,7 @@ export function useSharing({ state, load }, { loads, source, flash, onPublished,
     const asked = { name: 'download', kind: 'download' };
     const preview = await prepare(asked);
     if (preview.secrets.length > 0) {
-      setConfirm({ ...asked, preview, loads });
+      setConfirm({ ...asked, preview, pageLoad });
       return;
     }
     await save(preview);

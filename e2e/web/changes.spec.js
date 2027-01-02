@@ -413,3 +413,21 @@ test('a scroll saved by the version before an update is still honoured', async (
   }, `fusen:scroll:${review.pageId}`);
   await expect.poll(review.scrolledTo).toBe(650);
 });
+
+test('a page that reloads itself, its file unchanged, keeps its pin', async ({ site, page }) => {
+  const review = await planPage(site);
+  const root = review.frame.locator('html');
+  await root.evaluate((html) => {
+    html.dataset.before = '';
+    html.ownerDocument.defaultView.history.scrollRestoration = 'manual';
+    html.ownerDocument.defaultView.location.reload();
+  });
+  await expect(root).not.toHaveAttribute('data-before');
+  await expect.poll(() => root.evaluate((html) => html.ownerDocument.readyState)).toBe('complete');
+
+  await root.evaluate((html) => html.scrollTo(0, 500));
+
+  // The shell follows a scroll of the new document only after it has heard which pins that document has.
+  await expect(page.locator('.scroller')).toHaveAttribute('style', /-500px/);
+  await expect(review.pins).toHaveCount(1);
+});

@@ -35,6 +35,8 @@ const script = document.querySelector('script[data-fusen-probe]');
 const PAGE_ID = script.dataset.fusenProbe;
 const SHELLS = new Set((script.dataset.fusenShell ?? '').split(' ').filter(Boolean));
 const FILE = script.dataset.fusenFile;
+// Names this load of the page: the shell may not hear that the load before it left. randomUUID is not there over http.
+const LOAD = crypto.getRandomValues(new Uint32Array(2)).join('-');
 // Empty for a page without scripts, and missing from one published by an older fusen.
 const WRITTEN = JSON.parse(script.dataset.fusenWritten || '[]');
 // The elements the page's file has: all others were added by a script.
@@ -105,7 +107,7 @@ function send(type, data = {}) {
 }
 
 // The shell is told which state of the page's source shows, so that it fetches the file of no other than it has to.
-const sendReady = () => send('ready', { title: document.title, source: FILE });
+const sendReady = () => send('ready', { title: document.title, source: FILE, load: LOAD });
 
 const onPage = ({ x, y }, view) => {
   const offset = view.offset();

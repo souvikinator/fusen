@@ -55,7 +55,7 @@ function usePins({ numbered, places, ui, frame, flash }) {
   );
   const named = useMemo(() => shown.map(({ thread }) => places[thread.id]).filter(Boolean), [shown, places]);
   const readings = useReadings(named, frame.source, flash);
-  const { loads } = frame;
+  const { pageLoad } = frame;
   // Each time the page has loaded it is told of the threads anew: what it was told before may be of another state. The
   // message says which state it was made for, as the frame may hold another page before this tab has heard of it.
   useEffect(() => {
@@ -70,7 +70,7 @@ function usePins({ numbered, places, ui, frame, flash }) {
       threads: [...shown.map(({ thread }) => forProbe(thread, places)), ...draft],
       readings,
     });
-  }, [shown, places, readings, frame.source, draftId, draftAnchor, draftPlace, draftReading, isReady, loads, post]);
+  }, [shown, places, readings, frame.source, draftId, draftAnchor, draftPlace, draftReading, isReady, pageLoad, post]);
   useAsking({ frame, shown, readings });
   if (!isReady) {
     return [];
@@ -83,17 +83,17 @@ function usePins({ numbered, places, ui, frame, flash }) {
 // useAsking asks the page for the photos this tab wants, once it has been told about their threads. On a link that is
 // only the first photo of a thread the tab posted itself: changes are photographed on the owner's laptop alone.
 function useAsking({ frame, shown, readings }) {
-  const { post, photos, isReady, loads } = frame;
+  const { post, photos, isReady, pageLoad } = frame;
   useEffect(() => {
     if (!isReady || !readings) {
       return;
     }
     const threads = shown.map(({ thread }) => thread);
-    const requests = photos.requests(threads, loads, IS_ON_LINK ? null : frame.source);
+    const requests = photos.requests(threads, pageLoad, IS_ON_LINK ? null : frame.source);
     for (const request of requests) {
       post('photo', request);
     }
-  }, [shown, readings, isReady, loads, frame.source, photos, post]);
+  }, [shown, readings, isReady, pageLoad, frame.source, photos, post]);
 }
 
 // useReveal scrolls the page to the pin of a thread, or of a comment being written (which has no id), if it's out of view.

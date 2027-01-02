@@ -212,8 +212,8 @@ export function OwnerControls({ app }) {
     onDetails: openDetails,
   });
   const isSharing = ui.panel === 'share';
-  const { loads } = frame;
-  const loaded = useSharingState({ isOpen: isSharing, news: data.sharingNews, loads, flash: toaster.flash });
+  const { pageLoad } = frame;
+  const loaded = useSharingState({ isOpen: isSharing, news: data.sharingNews, pageLoad, flash: toaster.flash });
   const published = publishedNow(loaded.state, frame.changes.unpublished, data.threads);
   const remember = usePublishedPrint({
     version: published.version,
@@ -222,7 +222,13 @@ export function OwnerControls({ app }) {
   });
   const onPublished = usePublished({ app, remember });
   const onNeedsCheck = useCallback(() => dispatch({ type: 'openPanel', panel: 'share' }), [dispatch]);
-  const sharing = useSharing(loaded, { loads, source: frame.source, flash: toaster.flash, onPublished, onNeedsCheck });
+  const sharing = useSharing(loaded, {
+    pageLoad,
+    source: frame.source,
+    flash: toaster.flash,
+    onPublished,
+    onNeedsCheck,
+  });
   const close = () => dispatch({ type: 'closePanel' });
   const owner = {
     share: {
