@@ -40,7 +40,7 @@ const tell = (type, data = {}) => frameElement.contentWindow?.postMessage({ fuse
 const loadAfresh = () => frameElement.contentWindow.location.replace(frameElement.src);
 
 // Only the owner's laptop tab saves the places the page takes again. fusen refuses those taken on a file that has changed
-// since: the page is then loaded again, and takes them anew.
+// since: the page is then loaded again, and takes them anew. Places in a reading too long to save stay as they were.
 async function keepPlaces(places, flash) {
   if (IS_ON_LINK || !places) {
     return;
@@ -48,6 +48,9 @@ async function keepPlaces(places, flash) {
   try {
     const { source, reading, memories, isStood } = places;
     const content = await travellingFor(source, reading);
+    if (!content) {
+      return;
+    }
     await request('PUT', `${PAGE_API}/places`, { source, memories, isStood, ...content });
   } catch (error) {
     if (error.code === STALE) {
@@ -111,6 +114,7 @@ const heard = (shell) => ({
       marks: cleanMarks(message.marks),
       away: cleanIds(message.away),
       gone: cleanIds(message.gone),
+      placeless: cleanIds(message.placeless),
       isMoving: message.isMoving === true,
     });
     shell.dispatch({ type: 'draftPlaced', points });

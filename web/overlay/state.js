@@ -183,12 +183,20 @@ export function threadState(thread, { agentState, viewer }) {
 }
 
 // Where the page placed each thread, what it marks a pin with, and the threads whose spot is on another screen of the
-// page or gone from it. This is a page that placed every thread, or wasn't asked yet.
-export const NO_SPOTS = { points: {}, marks: new Map(), away: new Set(), gone: new Set(), isMoving: false };
+// page, gone from it, or was never saved. This is a page that placed every thread, or wasn't asked yet.
+export const NO_SPOTS = {
+  points: {},
+  marks: new Map(),
+  away: new Set(),
+  gone: new Set(),
+  placeless: new Set(),
+  isMoving: false,
+};
 
 // What the comment layer says about a spot that isn't as it was when the comment was made. It warns when the spot broke
 // or changed, not when it only says where the comment is.
 const SPOT_NOTES = {
+  placeless: { words: 'Its spot on the page wasn’t saved', isWarning: false },
   gone: { words: 'Can’t find this part on the page anymore', isWarning: true },
   away: { words: 'On another screen of this page', isWarning: false },
   removed: { words: 'This part was removed or moved', isWarning: true },
@@ -203,15 +211,11 @@ const SPOT_HIDDEN = { words: 'Its spot isn’t on the page now', isWarning: fals
 // A comment on the page as a whole has no spot to lose.
 const hasSpot = (thread) => Boolean(thread.anchor?.quote || thread.anchor?.selector);
 
-function spotState(thread, { gone, away, marks }) {
-  if (!hasSpot(thread)) {
-    return '';
-  }
-  if (away.has(thread.id)) {
-    return 'away';
-  }
-  return gone.has(thread.id) ? 'gone' : (marks.get(thread.id) ?? '');
-}
+// Why the page gave a thread no pin, by what the page calls it.
+const LACKS = ['placeless', 'away', 'gone'];
+
+const spotState = (thread, spots) =>
+  hasSpot(thread) ? (LACKS.find((lack) => spots[lack].has(thread.id)) ?? spots.marks.get(thread.id) ?? '') : '';
 
 // What the list says about a comment whose spot isn't as it was when the comment was made.
 export const spotChange = (thread, spots) => SPOT_NOTES[spotState(thread, spots)]?.words ?? '';

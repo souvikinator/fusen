@@ -735,8 +735,9 @@ test('the Comment button is in the window while any of the selected text is', ()
   assert.ok(away < 300, 'text that is scrolled away keeps it');
 });
 
-const spotsOf = ({ points = {}, gone = [], away = [], marks = {} } = {}) => ({
+const spotsOf = ({ points = {}, placeless = [], gone = [], away = [], marks = {} } = {}) => ({
   points,
+  placeless: new Set(placeless),
   gone: new Set(gone),
   away: new Set(away),
   marks: new Map(Object.entries(marks)),
@@ -762,6 +763,14 @@ test('a spot that the page can’t find is told apart from one that is hidden on
   assert.equal(spotNote(onText, spotsOf({ points: { c_1: { x: 1, y: 2 } } })), null);
   assert.equal(spotNote(onPage, lost), null, 'a comment on the page as a whole has no spot');
   assert.equal(spotChange(onPage, lost), '');
+});
+
+test('a comment whose spot was never saved says so quietly: nothing broke', () => {
+  const onElement = { id: 'c_1', anchor: { selector: '#chart' } };
+  const placeless = spotsOf({ points: { c_1: null }, placeless: ['c_1'] });
+  assert.deepEqual(spotNote(onElement, placeless), quiet('Its spot on the page wasn’t saved'));
+  assert.equal(spotChange(onElement, placeless), 'Its spot on the page wasn’t saved');
+  assert.equal(spotNote({ id: 'c_1', anchor: null }, placeless), null, 'a comment on the page as a whole');
 });
 
 test('a spot on another screen, and one that changed, say so whether or not they are in sight', () => {

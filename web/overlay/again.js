@@ -7,6 +7,7 @@ import {
   commonElement,
   isIn,
   isReading,
+  isWithin,
   letters,
   placeIn,
   rangeIn,
@@ -625,18 +626,17 @@ function subjectOf({ element, range }) {
   return { thing: elementOf(letter.node), letter, quote: squash(range.toString()) };
 }
 
-const isWithin = (value, kilobytes) => new TextEncoder().encode(JSON.stringify(value)).length <= kilobytes * 1024;
+const saved = new WeakMap();
 
-const sendable = new WeakMap();
-
-// The pieces of a reading as they are saved, or null when they are too much to save. Everything remembered on one reading
-// gets the same list.
+// The pieces of a reading as they are saved. Everything remembered on one reading gets the same list.
 function piecesOf(reading) {
-  if (!sendable.has(reading)) {
-    const pieces = reading.pieces.map(({ key, isBlank, isDrawn }) => [key, isBlank, isDrawn]);
-    sendable.set(reading, isWithin(pieces, limits.readingKilobytes) ? pieces : null);
+  if (!saved.has(reading)) {
+    saved.set(
+      reading,
+      reading.pieces.map(({ key, isBlank, isDrawn }) => [key, isBlank, isDrawn]),
+    );
   }
-  return sendable.get(reading);
+  return saved.get(reading);
 }
 
 // The pieces of what the page's file wrote, as they are saved: the reading remember takes for a thing the file has.
@@ -655,8 +655,7 @@ export function remember(hit, point, index, { file, isWritten }) {
     return null;
   }
   const start = letter ? quotePlaceIn(reading, letter, quote) : reading.starts[span.from];
-  const pieces = piecesOf(reading);
-  if (start === null || !pieces) {
+  if (start === null) {
     return null;
   }
   const [before, after] = [reading.pieces[span.from - 1], reading.pieces[span.to]];
@@ -678,7 +677,7 @@ export function remember(hit, point, index, { file, isWritten }) {
       isShown(before.element) &&
       isBeside(before.element.getBoundingClientRect(), thing.getBoundingClientRect()),
   };
-  return isWithin(memory, limits.placeKilobytes) ? { source: file, memory, pieces } : null;
+  return isWithin(memory, limits.placeKilobytes) ? { source: file, memory, pieces: piecesOf(reading) } : null;
 }
 
 // Where a thing is gone on the page as it is now, for those who get this state of it and no other. hit is the gap found
@@ -687,7 +686,7 @@ export function rememberStood(hit, memory, index, { file, isWritten }) {
   const { box, x, isBesideBefore, was } = memory;
   const pieces = piecesOf(readingIn(rootOf(memory, index), memory, index, isWritten));
   const stood = { box, stood: hit.stood, x, isBesideBefore, was };
-  return pieces && isWithin(stood, limits.placeKilobytes) ? { source: file, memory: stood, pieces } : null;
+  return isWithin(stood, limits.placeKilobytes) ? { source: file, memory: stood, pieces } : null;
 }
 
 const isCount = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -752,7 +751,7 @@ export function isMemory(memory, pieces) {
 }
 
 // A thing as it is known from a saved place. A place without its reading, or with what is no reading or no memory,
-// counts as none: the thing is then found by its words, and remembered anew.
+// counts as none: the thing then has no pin.
 export function thingFrom(place, pieces) {
   return place && isReading(pieces) && isMemory(place.memory, pieces)
     ? { place, old: readingFrom(pieces), element: null }
@@ -762,9 +761,6 @@ export function thingFrom(place, pieces) {
 // A thing that is found again keeps what it said before: next is what it is remembered by from now on. A thing that said
 // too much to save that stays as it was remembered.
 export function rememberedAfter(thing, next) {
-  if (!thing.place) {
-    return next;
-  }
   const memory = { ...next.memory, was: [...new Set(saidBy(thing))] };
   return isWithin(memory, limits.placeKilobytes) ? { ...next, memory } : null;
 }

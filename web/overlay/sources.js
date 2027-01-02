@@ -46,20 +46,19 @@ export async function checkToPublish(source) {
 }
 
 // sendPlaced sends a comment with what its thing lies in: the name of the file's reading where that is it, and the
-// reading otherwise, also when the file was edited since the tab read it. copy is what a link was told of its copy.
+// reading otherwise, also when the file was edited since the tab read it. A reading too long to save is not sent, and
+// the comment goes without a place. copy is what a link was told of its copy.
 export async function sendPlaced(send, { place, reading }, copy) {
-  if (!place) {
-    return send({});
-  }
-  const { file } = await travellingFor(place.source, reading, copy);
-  if (file) {
+  const named = place && (await travellingFor(place.source, reading, copy));
+  if (named?.file) {
     try {
-      return await send({ place: { ...place, file } });
+      return await send({ place: { ...place, file: named.file } });
     } catch (error) {
       if (error.code !== OTHER_SOURCE) {
         throw error;
       }
     }
   }
-  return send({ place, reading });
+  const sent = place && asTravelling(reading);
+  return send(sent ? { place, ...sent } : {});
 }

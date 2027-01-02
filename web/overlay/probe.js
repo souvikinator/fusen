@@ -44,6 +44,8 @@ const isWritten = writtenBy(document, WRITTEN);
 const SCROLL_KEY = `fusen:scroll:${PAGE_ID}`;
 const FLASH_MS = 1200;
 const UNMARKED = new Set(['resolved', 'draft']);
+const LACKS = ['placeless', 'gone', 'away'];
+const NO_LACKS = Object.fromEntries(LACKS.map((lack) => [lack, []]));
 const REST_FRAMES = 3;
 const UPDATE_GLOW_MS = 4500;
 
@@ -66,8 +68,7 @@ const state = {
   found: [],
   // What each pin tells about its thing, and the comments whose thing is on another screen of the page or gone from it.
   marks: {},
-  away: [],
-  gone: [],
+  lacks: NO_LACKS,
   isContentChanged: false,
   showing: new Set(),
   sent: null,
@@ -199,8 +200,14 @@ const pageNow = () => ({ file: FILE, isWritten, commented: commentedBy(remembere
 
 const findThing = (thread, index, page) => findSpot(thread.anchor, knownOf(thread), index, page);
 
-// A thing that is remembered has no pin where it isn't surely found: it may be on another screen of the page.
-const isAway = ({ thread, view }) => Boolean(view) && knownOf(thread).place !== null;
+// Why a thread has no pin: nothing is remembered of its thing, the frame it was made in is not on the page, or the thing
+// is not surely found and may be on another screen of the page.
+function lackOf({ thread, view }) {
+  if (knownOf(thread).place === null) {
+    return 'placeless';
+  }
+  return view ? 'away' : 'gone';
+}
 
 // What a thing is remembered by from now on, taken where it was found.
 function rememberedAgain({ thread, hit, index }, thing, page) {
@@ -239,16 +246,16 @@ function learnGaps(found, page) {
 
 // A memory is of one state of the page's source. Once the source is another, the thing is remembered again where it is
 // first surely found. What a click or the page itself changes moves no memory: a pin would wander from one screen to the
-// next that looks like it. A comment from before things were remembered is remembered where it is first found.
+// next that looks like it.
 function learn(found, page) {
   const sure = found
     .map((spot) => ({ spot, thing: known.get(spot.thread.id) }))
-    .filter(({ spot: { hit }, thing }) => thing && !hit.gap && (hit.isSure || !thing.place));
+    .filter(({ spot: { hit }, thing }) => thing && !hit.gap && hit.isSure);
   for (const { spot, thing } of sure) {
     thing.element = elementOfHit(spot.hit);
   }
   const retaken = sure
-    .filter(({ thing }) => thing.place?.source !== page.file)
+    .filter(({ thing }) => thing.place.source !== page.file)
     .map(({ spot, thing }) => ({ id: spot.thread.id, thing, next: rememberedAgain(spot, thing, page) }))
     .filter(({ next }) => next);
   for (const { thing, next } of retaken) {
@@ -274,9 +281,11 @@ function findSpots() {
     .filter(({ thread }) => isPosted(thread))
     .map(({ thread, hit }) => [thread.id, markOf(hit, thread.anchor)]);
   state.marks = Object.fromEntries(marks.filter(([, mark]) => mark !== ''));
-  const lost = looked.filter(({ hit }) => !hit);
-  state.away = lost.filter((spot) => isAway(spot)).map(({ thread }) => thread.id);
-  state.gone = lost.filter((spot) => !isAway(spot)).map(({ thread }) => thread);
+  const lost = Object.groupBy(
+    looked.filter(({ hit }) => !hit),
+    (spot) => lackOf(spot),
+  );
+  state.lacks = Object.fromEntries(LACKS.map((lack) => [lack, (lost[lack] ?? []).map(({ thread }) => thread.id)]));
   state.isContentChanged = false;
   highlight();
 }
@@ -324,13 +333,12 @@ function sendPoints() {
   const settled = state.threads.filter((thread) => !state.showing.has(thread.id));
   const placed = new Set(points.map(({ id }) => id));
   const missing = settled.filter((thread) => !placed.has(thread.id)).map((thread) => thread.id);
-  const gone = state.gone.map((thread) => thread.id);
   const reach = document.documentElement.scrollHeight - innerHeight;
-  const { marks, away } = state;
-  const places = JSON.stringify({ points, missing, gone, reach, isMoving, marks, away });
+  const { marks, lacks } = state;
+  const places = JSON.stringify({ points, missing, reach, isMoving, marks, lacks });
   const scroll = { x: scrollX, y: scrollY };
   if (places !== state.sent?.places) {
-    send('points', { points, missing, gone, reach, isMoving, scroll, marks, away });
+    send('points', { points, missing, reach, isMoving, scroll, marks, ...lacks });
   } else if (scroll.x !== state.sent.scroll.x || scroll.y !== state.sent.scroll.y) {
     send('scroll', scroll);
   }

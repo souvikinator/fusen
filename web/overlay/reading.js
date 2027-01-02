@@ -2,6 +2,7 @@
 // neither the window's width nor on what the page shows at the moment.
 import { isCode } from './anchors.js';
 import { fingerprint } from './changes.js';
+import limits from './limits.js';
 
 const squash = (text) => text.replaceAll(/\s+/g, '');
 const lettersIn = (text) => text.replaceAll(/[^\p{L}]+/gu, '');
@@ -99,10 +100,17 @@ export const fingerprintOf = (pieces) => fingerprint(JSON.stringify(pieces));
 // A link has the check of the state its copy was packed from, if it was published with one.
 export const checkOfCopy = (copy, source) => (copy.source === source ? copy.fileCheck : undefined);
 
+export const isWithin = (value, kilobytes) =>
+  new TextEncoder().encode(JSON.stringify(value)).length <= kilobytes * 1024;
+
 // What goes to be saved with a place: the name of the reading where it is the one its state's check is of, and the
-// pieces where it is not, or there is no check.
-export const asTravelling = (pieces, check) =>
-  check && fingerprintOf(pieces) === check ? { file: check } : { reading: pieces };
+// pieces where it is not, or there is no check. Pieces too long to save are null: only a name is never too long.
+export function asTravelling(pieces, check) {
+  if (check && fingerprintOf(pieces) === check) {
+    return { file: check };
+  }
+  return isWithin(pieces, limits.readingKilobytes) ? { reading: pieces } : null;
+}
 
 // The pieces a place names, if they are the ones the file gives.
 export const piecesIfNamed = (ofFile, file) => (ofFile && fingerprintOf(ofFile) === file ? ofFile : null);

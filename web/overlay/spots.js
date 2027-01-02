@@ -1,15 +1,5 @@
 import { findAgain, pointInGap } from './again.js';
-import {
-  anchorOfElement,
-  anchorOfRange,
-  elementOf,
-  elementOfHit,
-  inFrame,
-  labelOf,
-  lastLineRect,
-  locate,
-  locateIn,
-} from './anchors.js';
+import { anchorOfElement, anchorOfRange, elementOf, elementOfHit, inFrame, lastLineRect, locateIn } from './anchors.js';
 import {
   amongContentsOf,
   areaOf,
@@ -152,11 +142,11 @@ function lengthsOf(box, block, piece) {
   };
 }
 
-const anchorOfPiece = (piece) => (piece.range ? anchorOfRange(piece.range) : anchorOfElement(piece.element));
-
+// Where a click fell among a box's contents is kept by the words nearest to it. A picture has none to be found by again,
+// so a click nearest to one keeps its place in the box as a whole.
 function nearOf(box, x, y) {
   const found = nearestIn(box, x, y);
-  const piece = found ? anchorOfPiece(found.piece) : null;
+  const piece = found?.piece.range ? anchorOfRange(found.piece.range) : null;
   if (!piece) {
     return null;
   }
@@ -178,17 +168,11 @@ export function spotAt(target, x, y, view) {
   return inFrame(near ? { ...anchor, near } : anchor, view);
 }
 
-// The piece of a box that was clicked. Its words are looked for in the box alone: the page may say them elsewhere too.
-function nearIn(box, { piece }, index) {
-  const near = piece.quote ? locateIn(box, piece) : locate(piece, index);
-  const node = near && (near.range?.startContainer ?? near.element);
-  return node && node !== box && box.contains(node) ? near : null;
-}
-
-// A thing is found by how it is remembered. A comment from before things were remembered is found by its words.
+// A thing is found by how it is remembered: a comment that has nothing remembered has no pin. The words that were
+// clicked in a box are looked for in the box alone, as the page may say them elsewhere too.
 export function findSpot(anchor, known, index, page) {
-  const hit = known.place ? findAgain(known, index, page) : locate(anchor, index);
-  const near = hit?.element && !hit.gap && anchor.near ? nearIn(hit.element, anchor.near, index) : null;
+  const hit = known.place ? findAgain(known, index, page) : null;
+  const near = hit?.element && !hit.gap && anchor.near ? locateIn(hit.element, anchor.near.piece) : null;
   return near ? { ...hit, near } : hit;
 }
 
@@ -222,15 +206,11 @@ export function saidOf(hit) {
   return fingerprint(`${plain(hit.element.textContent)} ${sourceOf(hit.element)}`);
 }
 
-// A thing says the same while its key is the one it had at the click. A comment from before that was kept has its label
-// alone, which is cut short. Selected words say the same while the thing they are found in says them, also once it is
-// found as a whole because it said something else in between.
+// A thing says the same while its key is the one it had at the click. Selected words say the same while the thing they
+// are found in says them, also once it is found as a whole because it said something else in between.
 function isSaidAsCommented(hit, anchor) {
-  if (anchor.said) {
-    return saidOf(hit) === anchor.said;
-  }
   if (!anchor.quote) {
-    return plain(labelOf(elementOfHit(hit))) === plain(anchor.text ?? '');
+    return saidOf(hit) === anchor.said;
   }
   const says = hit.range ? hit.range.toString() : hit.element.textContent;
   return plain(says).includes(plain(anchor.quote));
@@ -248,8 +228,8 @@ export function markOf(hit, anchor) {
   return isSaidAsCommented(hit, anchor) ? '' : 'changed';
 }
 
-function blockOf(box, piece) {
-  let block = piece.range?.startContainer ?? piece.element;
+function blockOf(box, { range }) {
+  let block = range.startContainer;
   for (let node = block; node.parentNode !== box;) {
     node = node.parentNode;
     if (hasOwnBox(node)) {
