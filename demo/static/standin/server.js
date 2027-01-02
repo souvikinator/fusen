@@ -44,13 +44,13 @@ class NoFile extends Error {
 
 export class StandIn extends EventTarget {
   #api;
-  #threads;
+  #threads = [];
   #visit;
   #editAt;
   #makeEdit;
   #tell;
   #goneWith;
-  #remembered;
+  #clicked;
   #seeded;
   #places = {};
   #readings = new Map();
@@ -73,17 +73,16 @@ export class StandIn extends EventTarget {
     'PUT comments photo': () => ({}),
   };
 
-  constructor({ api, threads, visit, editAt, makeEdit, tell, goneWith, remembered }) {
+  constructor({ api, threads, visit, editAt, makeEdit, tell, goneWith, clicked }) {
     super();
     this.#api = api;
-    this.#threads = structuredClone(threads);
     this.#visit = visit;
     this.#editAt = editAt;
     this.#makeEdit = makeEdit;
     this.#tell = tell;
     this.#goneWith = goneWith;
-    this.#remembered = remembered;
-    this.#seeded = Promise.all(this.#threads.map((thread) => this.#placeAsClicked(thread)));
+    this.#clicked = clicked;
+    this.#seeded = this.#seed(structuredClone(threads));
   }
 
   async #view() {
@@ -104,16 +103,20 @@ export class StandIn extends EventTarget {
     return id;
   }
 
-  // A teammate's comment comes with the place their tab took at the click, like yours.
-  async #placeAsClicked(thread) {
-    const taken = await this.#remembered(thread.anchor);
-    if (taken) {
-      this.#places[thread.id] = {
-        source: taken.source,
-        reading: this.#keepReading(taken.pieces),
-        memory: taken.memory,
-      };
+  async #seed(threads) {
+    const seeds = await Promise.all(threads.map((thread) => this.#asClicked(thread)));
+    this.#threads.unshift(...seeds);
+  }
+
+  // A teammate's comment comes with what their tab took at the click, like yours.
+  async #asClicked(thread) {
+    const taken = await this.#clicked(thread.anchor);
+    if (!taken) {
+      return thread;
     }
+    const { anchor, source, memory, pieces } = taken;
+    this.#places[thread.id] = { source, reading: this.#keepReading(pieces), memory };
+    return { ...thread, anchor };
   }
 
   // The places the page took again after an edit. Where a thing stood is kept beside the place it had.
@@ -227,8 +230,7 @@ export class StandIn extends EventTarget {
     this.#people = [this.#visit.person];
     this.#tell('comments');
     await pause(READS_FOR);
-    const thread = { ...this.#visit.thread, createdAt: now() };
-    await this.#placeAsClicked(thread);
+    const thread = await this.#asClicked({ ...this.#visit.thread, createdAt: now() });
     this.#threads.push(thread);
     this.#tell('comments');
   }

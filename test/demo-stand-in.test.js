@@ -7,8 +7,13 @@ const API = '/demo';
 const LONG_ENOUGH = 60_000;
 const PART = { selector: '#p99' };
 const EDIT = { part: 'p99', say: 'Added what normal is.' };
-// What a tab takes of the thing under a click: the place, and the reading it lies in.
-const TAKEN = { source: 'report', memory: { from: 0, to: 1 }, pieces: ['99th percentile'] };
+// What a tab takes of the thing under a click: where it points, the place, and the reading it lies in.
+const TAKEN = {
+  anchor: { ...PART, said: 'k3y' },
+  source: 'report',
+  memory: { from: 0, to: 1 },
+  pieces: ['99th percentile'],
+};
 
 function setUp(t, threads = []) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -18,7 +23,7 @@ function setUp(t, threads = []) {
     api: API,
     threads,
     visit: { person: { key: 'maya', name: 'Maya' }, thread: { id: 'hers', body: 'Why?', anchor: PART, replies: [] } },
-    remembered: (anchor) => Promise.resolve(anchor.selector === PART.selector ? TAKEN : null),
+    clicked: (anchor) => Promise.resolve(anchor.selector === PART.selector ? TAKEN : null),
     editAt: () => (made.includes(EDIT.part) ? null : EDIT),
     makeEdit({ part }) {
       made.push(part);
@@ -129,10 +134,14 @@ test('someone who opens the link shows up and comments', async (t) => {
   assert.equal(places.hers.source, TAKEN.source);
 });
 
-test('a teammate’s comment has the place their tab took, in a reading the page can get', async (t) => {
+test('a teammate’s comment has what their tab took at the click, and a reading the page can get', async (t) => {
   const gone = { id: 'gone', body: 'On what is not there', anchor: { selector: '#nothing' }, replies: [] };
   const { standIn, view } = setUp(t, [{ id: 'theirs', body: 'Fine?', anchor: PART, replies: [] }, gone]);
-  const { places } = await view();
+  const { threads, places } = await view();
+  assert.deepEqual(
+    threads.map(({ anchor }) => anchor),
+    [TAKEN.anchor, gone.anchor],
+  );
   assert.deepEqual(Object.keys(places), ['theirs']);
   assert.deepEqual(places.theirs.memory, TAKEN.memory);
   assert.deepEqual(await standIn.answer('GET', `${API}/readings/${places.theirs.reading}`), TAKEN.pieces);
