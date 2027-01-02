@@ -42,8 +42,8 @@ func TestAPublishSendsWhatItsListsNameBeforeThem(t *testing.T) {
 	id := h.open("plan.html", "<p>Total</p>")
 	source := h.liveSource(id)
 	placed := h.postPlaced(id, source)
-	h.putPhoto(id, placed, photoBody(webpImage))
-	h.postChange(id, placed, changeBody(h.photoOf(id, placed).ID, source, jpegImage))
+	h.putPhoto(id, placed, photoOn(source, webpImage))
+	h.postChange(id, placed, changeBody(h.photoOf(id, placed).ID, "a draft", jpegImage))
 	h.ownerPosts(id, private(placedOn(source, "secret")))
 
 	status, out := h.publish(id, targetCloudflare)
@@ -57,8 +57,14 @@ func TestAPublishSendsWhatItsListsNameBeforeThem(t *testing.T) {
 		if meta["source"] != source || len(places) != 1 || places[placed] == nil {
 			t.Errorf("source %v, places %v", meta["source"], places)
 		}
-		if len(worker.blobs) != 3 {
-			t.Errorf("the Worker has %d files, want the reading and the photos of the public thread", len(worker.blobs))
+		if len(worker.blobs) != 1 {
+			t.Errorf("the Worker has %d files, want the reading of the public thread", len(worker.blobs))
+		}
+	})
+	h.syncs()
+	worker.seen(func() {
+		if len(worker.blobs) != 2 {
+			t.Errorf("the Worker has %d files, want the reading and the photo of the published state", len(worker.blobs))
 		}
 	})
 }

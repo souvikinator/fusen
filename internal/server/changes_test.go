@@ -10,8 +10,8 @@ import (
 
 // changeBody is a photo taken after the photo with the id after, of the given state of the page.
 func changeBody(after, source string, image []byte) map[string]any {
-	body := photoBody(image)
-	body["after"], body["source"] = after, source
+	body := photoOn(source, image)
+	body["after"], body["isGap"] = after, false
 	return body
 }
 
@@ -91,12 +91,14 @@ func TestALinkIsNotToldWhichPrivateAnswerMadeAChange(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
 	id := h.open("a.html", "<p>Total</p>")
+	h.publishes(id, "one")
 	root, first := h.photographed(id)
 	h.ownerPosts(id, map[string]any{"body": "secretly", "parentId": root, "ask": true, "private": true})
 	status, _ := h.postChange(id, root, changeBody(first, "two", jpegImage))
 	if status != http.StatusOK {
 		t.Fatalf("change: %d", status)
 	}
+	h.publishes(id, "two")
 	answer, err := h.server.store.AddComment(id, store.NewComment{
 		Body: "done", ParentID: root, Author: store.AuthorAgent, Private: true, Source: "two",
 	})

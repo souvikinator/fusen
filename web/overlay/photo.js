@@ -314,3 +314,9 @@ export async function photoOf({ element, area, pin, boxes, isThing, marks }) {
 export function isChangeDue({ isGap: wasGap, says: said }, { isGap, isSure, says }) {
   return isGap ? !wasGap : isSure === true && (wasGap || says !== said);
 }
+
+// Whether the page is photographed for what was asked: a first photo always, a change when it is due, and for links
+// also a thing that is as it was.
+export function isPhotoDue({ after, isForCopy, ...latest }, now) {
+  return after === undefined || isChangeDue(latest, now) || (isForCopy === true && (now.isGap || now.isSure === true));
+}

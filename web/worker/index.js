@@ -712,7 +712,7 @@ export class Pages extends DurableObject {
   shownTo(page, viewer) {
     const inbox = inboxOf(this.sql, page.id);
     const lists = { threads: merge(JSON.parse(page.threads), inbox), places: placesOf(this.sql, page.id), inbox };
-    return viewOf(lists, { viewer, isOwner: this.isOwner(page, viewer), version: page.version });
+    return viewOf(lists, { viewer, isOwner: this.isOwner(page, viewer) });
   }
 
   guestBlob(page, viewer, kind, id) {

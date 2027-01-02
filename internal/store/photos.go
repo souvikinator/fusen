@@ -25,7 +25,8 @@ type NewChange struct {
 func (c *Comment) takesPhoto() bool { return !c.Withdrawn && !c.IsReply() }
 
 // AddChange keeps a change of a thread, after the photo it was taken to follow. Another tab, or an earlier request of
-// the same one, may have added one meanwhile: the change is then refused.
+// the same one, may have added one meanwhile: the change is then refused. Where that photo is held and the thing is as it
+// was in it, this is no change but what links get in its place.
 func (s *Store) AddChange(pageID, commentID string, change NewChange) error {
 	return s.write(func(d *state) ([]string, error) {
 		comment := d.Comments[commentID]
@@ -41,10 +42,16 @@ func (s *Store) AddChange(pageID, commentID string, change NewChange) error {
 		if err != nil {
 			return nil, err
 		}
-		comment.Changes = append(comment.Changes, Change{
-			Photo:   Photo{ID: id, PhotoFacts: change.PhotoFacts},
-			AheadOf: d.copyWithout(pageID, change.Source), CreatedAt: d.now(),
-		})
+		photo := Photo{ID: id, PhotoFacts: change.PhotoFacts, IsHeld: !d.isPublished(pageID, change.Source)}
+		latest := comment.latestPhoto()
+		if latest.IsHeld && !photo.IsHeld && photo.showsTheSame(latest) {
+			if latest.OnCopy != nil {
+				return nil, ErrPhotoTaken
+			}
+			comment.changeLatestPhoto(func(held *Photo) { held.OnCopy = &photo })
+			return []string{pageID}, nil
+		}
+		comment.Changes = append(comment.Changes, Change{Photo: photo, CreatedAt: d.now()})
 		d.nameChange(comment)
 		return []string{pageID}, nil
 	})
@@ -90,34 +97,79 @@ func (d *state) latestExchange(root *Comment) (asked Time, answer *Comment) {
 	return asked, answer
 }
 
-// SetPhoto keeps a photo on a message of the page that takes one and has none yet.
+// changeLatestPhoto changes the thread's latest photo. A thread read earlier shares it, so that one is left as it is.
+func (c *Comment) changeLatestPhoto(change func(*Photo)) {
+	if len(c.Changes) == 0 {
+		photo := *c.Photo
+		change(&photo)
+		c.Photo = &photo
+		return
+	}
+	c.Changes = slices.Clone(c.Changes)
+	change(&c.Changes[len(c.Changes)-1].Photo)
+}
+
+// isPublished reports whether the page's published copy was made of this state of its source.
+func (d *state) isPublished(pageID, source string) bool {
+	latest := d.latestVersion(pageID)
+	return latest != nil && latest.Source == source
+}
+
+// releasePhotos publishes the page's photos of this state of its source.
+func (d *state) releasePhotos(pageID, source string) {
+	release := func(photo Photo) Photo {
+		if photo.Source == source {
+			photo.IsHeld, photo.OnCopy = false, nil
+		}
+		return photo
+	}
+	for _, comment := range d.Comments {
+		if comment.PageID != pageID || comment.Photo == nil {
+			continue
+		}
+		first := release(*comment.Photo)
+		comment.Photo = &first
+		comment.Changes = slices.Clone(comment.Changes)
+		for i := range comment.Changes {
+			comment.Changes[i].Photo = release(comment.Changes[i].Photo)
+		}
+	}
+}
+
+// SetPhoto keeps the photo the owner's tab took for a message of the page that takes one and has none yet.
 func (s *Store) SetPhoto(pageID, commentID string, photo NewPhoto) error {
-	return s.attachPhoto(pageID, commentID, photo, func(*Comment) bool { return true })
+	return s.write(func(d *state) ([]string, error) {
+		return s.attachPhoto(d.Comments[commentID], pageID, photo, !d.isPublished(pageID, photo.Source))
+	})
 }
 
-// SetPhotoBy keeps the photo of a thread's first message for whoever wrote that message through a link.
+// SetPhotoBy keeps the photo of a thread's first message for whoever wrote that message through a link. It is of the copy
+// that link showed.
 func (s *Store) SetPhotoBy(pageID, guestID, commentID string, photo NewPhoto) error {
-	return s.attachPhoto(pageID, commentID, photo, func(c *Comment) bool { return !c.IsReply() && c.GuestID == guestID })
-}
-
-func (s *Store) attachPhoto(pageID, commentID string, photo NewPhoto, may func(*Comment) bool) error {
 	return s.write(func(d *state) ([]string, error) {
 		comment := d.Comments[commentID]
-		switch {
-		case comment == nil || comment.PageID != pageID || !may(comment):
+		if comment != nil && (comment.IsReply() || comment.GuestID != guestID) {
 			return nil, ErrNoComment
-		case !comment.takesPhoto():
-			return nil, ErrNoPhotoHere
-		case comment.Photo != nil:
-			return nil, ErrPhotoTaken
 		}
-		id, err := s.layout.writeBlob(pageID, photoBlobs, photo.Image)
-		if err != nil {
-			return nil, err
-		}
-		comment.Photo = &Photo{ID: id, PhotoFacts: photo.PhotoFacts}
-		return []string{pageID}, nil
+		return s.attachPhoto(comment, pageID, photo, false)
 	})
+}
+
+func (s *Store) attachPhoto(comment *Comment, pageID string, photo NewPhoto, isHeld bool) ([]string, error) {
+	switch {
+	case comment == nil || comment.PageID != pageID:
+		return nil, ErrNoComment
+	case !comment.takesPhoto():
+		return nil, ErrNoPhotoHere
+	case comment.Photo != nil:
+		return nil, ErrPhotoTaken
+	}
+	id, err := s.layout.writeBlob(pageID, photoBlobs, photo.Image)
+	if err != nil {
+		return nil, err
+	}
+	comment.Photo = &Photo{ID: id, PhotoFacts: photo.PhotoFacts, IsHeld: isHeld}
+	return []string{pageID}, nil
 }
 
 // ReadPhoto is the image of a page's photo with this id.
@@ -131,15 +183,18 @@ func (s *Store) ReadPhoto(pageID, id string) ([]byte, error) {
 
 func (d *state) usedPhotos(pageID string) map[string]bool {
 	used := map[string]bool{}
+	use := func(photo *Photo) {
+		for ; photo != nil; photo = photo.OnCopy {
+			used[photo.ID+photoBlobs.suffix] = true
+		}
+	}
 	for _, comment := range d.Comments {
 		if comment.PageID != pageID {
 			continue
 		}
-		if comment.Photo != nil {
-			used[comment.Photo.ID+photoBlobs.suffix] = true
-		}
-		for _, change := range comment.Changes {
-			used[change.Photo.ID+photoBlobs.suffix] = true
+		use(comment.Photo)
+		for i := range comment.Changes {
+			use(&comment.Changes[i].Photo)
 		}
 	}
 	return used

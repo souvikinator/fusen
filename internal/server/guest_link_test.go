@@ -105,7 +105,7 @@ func TestALinkIsNotToldOfAThreadStartedAheadOfItsCopy(t *testing.T) {
 	h.write("plan.html", "<p>Total</p><p>New</p>")
 	early := h.ownerPosts(id, placedOn(h.liveSource(id), "early"))
 	bare := h.ownerPosts(id, notPlaced(h.liveSource(id), "bare"))
-	h.putPhoto(id, early, photoBody(webpImage))
+	h.putPhoto(id, early, photoOn(h.liveSource(id), webpImage))
 	photo := h.photoOf(id, early).ID
 	// The file is put back as it was, and a tab takes the thread's place again: the copy's state now has one of it.
 	h.write("plan.html", "<p>Total</p>")
@@ -184,7 +184,7 @@ func TestALinkServesOnlyTheReadingsAndPhotosAGuestMaySee(t *testing.T) {
 	early := h.ownerPosts(id, placedOn(h.liveSource(id), "early"))
 	photos := map[string]string{}
 	for _, comment := range []string{public, secret} {
-		h.putPhoto(id, comment, photoBody(append(webpImage, comment...)))
+		h.putPhoto(id, comment, photoOn(copied, append(webpImage, comment...)))
 		photos[comment] = h.photoOf(id, comment).ID
 	}
 	places := h.places(id)
@@ -211,7 +211,7 @@ func TestAChangeWaitsForTheCopyThatHasIt(t *testing.T) {
 	t.Parallel()
 	h, id, ana := sharedPage(t)
 	root := h.ownerPosts(id, placedOn(h.liveSource(id), "public"))
-	h.putPhoto(id, root, photoBody(webpImage))
+	h.putPhoto(id, root, photoOn(h.liveSource(id), webpImage))
 	first := h.photoOf(id, root).ID
 	h.write("plan.html", "<p>Total: 12</p>")
 	status, _ := h.postChange(id, root, changeBody(first, h.liveSource(id), jpegImage))
@@ -219,7 +219,7 @@ func TestAChangeWaitsForTheCopyThatHasIt(t *testing.T) {
 		t.Fatalf("change: %d", status)
 	}
 	photo := h.changesOf(id, root)[0].Photo.ID
-	given := func() []guestChange { return ana.seen().Threads[0].Changes }
+	given := func() []store.Change { return ana.seen().Threads[0].Changes }
 
 	status, data := ana.request("GET", "api/photos/"+photo, nil)
 	if len(given()) != 0 || status != http.StatusNotFound || !strings.Contains(string(data), store.ErrNoPhoto.Error()) {

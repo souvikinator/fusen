@@ -24,6 +24,22 @@ func photoBody(image []byte) map[string]any {
 	}
 }
 
+// photoOn is a photo of this state of the page's source.
+func photoOn(source string, image []byte) map[string]any {
+	body := photoBody(image)
+	body["source"] = source
+	return body
+}
+
+// publishes saves a copy made of this state of the page's source.
+func (h *harness) publishes(pageID, source string) {
+	h.t.Helper()
+	_, _, err := h.server.store.AddVersion(store.NewVersion{PageID: pageID, HTML: []byte(source), Checksum: source, Source: source})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+}
+
 func (h *harness) putPhoto(pageID, commentID string, body any) (status int, code string) {
 	h.t.Helper()
 	var out refusal
@@ -140,7 +156,8 @@ func TestAPhotoGoesOutWithItsMessage(t *testing.T) {
 	h := newHarness(t)
 	id := h.open("a.html", "<p>Total</p>")
 	comment := h.postPlaced(id, "one")
-	h.putPhoto(id, comment, photoBody(webpImage))
+	h.publishes(id, "one")
+	h.putPhoto(id, comment, photoOn("one", webpImage))
 
 	saved, ok := h.server.store.Comment(comment)
 	if !ok || saved.Photo == nil {
@@ -148,7 +165,7 @@ func TestAPhotoGoesOutWithItsMessage(t *testing.T) {
 	}
 	for name, view := range map[string]any{
 		"what goes to the Worker": h.server.workerLists(id, nil).Threads,
-		"a guest's view":          h.server.guestThreads(id, "g", 1),
+		"a guest's view":          h.server.guestThreads(id, "g"),
 	} {
 		data, err := json.Marshal(view)
 		if err != nil {

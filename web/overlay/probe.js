@@ -25,7 +25,7 @@ import { followPage } from './follow.js';
 import { isSeenDown } from './geometry.js';
 import { isTypingEvent, SHORTCUT_KEYS } from './keys.js';
 import { controlOf, opensFor, watchOpen } from './opens.js';
-import { areaAround, isChangeDue, linesOf, photoOf, sizesOf } from './photo.js';
+import { areaAround, isPhotoDue, linesOf, photoOf, sizesOf } from './photo.js';
 import { piecesIfNamed, readingFrom } from './reading.js';
 import { bringIntoSight } from './sight.js';
 import { besideWords, boxOfThing, findSpot, markOf, saidOf, sightOf, spotAt } from './spots.js';
@@ -593,10 +593,9 @@ function paintedFor(hit, view) {
 const isStateForPhoto = ({ after, source }, { hit, thread }) =>
   source === FILE || (after === undefined && markOf(hit, thread.anchor) === '');
 
-// A thing can be photographed where its pin is: found on this screen of the page and not cut away. A change is
-// photographed only when it is due.
+// A thing can be photographed where its pin is: found on this screen of the page and not cut away.
 async function photograph(asked) {
-  const { id, after } = asked;
+  const { id } = asked;
   const spot = foundSpots().find(({ thread }) => thread.id === id);
   const sight = spot ? sightOf(spot.hit, spot.thread.anchor) : null;
   if (!sight?.isSeen || !isStateForPhoto(asked, spot)) {
@@ -610,7 +609,7 @@ async function photograph(asked) {
   const pin = onPage(sight.held, view);
   const area = areaAround(boxes.thing, pin, sizesOf(document));
   const told = { isGap: Boolean(hit.gap), says: saidOf(hit), source: FILE };
-  if (after !== undefined && !isChangeDue(asked, { ...told, isSure: hit.isSure })) {
+  if (!isPhotoDue(asked, { ...told, isSure: hit.isSure })) {
     return null;
   }
   const photo = await photoOf({ ...paintedFor(hit, view), area, pin, boxes, marks: marksStyle });

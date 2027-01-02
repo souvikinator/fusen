@@ -346,15 +346,6 @@ const asMine = (thread, viewer) => ({
   replies: thread.replies.map((reply) => asGuest(reply, viewer)),
 });
 
-// A change shows what a copy it is ahead of doesn't have, so it waits for a later one. It must match changesOn in
-// internal/server/guest_api.go (test/rules/guest-ahead.json).
-const changesOn = ({ changes = [], ...thread }, version) => {
-  const told = changes
-    .filter((change) => !(change.aheadOf >= version))
-    .map(({ photo, answer, createdAt }) => ({ photo, ...(answer && { answer }), createdAt }));
-  return { ...thread, ...(told.length > 0 && { changes: told }) };
-};
-
 export function merge(threads, inbox) {
   const merged = threads.map((thread) => ({ ...thread, replies: [...(thread.replies ?? [])] }));
   for (const entry of inbox) {
@@ -523,13 +514,13 @@ const forGuest = (thread, viewer) => ({
   replies: thread.replies.map((reply) => guestComment(reply, viewer)),
 });
 
-export const forViewer = (threads, viewer, isOwner, version) =>
+export const forViewer = (threads, viewer, isOwner) =>
   isOwner
-    ? threads.map((thread) => asMine(changesOn(thread, version), viewer))
+    ? threads.map((thread) => asMine(thread, viewer))
     : threads
         .map((thread) => sharedPart(thread))
         .filter(Boolean)
-        .map((thread) => forGuest(changesOn(thread, version), viewer));
+        .map((thread) => forGuest(thread, viewer));
 
 // A comment through a link is made on the copy the link shows. A place of another state came from a tab that still showed
 // an older copy, so the comment is refused, as on the wifi link. A copy an older fusen published names no state to tell
@@ -554,8 +545,8 @@ export const versionSeen = ({ version, published_at: createdAt, source, file_che
 
 // What someone on the link sees of the copy: threads, and the places of those threads. A comment fusen has not taken
 // yet has its place in the inbox. A place may be of a copy before this one, whose thing the tab then looks for.
-export function viewOf({ threads, places, inbox }, { viewer, isOwner, version }) {
-  const seen = forViewer(threads, viewer, isOwner, version);
+export function viewOf({ threads, places, inbox }, { viewer, isOwner }) {
+  const seen = forViewer(threads, viewer, isOwner);
   const waiting = inbox.filter((entry) => entry.place).map((entry) => [entry.id, entry.place]);
   const all = { ...Object.fromEntries(waiting), ...places };
   const told = seen.filter(({ id }) => all[id]);

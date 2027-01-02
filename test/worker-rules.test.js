@@ -549,9 +549,9 @@ test('a viewer is told the places of the threads they see', () => {
   const threads = [thread(comment('c_1')), thread(comment('c_2', { author: 'user', guestId: 'phone', private: true }))];
   const inbox = [entry('c_3', { place: place('waiting') }), entry('c_1', { place: place('older') })];
   const list = { threads: merge(threads, inbox), places: { c_1: place('one'), c_2: place('secret') }, inbox };
-  const guest = viewOf(list, { viewer: 'ana', isOwner: false, version: 3 });
+  const guest = viewOf(list, { viewer: 'ana', isOwner: false });
   assert.deepEqual(guest.places, { c_1: place('one'), c_3: place('waiting') });
-  const phone = viewOf(list, { viewer: 'phone', isOwner: true, version: 2 });
+  const phone = viewOf(list, { viewer: 'phone', isOwner: true });
   assert.deepEqual(phone.places, { c_1: place('one'), c_2: place('secret'), c_3: place('waiting') });
 });
 

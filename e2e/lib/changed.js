@@ -15,6 +15,8 @@ ${middle}
 export const WHOLE = pageOf('<p id="part">A second cache is next.</p>');
 const REWORDED = pageOf('<p id="part">A shared queue replaces the second cache.</p>');
 const REMOVED = pageOf('');
+const RETHOUGHT = pageOf('<p id="part">Two queues replace the second cache.</p>');
+const FINAL = RETHOUGHT.replace('The end.', 'The end, for now.');
 
 const changesOf = async (review) => {
   const thread = await review.thread(BODY);
@@ -44,6 +46,52 @@ async function expectWithTheOwnerAlone({ review, guest }, count) {
 
 const expectServed = (card) =>
   expect.poll(() => card.locator('.views .lens:not(.off) img').evaluate(isLoaded), 'the photo is served').toBe(true);
+
+const idsOf = (changes) => changes.map(({ photo }) => photo.id);
+const photosOf = (thread) => [thread.photo, ...(thread.changes ?? []).map((change) => change.photo)];
+
+// The owner rewords the part twice and then edits something else, all before publishing. What goes out is the part as it
+// was published, photographed anew: neither the wording in between nor the page around the last one.
+export async function expectPublishedPhotosAlone({ site, page, review, guest }) {
+  await guest.comment(BODY, { on: '#part', name: 'Ana' });
+  await expect
+    .poll(async () => {
+      const thread = await review.thread(BODY);
+      return Boolean(thread?.photo);
+    }, 'the owner has the comment and its photo')
+    .toBe(true);
+  site.write('report.html', REWORDED);
+  await expectWithTheOwnerAlone({ review, guest }, 1);
+  site.write('report.html', RETHOUGHT);
+  const drafts = await expectWithTheOwnerAlone({ review, guest }, 2);
+  site.write('report.html', FINAL);
+  await expect(review.frame.locator('#end')).toHaveText('The end, for now.');
+
+  await publish(page);
+
+  await expect(guest.content.locator('#end')).toHaveText('The end, for now.');
+  const told = async () => {
+    const { threads, version } = JSON.parse(await givenTo(guest.page));
+    return { photos: photosOf(threads[0]), source: version.source };
+  };
+  await expect
+    .poll(async () => {
+      const { photos } = await told();
+      return photos.length;
+    }, 'the first photo and one change')
+    .toBe(2);
+  const { photos, source } = await told();
+  expect(photos[1].source, 'the change is of the copy they see').toBe(source);
+  const given = await givenTo(guest.page);
+  for (const id of idsOf(drafts)) {
+    expect(given, 'no photo of a draft').not.toContain(id);
+  }
+  await guest.openThread(1);
+  await guest.card.getByRole('button', { name: 'After' }).click();
+  await expectServed(guest.card);
+  const kept = await changesOf(review);
+  expect(idsOf(kept), 'the owner keeps theirs').toEqual(idsOf(drafts));
+}
 
 export async function expectChangesForBoth({ site, page, review, guest }) {
   await guest.comment(BODY, { on: '#part', name: 'Ana' });

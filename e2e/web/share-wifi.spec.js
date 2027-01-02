@@ -9,7 +9,7 @@ import {
   expectOnlyACommentToPublish,
   expectResolvedNeverPublished,
 } from '../lib/held.js';
-import { expectChangesForBoth, WHOLE } from '../lib/changed.js';
+import { expectChangesForBoth, expectPublishedPhotosAlone, WHOLE } from '../lib/changed.js';
 import { A_DRAWN_BAR, A_SECTION, expectOneOfTwoAlikeForBoth, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
 import { expectPinOnTabTheOwnerDidNotOpen, TWO_TABS } from '../lib/other-tab.js';
 import { A_PAGE_WITH_A_BUTTON, expectOnlyOwnPresses } from '../lib/pressed.js';
@@ -793,6 +793,12 @@ test('a part the owner rewords and removes by hand has its photos, for the guest
   const review = await openReport(site, sandbox, WHOLE);
   const guest = await invite(join, await shareOnWifi(page));
   await expectChangesForBoth({ site, page, review, guest });
+});
+
+test('a guest gets no photo of what was never published', async ({ site, sandbox, page, join }) => {
+  const review = await openReport(site, sandbox, WHOLE);
+  const guest = await invite(join, await shareOnWifi(page));
+  await expectPublishedPhotosAlone({ site, page, review, guest });
 });
 
 const withPicture = (end) => `<!doctype html><title>Report</title><style>body{margin:40px}</style>

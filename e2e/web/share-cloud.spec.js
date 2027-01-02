@@ -8,7 +8,7 @@ import {
   expectOnlyACommentToPublish,
   expectResolvedNeverPublished,
 } from '../lib/held.js';
-import { expectChangesForBoth, WHOLE } from '../lib/changed.js';
+import { expectChangesForBoth, expectPublishedPhotosAlone, WHOLE } from '../lib/changed.js';
 import { A_SECTION, expectOneOfTwoAlikeForBoth, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
 import { expectPinOnTabTheOwnerDidNotOpen, TWO_TABS } from '../lib/other-tab.js';
 import { expectMarked, reportPage } from '../lib/page-text.js';
@@ -785,6 +785,12 @@ test('on a Cloudflare link, a part the owner rewords and removes by hand has its
   const { review, link } = await openShared(site, page, WHOLE);
   const guest = await invite(join, link);
   await expectChangesForBoth({ site, page, review, guest });
+});
+
+test('a Cloudflare link gets no photo of what was never published', async ({ site, page, cloud: _cloud, join }) => {
+  const { review, link } = await openShared(site, page, WHOLE);
+  const guest = await invite(join, link);
+  await expectPublishedPhotosAlone({ site, page, review, guest });
 });
 
 test("on a Cloudflare link, a collaborator's comment is pinned by its place for everyone", async ({

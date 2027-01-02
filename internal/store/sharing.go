@@ -118,6 +118,7 @@ func (s *Store) AddVersion(v NewVersion) (added Version, leftover, err error) {
 		d.Versions[added.ID] = &added
 		d.publishPlaces(v.PageID, v.Source)
 		d.releaseHeld(v.PageID)
+		d.releasePhotos(v.PageID, v.Source)
 		return []string{v.PageID}, nil
 	})
 	if err != nil {

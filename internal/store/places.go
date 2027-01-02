@@ -115,15 +115,11 @@ func (s *Store) keepNewPlace(d *state, comment *Comment, place *NewPlace) error 
 	return err
 }
 
-// copyWithout is the number of the page's published copy if that copy does not have this state of the page's source: a
-// message written on the state is ahead of it. It is 0 when the copy has the state, there is no copy, or the message
-// names no state.
-func (d *state) copyWithout(pageID, source string) int {
+// isAheadOfCopy reports whether the page has a published copy that does not have this state of its source. A message that
+// names no state is not ahead.
+func (d *state) isAheadOfCopy(pageID, source string) bool {
 	latest := d.latestVersion(pageID)
-	if source == "" || latest == nil || latest.Source == source {
-		return 0
-	}
-	return latest.Number
+	return source != "" && latest != nil && latest.Source != source
 }
 
 // A page without places has no set, as in its file.

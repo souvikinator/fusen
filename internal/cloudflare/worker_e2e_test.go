@@ -943,10 +943,8 @@ func listsAndFiles(t *testing.T, client *Client, base string) {
 			ID: "c_00000003", PageID: "p_3", ParentID: "c_00000001", Author: store.AuthorAgent, Body: "done",
 			CreatedAt: store.Now(),
 		}},
-		// A change the published version doesn't have, so a link is not told of it.
 		Changes: []store.Change{{
-			Photo: store.Photo{ID: idOf(afterWebp), Width: 10, Height: 10}, Answer: "c_00000003", AheadOf: 1,
-			CreatedAt: store.Now(),
+			Photo: store.Photo{ID: idOf(afterWebp), Width: 10, Height: 10}, Answer: "c_00000003", CreatedAt: store.Now(),
 		}},
 	}
 	private := store.Thread{ID: "c_00000002", PageID: "p_3", Author: store.AuthorUser, Body: "private", Private: true, CreatedAt: store.Now()}
@@ -1042,11 +1040,13 @@ func guestFiles(t *testing.T, ana *visitor, reading, secret []byte) {
 		header.Get("Cache-Control") != "private, max-age=31536000, immutable" {
 		t.Errorf("a reading: %d %v %q", status, header, body)
 	}
-	status, header, body = ana.do("GET", "api/photos/"+idOf(webp), nil, nil)
-	if status != http.StatusOK || body != string(webp) || header.Get("Content-Type") != "image/webp" {
-		t.Errorf("a photo: %d %v %q", status, header, body)
+	for name, image := range map[string][]byte{"a photo": webp, "a change's photo": afterWebp} {
+		status, header, body = ana.do("GET", "api/photos/"+idOf(image), nil, nil)
+		if status != http.StatusOK || body != string(image) || header.Get("Content-Type") != "image/webp" {
+			t.Errorf("%s: %d %v %q", name, status, header, body)
+		}
 	}
-	for _, path := range []string{"api/readings/" + idOf(secret), "api/readings/" + idOf(webp), "api/photos/" + idOf(reading), "api/photos/" + idOf(afterWebp)} {
+	for _, path := range []string{"api/readings/" + idOf(secret), "api/readings/" + idOf(webp), "api/photos/" + idOf(reading)} {
 		status = ana.status("GET", path, nil)
 		if status != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", path, status)

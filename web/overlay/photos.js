@@ -25,7 +25,9 @@ export function changesOf(thread) {
 
 // What the page is asked for the thread's next change: what the latest photo tells. source is the state of the page the
 // tab shows, and null in a tab that takes no changes. While the latest photo is of that state the page was not edited.
-export function changeRequestOf(thread, source) {
+// published is the state links show: where the latest photo is of one that never was, they need another, also of a thing
+// that is as it was (isForCopy).
+export function changeRequestOf(thread, { source, published }) {
   if (!source || thread.status === 'resolved' || !thread.photo) {
     return null;
   }
@@ -33,9 +35,13 @@ export function changeRequestOf(thread, source) {
   if (latest.source === source) {
     return null;
   }
-  const { id: after, says, isGap } = latest;
-  return { id: thread.id, after, says, isGap: isGap === true, source };
+  const { id: after, says, isGap, isHeld, onCopy } = latest;
+  const isForCopy = isHeld === true && !onCopy && source === published;
+  return { id: thread.id, after, says, isGap: isGap === true, source, isForCopy };
 }
+
+// What makes a request another than the one before it.
+const ASKED = ['after', 'source', 'isForCopy'];
 
 // Keeps what a tab asks the page to photograph: a first photo of each thread it posted, until the thread has one, and a
 // change. Each is asked once in a load of the page, and again whenever what it would ask differs.
@@ -52,9 +58,9 @@ export function photoBook() {
     }
     return wanted.has(thread.id) ? { id: thread.id, source: wanted.get(thread.id) } : null;
   };
-  const isRepeat = ({ id, after, source }) => {
-    const previous = last.get(id);
-    return previous !== undefined && previous.after === after && previous.source === source;
+  const isRepeat = (request) => {
+    const previous = last.get(request.id);
+    return previous !== undefined && ASKED.every((field) => previous[field] === request[field]);
   };
   const keep = (request) => {
     last.set(request.id, request);
@@ -72,14 +78,14 @@ export function photoBook() {
       pending.delete(ask);
       return asked;
     },
-    requests(threads, load, source) {
+    requests(threads, load, states) {
       if (load !== loaded) {
         last.clear();
         pending.clear();
         loaded = load;
       }
       const requests = threads
-        .map((thread) => requestFor(thread) ?? changeRequestOf(thread, source))
+        .map((thread) => requestFor(thread) ?? changeRequestOf(thread, states))
         .filter((request) => request && !isRepeat(request));
       return requests.map((request) => keep(request));
     },

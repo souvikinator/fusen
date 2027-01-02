@@ -203,25 +203,7 @@ type guestComment struct {
 	ResolvedAt *store.Time         `json:"resolvedAt,omitempty"`
 	Mine       bool                `json:"mine"`
 	Photo      *store.Photo        `json:"photo,omitempty"`
-	Changes    []guestChange       `json:"changes,omitempty"`
-}
-
-// guestChange is a change of a thread as a guest receives it.
-type guestChange struct {
-	Photo     store.Photo `json:"photo"`
-	Answer    string      `json:"answer,omitempty"`
-	CreatedAt store.Time  `json:"createdAt"`
-}
-
-// changesOn are the changes a link to the copy of this number is told of: one ahead of it shows what it doesn't have.
-func changesOn(changes []store.Change, copyNumber int) []guestChange {
-	var told []guestChange
-	for _, change := range changes {
-		if change.AheadOf == 0 || change.AheadOf < copyNumber {
-			told = append(told, guestChange{Photo: change.Photo, Answer: change.Answer, CreatedAt: change.CreatedAt})
-		}
-	}
-	return told
+	Changes    []store.Change      `json:"changes,omitempty"`
 }
 
 type guestThread struct {
@@ -230,8 +212,8 @@ type guestThread struct {
 	Replies []guestComment `json:"replies"`
 }
 
-// asGuest is comment as viewer gets it on a link to the copy of this number.
-func asGuest(comment store.Comment, viewer string, copyNumber int) guestComment {
+// asGuest is comment as viewer gets it on a link.
+func asGuest(comment store.Comment, viewer string) guestComment {
 	status := store.CommentPosted
 	if comment.Status == store.CommentResolved {
 		status = store.CommentResolved
@@ -250,7 +232,7 @@ func asGuest(comment store.Comment, viewer string, copyNumber int) guestComment 
 		ResolvedAt: comment.ResolvedAt,
 		Mine:       viewer != "" && comment.GuestID == viewer,
 		Photo:      comment.Photo,
-		Changes:    changesOn(comment.Changes, copyNumber),
+		Changes:    comment.Changes,
 	}
 }
 
@@ -268,7 +250,7 @@ func withoutUntold(changes []store.Change, replies []store.Comment) []store.Chan
 }
 
 // sharedThread is what of a thread may leave the laptop, for a link on the wifi or for the Worker: nothing of one that
-// is not published yet. withPrivate is for the owner's phone.
+// is not published yet, and no photo of a state that never was. withPrivate is for the owner's phone.
 func sharedThread(thread *store.Thread, withPrivate bool) (store.Thread, bool) {
 	if thread.IsHeld || (!withPrivate && thread.Private) {
 		return store.Thread{}, false
@@ -279,6 +261,7 @@ func sharedThread(thread *store.Thread, withPrivate bool) (store.Thread, bool) {
 			public.Replies = append(public.Replies, forPublic(thread.Replies[i]))
 		}
 	}
+	public.Photo, public.Changes = thread.ToldPhotos()
 	if !withPrivate {
 		public.Changes = withoutUntold(public.Changes, public.Replies)
 	}
@@ -319,15 +302,15 @@ func forPublic(comment store.Comment) store.Comment {
 	return comment
 }
 
-func (s *Server) guestThreads(pageID, viewer string, copyNumber int) []guestThread {
+func (s *Server) guestThreads(pageID, viewer string) []guestThread {
 	public := s.sharedThreads(pageID, false)
 	threads := make([]guestThread, 0, len(public))
 	for _, thread := range public {
 		view := guestThread{
-			guestComment: asGuest(thread.Comment, viewer, copyNumber), Replies: make([]guestComment, 0, len(thread.Replies)),
+			guestComment: asGuest(thread.Comment, viewer), Replies: make([]guestComment, 0, len(thread.Replies)),
 		}
 		for _, reply := range thread.Replies {
-			view.Replies = append(view.Replies, asGuest(reply, viewer, copyNumber))
+			view.Replies = append(view.Replies, asGuest(reply, viewer))
 		}
 		threads = append(threads, view)
 	}
@@ -350,7 +333,7 @@ func (s *Server) guestView(r *http.Request) (any, error) {
 	viewer := s.guestID(r)
 	return map[string]any{
 		pageKey:    map[string]any{"id": page.ID, "title": page.Title},
-		"threads":  s.guestThreads(page.ID, viewer, version.Number),
+		"threads":  s.guestThreads(page.ID, viewer),
 		"places":   s.guestPlaces(page.ID),
 		"people":   s.peopleSeen(page.ID, people.KeyOf(viewer)),
 		"agent":    agentView{State: sessions.Offline},
@@ -465,8 +448,7 @@ func (s *Server) guestComment(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A comment made through a link is never ahead of the copy.
-	return map[string]any{commentKey: asGuest(comment, viewer, 0)}, nil
+	return map[string]any{commentKey: asGuest(comment, viewer)}, nil
 }
 
 type place struct {

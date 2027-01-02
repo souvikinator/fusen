@@ -45,7 +45,7 @@ const forProbe = (thread, places) => {
   return { id, anchor: anchorToShow(thread), status, place };
 };
 
-function usePins({ numbered, places, ui, frame, flash }) {
+function usePins({ numbered, places, published, ui, frame, flash }) {
   const { post, isReady } = frame;
   const { points } = frame.spots;
   const draftId = draftIdOf(ui);
@@ -72,7 +72,7 @@ function usePins({ numbered, places, ui, frame, flash }) {
       readings,
     });
   }, [shown, places, readings, frame.source, draftId, draftAnchor, draftPlace, draftReading, isReady, pageLoad, post]);
-  useAsking({ frame, shown, readings });
+  useAsking({ frame, shown, readings, published });
   if (!isReady) {
     return [];
   }
@@ -83,18 +83,18 @@ function usePins({ numbered, places, ui, frame, flash }) {
 
 // useAsking asks the page for the photos this tab wants, once it has been told about their threads. On a link that is
 // only the first photo of a thread the tab posted itself: changes are photographed on the owner's laptop alone.
-function useAsking({ frame, shown, readings }) {
+function useAsking({ frame, shown, readings, published }) {
   const { post, photos, isReady, pageLoad } = frame;
   useEffect(() => {
     if (!isReady || !readings) {
       return;
     }
     const threads = shown.map(({ thread }) => thread);
-    const requests = photos.requests(threads, pageLoad, IS_ON_LINK ? null : frame.source);
+    const requests = photos.requests(threads, pageLoad, { source: IS_ON_LINK ? null : frame.source, published });
     for (const request of requests) {
       post('photo', request);
     }
-  }, [shown, readings, isReady, pageLoad, frame.source, photos, post]);
+  }, [shown, readings, published, isReady, pageLoad, frame.source, photos, post]);
 }
 
 // useReveal scrolls the page to the pin of a thread, or of a comment being written (which has no id), if it's out of view.
@@ -315,7 +315,8 @@ function App() {
   // In a layout effect, which runs before every other effect of the same render: the page has the room before it is
   // asked to scroll into it.
   useLayoutEffect(() => frame.post('room', { height: pageRoom }), [pageRoom, frame.post]);
-  const pins = usePins({ numbered, places: data.places, ui, frame, flash: toaster.flash });
+  const { places, published } = data;
+  const pins = usePins({ numbered, places, published, ui, frame, flash: toaster.flash });
   const reveal = useReveal(frame, clear);
   useGotoFlash({ ui, dispatch, pins, reveal, post: frame.post });
   const look = useLook(data, seen);

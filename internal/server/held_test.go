@@ -67,7 +67,7 @@ func TestAHeldThreadStaysOnTheLaptopUntilItIsPublished(t *testing.T) {
 	source := h.liveSource(id)
 	placed := h.ownerPosts(id, placedOn(source, "placed words"))
 	bare := h.ownerPosts(id, notPlaced(source, "bare words"))
-	h.putPhoto(id, placed, photoBody(webpImage))
+	h.putPhoto(id, placed, photoOn(source, webpImage))
 	photo := h.photoOf(id, placed).ID
 	secrets := []string{placed, bare, "placed words", "bare words", photo, h.places(id)[placed].Reading}
 

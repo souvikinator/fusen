@@ -155,7 +155,7 @@ func (s *Store) AddComment(pageID string, input NewComment) (Comment, error) {
 			GuestID:   input.GuestID,
 			Withdrawn: input.Withdrawn,
 			Source:    input.Source,
-			IsHeld:    d.copyWithout(pageID, input.writtenOn()) != 0,
+			IsHeld:    d.isAheadOfCopy(pageID, input.writtenOn()),
 			CreatedAt: d.writtenAt(input.CreatedAt),
 		}
 		if input.Ask {
