@@ -731,6 +731,36 @@ for (const [name, expectation] of [
   });
 }
 
+test('a comment written while the owner publishes is refused with its words kept, and posts on the new copy', async ({
+  site,
+  sandbox,
+  page,
+  join,
+}) => {
+  const review = await openReport(site, sandbox);
+  const guest = await invite(join, await shareOnWifi(page));
+  const body = guest.card.getByRole('textbox', { name: 'Comment' });
+  const post = guest.card.getByRole('button', { name: 'Comment', exact: true });
+  await guest.compose('#first');
+  await guest.card.getByRole('textbox', { name: 'Your name' }).fill('Ana');
+  await body.fill('Is this still right?');
+
+  site.write('report.html', reportPage({ version: 'v2' }));
+  const { pill } = sharePanel(page);
+  await pill.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(guest.content.locator('h1')).toHaveText('Latency RCA v2');
+  await post.click();
+
+  const told = guest.page.getByText('The page was updated; click the part again to comment on it', { exact: true });
+  await expect(told).toBeVisible();
+  await expect(body).toHaveValue('Is this still right?');
+  await guest.content.locator('#first').click();
+  await expect(body).toHaveValue('Is this still right?');
+  await post.click();
+  await expect(guest.pins).toHaveCount(1);
+  await expect(review.pins).toHaveCount(1);
+});
+
 test('opening a collaborator’s comment presses nothing on the owner’s page', async ({ site, sandbox, page, join }) => {
   const review = await openReport(site, sandbox, A_PAGE_WITH_A_BUTTON);
   const guest = await invite(join, await shareOnWifi(page));

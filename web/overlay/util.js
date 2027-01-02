@@ -19,6 +19,11 @@ export function initial(name) {
   return first.toUpperCase();
 }
 
+export function capitalized(sentence) {
+  const [first = ''] = sentence;
+  return first.toUpperCase() + sentence.slice(first.length);
+}
+
 export function timeAgo(iso) {
   const seconds = (Date.now() - new Date(iso)) / 1000;
   if (seconds < MINUTE) {
