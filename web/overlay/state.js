@@ -367,6 +367,13 @@ export function newsText(news, viewer) {
   return comment === thread ? `${name} commented` : `${name} replied on ${number}`;
 }
 
+// Where a comment points, as the page is told. The buttons its writer pressed to see its thing are pressed again only for
+// the owner's comments and one's own: what others name may be any button of the page.
+export function anchorToShow({ anchor, author, mine }) {
+  const isPressedAgain = mine === true || author === 'user';
+  return isPressedAgain || !anchor ? anchor : { ...anchor, opens: undefined };
+}
+
 export function authorLabel(comment, viewer) {
   if (comment.author === 'agent') {
     return 'Agent';

@@ -12,6 +12,7 @@ import {
 import { expectChangesForBoth, WHOLE } from '../lib/changed.js';
 import { A_DRAWN_BAR, A_SECTION, expectOneOfTwoAlikeForBoth, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
 import { expectPinOnTabTheOwnerDidNotOpen, TWO_TABS } from '../lib/other-tab.js';
+import { A_PAGE_WITH_A_BUTTON, expectOnlyOwnPresses } from '../lib/pressed.js';
 import { BESIDE, expectMarked, reportPage } from '../lib/page-text.js';
 import { middleOf, pinsOf } from '../lib/pins.js';
 import { expect, PHONE, test } from '../lib/share-fixtures.js';
@@ -729,6 +730,12 @@ for (const [name, expectation] of [
     await expectation({ site, page, review, invite: someone });
   });
 }
+
+test('opening a collaborator’s comment presses nothing on the owner’s page', async ({ site, sandbox, page, join }) => {
+  const review = await openReport(site, sandbox, A_PAGE_WITH_A_BUTTON);
+  const guest = await invite(join, await shareOnWifi(page));
+  await expectOnlyOwnPresses({ review, pins: pinsOf(review), guest });
+});
 
 test('a part that gets a copy beside it is marked unsure for the guest too', async ({ site, sandbox, page, join }) => {
   const review = await openReport(site, sandbox, A_SECTION.whole);

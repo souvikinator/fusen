@@ -25,6 +25,7 @@ import { BUBBLE_HEIGHT } from '../web/overlay/styles.js';
 import { firstLine } from '../web/overlay/markdown.js';
 import deletionCases from './rules/deletions.json' with { type: 'json' };
 import {
+  anchorToShow,
   agentOnThread,
   agentStatus,
   authorLabel,
@@ -936,4 +937,13 @@ test('Escape closes the big view of a thread’s photos before the thread, and c
   assert.equal(uiReducer(open, { type: 'closeBig' }).openId, 'c1');
   assert.equal(uiReducer(open, { type: 'togglePopover', id: 'c2' }).bigChange, null);
   assert.equal(uiReducer(open, { type: 'closePopovers' }).bigChange, null);
+});
+
+test('only the owner’s comments and one’s own say which buttons to press again', () => {
+  const anchor = { selector: '#total', opens: ['#send'] };
+  assert.deepEqual(anchorToShow({ author: 'user', anchor }), anchor);
+  assert.deepEqual(anchorToShow({ author: 'guest', mine: true, anchor }), anchor);
+  assert.deepEqual(anchorToShow({ author: 'guest', anchor }), { ...anchor, opens: undefined });
+  assert.deepEqual(anchorToShow({ author: 'guest', mine: false, anchor }), { ...anchor, opens: undefined });
+  assert.equal(anchorToShow({ author: 'guest', anchor: null }), null);
 });

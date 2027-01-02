@@ -19,7 +19,7 @@ import { useIsPhone, usePageActions, usePageData, useShortcuts, useTheme, useVis
 import { changesOf } from './photos.js';
 import { readingIdOf, useReadings } from './readings.js';
 import { BigView } from './shot.js';
-import { draftIdOf, initialUi, numberThreads, spotNote, uiReducer } from './state.js';
+import { anchorToShow, draftIdOf, initialUi, numberThreads, spotNote, uiReducer } from './state.js';
 import { useBarSpot, useGuestName, useRememberFold, useSeen, withRememberedFold } from './storage.js';
 import { ComposerPop, Pin, roomFor, ThreadPop } from './thread.js';
 import { useNews, usePeopleNews, useStartHint, useToast } from './toasts.js';
@@ -39,9 +39,10 @@ const PIN_MARGIN = 48;
 const OFFLINE_ASK = 'Saved. It goes to the agent once one is listening.';
 
 // The probe gets the pieces by an id it does not look into.
-const forProbe = ({ id, anchor, status }, places) => {
+const forProbe = (thread, places) => {
+  const { id, status } = thread;
   const place = places[id] && { ...places[id], reading: readingIdOf(places[id]) };
-  return { id, anchor, status, place };
+  return { id, anchor: anchorToShow(thread), status, place };
 };
 
 function usePins({ numbered, places, ui, frame, flash }) {
