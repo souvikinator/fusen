@@ -108,8 +108,8 @@ type Anchor = json.RawMessage
 // there the thing is, in the overlay's shape. Reading names that text, saved; where it is just what the file of Source
 // says, it is not saved, and File is its fingerprint. A place has one of the two.
 //
-// Stood is where the thing stood on the state it names, while it is not found there: a copy of that state has this
-// place in place of the thing's, which it could do nothing with.
+// Stood is for the state it names, while the thing is not surely found there: where it stood, or which of several alike
+// its pin is on. A copy of that state has this place in place of the thing's, which it could do nothing with.
 type Place struct {
 	Source  string          `json:"source"`
 	Reading string          `json:"reading,omitempty"`

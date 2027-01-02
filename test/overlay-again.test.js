@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  asUnsure,
   commentedBy,
   findAgain,
   isAsRemembered,
@@ -575,6 +576,19 @@ const gapTexts = ({ gap: { above, below, ...rest } }) => ({
   ...rest,
   above: above?.childNodes[0].data,
   below: below?.childNodes[0].data,
+});
+
+test('one of several alike is found as unsure by whoever is told so, and by no one else', () => {
+  const page = pageSaying('Rent', 'Food', 'Food', 'Travel');
+  const taken = structuredClone(rememberOn(page, { element: page.paragraphs[2] }));
+  const told = structuredClone(asUnsure(taken));
+  const foundBy = (taking) => {
+    const hit = lookFor(taking, page, 'one');
+    assert.equal(hit.element, page.paragraphs[2]);
+    return [hit.isUnsure, hit.isSure];
+  };
+  assert.deepEqual(foundBy(taken), [false, true]);
+  assert.deepEqual(foundBy(told), [true, false]);
 });
 
 // A thing remembered on state one, removed on state two, and where it stood there.

@@ -563,9 +563,11 @@ export function findAgain({ place, old, element }, index, { file, isWritten, com
   if (memory.stood) {
     return place.source === file ? gapWhereStood(memory, old, now) : null;
   }
-  return place.source === file
-    ? findInSameSource(memory, old, now, root.contains(element) ? element : null)
-    : findInEditedSource(memory, old, now, tellingAfterEdit(commented));
+  const hit =
+    place.source === file
+      ? findInSameSource(memory, old, now, root.contains(element) ? element : null)
+      : findInEditedSource(memory, old, now, tellingAfterEdit(commented));
+  return hit && memory.isUnsure === true ? { ...hit, isUnsure: true, isSure: false } : hit;
 }
 
 function boxOf(element, isWritten) {
@@ -764,6 +766,9 @@ export function isMemory(memory, pieces) {
   const { words, layer } = memory;
   return isOfAThing(memory) && isString(words) && isCount(layer);
 }
+
+// A thing that is one of several alike, for those who get this state of the page and no other: next is where it was found.
+export const asUnsure = (next) => ({ ...next, memory: { ...next.memory, isUnsure: true } });
 
 // A thing as it is known from a saved place. A place without its reading, or with what is no reading or no memory,
 // counts as none: the thing then has no pin.

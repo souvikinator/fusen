@@ -46,8 +46,8 @@ func (s *Store) keepPlaces(d *state, pageID string, taken *NewPlace, memories ma
 	return nil
 }
 
-// keepStood keeps where the things of memories stood on the state of taken, beside their places on other states. A
-// comment without such a place is skipped: nothing of its thing is gone.
+// keepStood keeps what stands in for the things of memories on the state of taken, beside their places on other states. A
+// comment without such a place is skipped: its thing was surely found.
 func (s *Store) keepStood(d *state, pageID string, taken *NewPlace, memories map[string]json.RawMessage) error {
 	stood := Place{Source: taken.Source, File: taken.File}
 	if taken.File == "" {
@@ -136,8 +136,8 @@ func (d *state) dropPlace(pageID, commentID string) {
 	}
 }
 
-// placesOn are the places a copy of this state of the page has: those taken on it, and where things stood on it that are
-// gone there. A thing the owner's tab did not see on it, like one on another screen of the page, keeps the place the copy
+// placesOn are the places a copy of this state of the page has: those taken on it, and what stands in for things not surely
+// found there. A thing the owner's tab did not see on it, like one on another screen of the page, keeps the place the copy
 // before had, if that comes with its reading: links have that text already. They are told of no other state, which may
 // never have been published.
 func (d *state) placesOn(pageID, source string) map[string]Place {

@@ -1,4 +1,5 @@
 import {
+  asUnsure,
   commentedBy,
   pointInGap,
   remember,
@@ -226,18 +227,24 @@ function sendPlaces(taken, source, { isStood }) {
   }
 }
 
-// A thing that is gone is told where it stood, once for each state: a link has neither what the thing was nor the state
-// it was seen on.
-function learnGaps(found, page) {
+// What a link is told of a thing that is not remembered again on this state: where it stood if it is gone, and which one
+// its pin is on if it is one of several alike.
+function standIn(spot, thing, page) {
+  if (spot.hit.gap) {
+    return rememberStood(spot.hit, thing.place.memory, spot.index, page);
+  }
+  const next = rememberedAgain(spot, thing, page);
+  return next && asUnsure(next);
+}
+
+// Told once for each state: a link has neither what the thing was nor the state it was seen on.
+function learnStandIns(found, page) {
   const untold = found
     .map((spot) => ({ spot, thing: known.get(spot.thread.id) }))
-    .filter(({ spot: { hit }, thing }) => thing && hit.gap)
+    .filter(({ spot: { hit }, thing }) => thing && (hit.gap || hit.isUnsure))
     .filter(({ thing: { place } }) => place.source !== page.file && place.stood?.source !== page.file);
   const taken = untold
-    .map(({ spot, thing }) => {
-      const next = rememberStood(spot.hit, thing.place.memory, spot.index, page);
-      return { id: spot.thread.id, thing, next };
-    })
+    .map(({ spot, thing }) => ({ id: spot.thread.id, thing, next: standIn(spot, thing, page) }))
     .filter(({ next }) => next);
   for (const { thing } of taken) {
     thing.place = { ...thing.place, stood: { source: page.file } };
@@ -277,7 +284,7 @@ function findSpots() {
   });
   state.found = looked.filter(({ hit }) => hit);
   learn(state.found, page);
-  learnGaps(state.found, page);
+  learnStandIns(state.found, page);
   const marks = state.found
     .filter(({ thread }) => isPosted(thread))
     .map(({ thread, hit }) => [thread.id, markOf(hit, thread.anchor)]);

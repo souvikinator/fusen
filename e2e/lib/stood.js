@@ -70,6 +70,26 @@ async function commentOn(guest, { part, word }) {
   await expect(guest.pins).toHaveCount(1);
 }
 
+// A copy of the part is added right above it: nobody can tell which of the two the comment is about.
+export async function expectOneOfTwoAlikeForBoth({ site, page, review, guest }) {
+  const owner = { ...review, ...pinsOf(review) };
+  await commentOn(guest, A_SECTION);
+  await expect(owner.pins).toHaveCount(1);
+
+  site.write('report.html', pageOf(`${section.replace(' id="part"', '')}${section}`));
+  await expect(pinOf(owner)).toHaveClass(/unsure/);
+  await publish(page);
+
+  await expect(pinOf(guest)).toHaveClass(/unsure/);
+  await expectPinAtThatPlace(guest, owner);
+
+  site.write('report.html', A_SECTION.whole);
+  await expect(pinOf(owner)).not.toHaveClass(/unsure/);
+  await publish(page);
+  await expect(pinOf(guest)).not.toHaveClass(/unsure/);
+  await expectNormalPins([owner, guest], A_SECTION);
+}
+
 async function expectNormalPins(tabs, { part }) {
   for (const tab of tabs) {
     await expect(tab.pins).toHaveCount(1);

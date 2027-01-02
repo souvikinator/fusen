@@ -10,7 +10,7 @@ import {
   expectResolvedNeverPublished,
 } from '../lib/held.js';
 import { expectChangesForBoth, WHOLE } from '../lib/changed.js';
-import { A_DRAWN_BAR, A_SECTION, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
+import { A_DRAWN_BAR, A_SECTION, expectOneOfTwoAlikeForBoth, expectRemovedPartPinnedForBoth } from '../lib/stood.js';
 import { expectPinOnTabTheOwnerDidNotOpen, TWO_TABS } from '../lib/other-tab.js';
 import { BESIDE, expectMarked, reportPage } from '../lib/page-text.js';
 import { middleOf, pinsOf } from '../lib/pins.js';
@@ -729,6 +729,12 @@ for (const [name, expectation] of [
     await expectation({ site, page, review, invite: someone });
   });
 }
+
+test('a part that gets a copy beside it is marked unsure for the guest too', async ({ site, sandbox, page, join }) => {
+  const review = await openReport(site, sandbox, A_SECTION.whole);
+  const guest = await invite(join, await shareOnWifi(page));
+  await expectOneOfTwoAlikeForBoth({ site, page, review, guest });
+});
 
 for (const [name, thing] of [
   ['a section', A_SECTION],
